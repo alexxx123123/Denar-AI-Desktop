@@ -727,7 +727,7 @@ describe('DashScope routed search delivery', () => {
     expect(buildProviderBuiltinWebSearchConfig('openai', webSearchConfig, m, host())).toBeUndefined()
   })
 
-  it.each(['qwen3-max', 'qwen3.7-max', 'qwen3.8-max', 'qwen-plus', 'qwen-flash'])(
+  it.each(['qwen3-max', 'qwen3.7-max', 'qwen-plus', 'qwen-flash'])(
     'preserves agent_max Chat payload for extractor-capable %s',
     (wireId) => {
       const m = hosted(wireId)
@@ -741,6 +741,18 @@ describe('DashScope routed search delivery', () => {
       )
     }
   )
+
+  it.each(['qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-max-preview'])('omits search_strategy on Chat for %s', (wireId) => {
+    const m = hosted(wireId)
+    expect(delivery(m, host(), chat, true).route.webSearch).toBe('server')
+    expect(getWebSearchParams(m, host())).toEqual({
+      enable_search: true,
+      search_options: { forced_search: true }
+    })
+    expect(JSON.stringify(getWebSearchParams(m, host()))).toBe(
+      '{"enable_search":true,"search_options":{"forced_search":true}}'
+    )
+  })
 
   it.each(['deepseek-v3', 'deepseek-v3.2', 'deepseek-v4-pro', 'deepseek-v4-flash'])(
     'preserves the DeepSeek Chat payload for %s',

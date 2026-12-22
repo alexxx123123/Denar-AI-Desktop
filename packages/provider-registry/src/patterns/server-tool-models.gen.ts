@@ -634,11 +634,6 @@ export const PROVIDER_SERVER_TOOL_MODEL_IDS: Readonly<
           'qwen3-6-plus',
           'qwen3-7-max',
           'qwen3-7-plus',
-          'qwen3-8-flash',
-          'qwen3-8-flash-next',
-          'qwen3-8-max',
-          'qwen3-8-max-preview',
-          'qwen3-8-max-prime',
           'qwen3-max',
           'qwen3-max-preview'
         ],
@@ -646,6 +641,8 @@ export const PROVIDER_SERVER_TOOL_MODEL_IDS: Readonly<
       },
       {
         ids: [
+          'glm-5-2',
+          'kimi-k3',
           'qwen3-5-flash',
           'qwen3-5-flash-02-23',
           'qwen3-5-plus',

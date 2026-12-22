@@ -322,7 +322,10 @@ function isBuiltinServerToolAvailable(
     if (canonicalId === 'deepseek-v4-flash' && rawId !== 'deepseek-v4-flash-0731') return false
   }
 
-  if (toolId === SERVER_TOOL.WEB_SEARCH && matchesPreset(provider, 'dashscope')) {
+  if (
+    (toolId === SERVER_TOOL.WEB_SEARCH || toolId === SERVER_TOOL.URL_CONTEXT) &&
+    matchesPreset(provider, 'dashscope')
+  ) {
     const rawId = getRawModelId(model)
     // Catalog normalization folds dated snapshots into `qwen-plus`; Bailian excludes this dated SKU on Responses.
     if (endpoint === ENDPOINT_TYPE.OPENAI_RESPONSES && rawId === 'qwen-plus-2025-01-25') return false

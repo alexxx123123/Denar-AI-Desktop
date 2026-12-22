@@ -91,6 +91,19 @@ describe('dashscope (Bailian) endpoint matrix', () => {
     expect(isServerToolModelEligible('qwen3-5-plus', 'dashscope', 'url-context', 'openai-responses')).toBe(true)
   })
 
+  it.each(['glm-5.2', 'kimi-k3'])('declares %s url-context on Responses and not Chat', (modelId) => {
+    expect(isServerToolModelEligible(modelId, 'dashscope', 'url-context', 'openai-responses')).toBe(true)
+    expect(isServerToolModelEligible(modelId, 'dashscope', 'url-context', 'openai-chat-completions')).toBe(false)
+  })
+
+  it.each(['qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-max-preview'])(
+    'declares %s url-context on Responses and not Chat',
+    (modelId) => {
+      expect(isServerToolModelEligible(modelId, 'dashscope', 'url-context', 'openai-responses')).toBe(true)
+      expect(isServerToolModelEligible(modelId, 'dashscope', 'url-context', 'openai-chat-completions')).toBe(false)
+    }
+  )
+
   it.each(['glm-5-2', 'kimi-k3'])('keeps inherited endpoint selection for %s', (modelId) => {
     expect(endpointsOf('dashscope', modelId)).toBeUndefined()
     expect(provider('dashscope').defaultChatEndpoint).toBe('openai-chat-completions')

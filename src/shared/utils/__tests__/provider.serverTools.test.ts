@@ -230,6 +230,23 @@ describe('server-tool model eligibility', () => {
         expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS)).toBe(true)
         expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_RESPONSES)).toBe(false)
       }
+      for (const apiModelId of ['glm-5.2', 'kimi-k3', 'kimi/kimi-k3']) {
+        const m = model(apiModelId)
+        expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_RESPONSES)).toBe(true)
+        expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS)).toBe(false)
+      }
+      for (const apiModelId of ['qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-max-preview']) {
+        const m = model(apiModelId)
+        expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_RESPONSES)).toBe(true)
+        expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS)).toBe(false)
+      }
+      for (const wireId of ['glm-5-2', 'GLM-5.2', 'other/glm-5.2', 'other/kimi-k3', 'glm-5.2-2026-10-01']) {
+        const m = model(wireId, { apiModelId: wireId === 'glm-5-2' ? undefined : wireId })
+        expect(isBuiltinWebSearchAvailable(m, host, ENDPOINT_TYPE.OPENAI_RESPONSES)).toBe(false)
+        expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_RESPONSES)).toBe(false)
+        expect(isBuiltinWebSearchAvailable(m, host, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS)).toBe(false)
+        expect(isBuiltinWebFetchAvailable(m, host, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS)).toBe(false)
+      }
     })
 
     it('excludes deepseek-v4-flash-vision-exp on both Chat and Responses', () => {
@@ -711,7 +728,10 @@ describe('DashScope hosted search endpoint contract', () => {
       id,
       presetProviderId: 'dashscope',
       defaultChatEndpoint: chat,
-      serverTools: [{ id: SERVER_TOOL.WEB_SEARCH, modelScope: 'model-dependent' }]
+      serverTools: [
+        { id: SERVER_TOOL.WEB_SEARCH, modelScope: 'model-dependent' },
+        { id: SERVER_TOOL.URL_CONTEXT, modelScope: 'model-dependent' }
+      ]
     }) as Provider
   const route = (m: Model, p: Provider, endpointType: typeof chat | typeof responses, overrides = {}) =>
     resolveWebToolRoutes(m, p, {
@@ -739,6 +759,9 @@ describe('DashScope hosted search endpoint contract', () => {
       expect(isBuiltinWebSearchAvailable(m, p, chat)).toBe(false)
       expect(isBuiltinWebSearchAvailable(m, p, responses)).toBe(true)
       expect(isBuiltinWebSearchAvailable(m, p, ENDPOINT_TYPE.ANTHROPIC_MESSAGES)).toBe(true)
+      expect(isBuiltinWebFetchAvailable(m, p, chat)).toBe(false)
+      expect(isBuiltinWebFetchAvailable(m, p, responses)).toBe(true)
+      expect(isBuiltinWebFetchAvailable(m, p, ENDPOINT_TYPE.ANTHROPIC_MESSAGES)).toBe(true)
       expect(isBuiltinWebSearchAvailable(m, p)).toBe(false)
       const responseFirst = { ...m, endpointTypes: [responses, chat] }
       expect(isBuiltinWebSearchAvailable(responseFirst, p)).toBe(true)
@@ -803,6 +826,9 @@ describe('DashScope hosted search endpoint contract', () => {
       const m = model(wireId, { apiModelId: undefined })
       expect(isBuiltinWebSearchAvailable(m, host(), chat)).toBe(false)
       expect(isBuiltinWebSearchAvailable(m, host(), responses)).toBe(false)
+      expect(isBuiltinWebFetchAvailable(m, host(), chat)).toBe(false)
+      expect(isBuiltinWebFetchAvailable(m, host(), responses)).toBe(false)
+      expect(isBuiltinWebFetchAvailable(m, host(), ENDPOINT_TYPE.ANTHROPIC_MESSAGES)).toBe(false)
     }
   )
 

@@ -15,10 +15,9 @@ import {
 import { defineProvider, type ProviderModelOffer } from './types'
 import { EFFORT, modeWire } from './wires'
 
-const qwen3WebSearchModelPrefixes = [
-  'qwen3-8-flash',
-  'qwen3-8-max',
-  'qwen3-8-max-preview',
+const qwen38WebSearchModelPrefixes = ['qwen3-8-flash', 'qwen3-8-max', 'qwen3-8-max-preview']
+
+const qwen3ChatAgentMaxModelPrefixes = [
   'qwen3-7-max',
   'qwen3-6-max-preview',
   'qwen3-max',
@@ -28,6 +27,8 @@ const qwen3WebSearchModelPrefixes = [
   'qwen3-6-flash',
   'qwen3-5-flash'
 ]
+
+const qwen3WebSearchModelPrefixes = [...qwen38WebSearchModelPrefixes, ...qwen3ChatAgentMaxModelPrefixes]
 
 const chatWebSearchModelPrefixes = [
   ...qwen3WebSearchModelPrefixes,
@@ -45,6 +46,8 @@ const chatWebSearchModelPrefixes = [
 // Exact ids avoid prefix-claiming off-table siblings such as `deepseek-v4-flash-vision-exp`.
 const chatWebSearchModelIds = ['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-v4-1-flash', 'minimax-m2-1']
 
+const hostedResponsesWebExtractorModelIds = ['glm-5-2', 'kimi-k3']
+
 // Exact ids for qwen-plus / qwen-flash exclude `qwen-plus-character` / `qwen-flash-character`,
 // which Bailian documents as Chat-only; `qwen-plus-2025-01-25` is excluded at raw-id level in provider.ts.
 const responsesWebSearchModelIds = [
@@ -53,8 +56,7 @@ const responsesWebSearchModelIds = [
   'deepseek-v4-pro',
   'deepseek-v4-flash',
   'deepseek-v4-1-flash',
-  'glm-5-2',
-  'kimi-k3'
+  ...hostedResponsesWebExtractorModelIds
 ]
 
 /** wanx2.x text-to-image SKUs share one parameter set on DashScope's async t2i transport. */
@@ -439,12 +441,12 @@ export default defineProvider({
       modelIds: responsesWebSearchModelIds,
       endpointTypes: ['openai-responses']
     },
-    // Web-extractor (help.aliyun.com/zh/model-studio/web-extractor) rides Responses `web_extractor` for
-    // Qwen3.x lines; Chat `agent_max` additionally serves exact `qwen-plus` / `qwen-flash` (not *-character).
+    // Chat agent_max covers pre-3.8 Qwen3 plus exact qwen-plus/qwen-flash (Qwen3.8 Chat only supports turbo/max);
+    // Responses web_extractor covers all Qwen3.x plus hosted glm-5-2/kimi-k3 (wire-id gated in provider.ts).
     {
       id: 'url-context',
       modelScope: 'model-dependent',
-      modelIdPrefixes: qwen3WebSearchModelPrefixes,
+      modelIdPrefixes: qwen3ChatAgentMaxModelPrefixes,
       modelIds: ['qwen-plus', 'qwen-flash'],
       endpointTypes: ['openai-chat-completions']
     },
@@ -452,6 +454,7 @@ export default defineProvider({
       id: 'url-context',
       modelScope: 'model-dependent',
       modelIdPrefixes: qwen3WebSearchModelPrefixes,
+      modelIds: hostedResponsesWebExtractorModelIds,
       endpointTypes: ['openai-responses']
     },
     // https://platform.qianwenai.com/docs/developer-guides/tool-calling/web-scraping
