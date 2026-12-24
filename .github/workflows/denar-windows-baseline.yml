@@ -1,0 +1,47 @@
+name: Denar Windows baseline
+
+on:
+  push:
+    branches: [denar-dev]
+    paths:
+      - ".github/workflows/denar-windows-baseline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: denar-windows-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    if: github.repository == 'alexxx123123/Denar-AI-Desktop' && github.ref == 'refs/heads/denar-dev'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build upstream source
+        run: pnpm run build
+      - name: Prepare Windows packaging tools
+        run: node scripts/release/prepare-tools.js prepare windows x64
+      - name: Verify unpacked Windows application
+        run: pnpm exec electron-builder --win --x64 --dir --publish never
+      - name: Verify executable exists
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'dist/win-unpacked/Cherry Studio.exe')) {
+            throw 'Expected upstream executable not found.'
+          }
+          'Windows baseline package built. This has the original Cherry Studio identity; do not install or run it alongside an existing Cherry Studio instance.' >> $env:GITHUB_STEP_SUMMARY
