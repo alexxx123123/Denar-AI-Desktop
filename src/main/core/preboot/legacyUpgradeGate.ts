@@ -16,13 +16,14 @@ import { loggerService } from '@logger'
 import { isPortable } from '@main/core/platform'
 import { bootConfigService } from '@main/data/bootConfig'
 import { resolveSystemLanguage, t } from '@main/i18n'
-import { getPackageEdition } from '@main/utils/appEdition'
+import { allowsUpstreamDistribution, getPackageEdition } from '@main/utils/appEdition'
 
 import { getNormalizedExecutablePath } from './userDataLocation'
 
 const logger = loggerService.withContext('LegacyUpgradeGate')
 
 export async function runLegacyUpgradeGate(): Promise<'handled' | 'skipped'> {
+  if (!allowsUpstreamDistribution()) return 'skipped'
   try {
     if (app.isPackaged && process.platform === 'win32' && isPortable) {
       const executable = application.getPath('app.portable_executable')

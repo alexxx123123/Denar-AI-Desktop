@@ -70,7 +70,7 @@ export class AppService extends BaseService {
     } else if (isLinux) {
       const autostartDir = AbsoluteFilePathSchema.parse(application.getPath('sys.appdata.autostart'))
       const desktopFile = AbsoluteFilePathSchema.parse(
-        path.join(autostartDir, isDev ? 'cherry-studio-dev.desktop' : 'cherry-studio.desktop')
+        path.join(autostartDir, isDev ? 'denar-ai-dev.desktop' : 'denar-ai.desktop')
       )
 
       if (isLaunchOnBoot) {

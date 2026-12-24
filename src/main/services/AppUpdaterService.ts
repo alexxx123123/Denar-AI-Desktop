@@ -16,6 +16,7 @@ import { isWin } from '@main/core/platform'
 import { WindowType } from '@main/core/window/types'
 import { getAppLanguage, t } from '@main/i18n'
 import { regionService } from '@main/services/RegionService'
+import { allowsUpstreamDistribution } from '@main/utils/appEdition'
 import { generateUserAgent, getClientId } from '@main/utils/systemInfo'
 import type { RetryPolicy } from '@shared/data/api/schemas/jobs'
 import { UpgradeChannel } from '@shared/data/preference/preferenceTypes'
@@ -142,6 +143,11 @@ export class AppUpdaterService extends BaseService {
   private updateCheckFailures = 0
 
   protected async onInit(): Promise<void> {
+    if (!allowsUpstreamDistribution()) {
+      autoUpdater.autoDownload = false
+      autoUpdater.autoInstallOnAppQuit = false
+      return
+    }
     autoUpdater.logger = logger as Logger
     // Packaged builds use app-update.yml generated from electron-builder.yml;
     // development uses the repository's dev-app-update.yml.
@@ -176,6 +182,7 @@ export class AppUpdaterService extends BaseService {
   }
 
   protected async onAllReady(): Promise<void> {
+    if (!allowsUpstreamDistribution()) return
     application.get('PowerService').registerShutdownHandler(() => {
       autoUpdater.autoDownload = false
     })
@@ -308,6 +315,7 @@ export class AppUpdaterService extends BaseService {
   }
 
   private async fetchReleaseHistory(): Promise<ReleaseNotesEntry[] | null> {
+    if (!allowsUpstreamDistribution()) return null
     try {
       const { updateHeaders } = await this.getUpdateRequest()
       const response = await net.fetch(RELEASE_HISTORY_URL, {
@@ -360,6 +368,7 @@ export class AppUpdaterService extends BaseService {
   }
 
   public async getLatestReleaseNotes(): Promise<ReleaseNotesEntry | null> {
+    if (!allowsUpstreamDistribution()) return null
     try {
       const { updateChannel, updateHeaders } = await this.getUpdateRequest()
       const updater = new ReleaseNotesUpdater()
@@ -439,6 +448,7 @@ export class AppUpdaterService extends BaseService {
    * broadcast (see `registerAutoUpdaterListeners`), not the return value.
    */
   private async performUpdateCheck() {
+    if (!allowsUpstreamDistribution()) return { currentVersion: app.getVersion(), updateInfo: null }
     void application.get('AnalyticsService').trackAppUpdate()
 
     if (this.isPortable()) {
@@ -520,6 +530,7 @@ export class AppUpdaterService extends BaseService {
   }
 
   public quitAndInstall() {
+    if (!allowsUpstreamDistribution()) return
     application.markQuitting()
     setImmediate(() => autoUpdater.quitAndInstall(true, true))
   }

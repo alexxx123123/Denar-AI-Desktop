@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -25,25 +26,31 @@ function stubPlatform(platform: NodeJS.Platform) {
 
 function stubElectron({
   isPackaged = false,
-  userData = DEFAULT_USER_DATA
+  userData = DEFAULT_USER_DATA,
+  appData = path.dirname(DEFAULT_USER_DATA)
 }: {
   isPackaged?: boolean
   userData?: string
+  appData?: string
 } = {}) {
-  const state = { logs: DEFAULT_LOGS }
+  const state = { logs: DEFAULT_LOGS, userData }
+  const setPath = vi.fn((_key: string, p: string) => {
+    state.userData = p
+  })
   const setAppLogsPath = vi.fn((p: string) => {
     state.logs = p
   })
   const getPath = vi.fn((key: string) => {
     if (key === 'logs') return state.logs
-    if (key === 'userData') return userData
+    if (key === 'userData') return state.userData
+    if (key === 'appData') return appData
     return '/mock/unknown'
   })
   vi.doMock('electron', () => ({
     __esModule: true,
-    app: { isPackaged, getPath, setAppLogsPath }
+    app: { isPackaged, getPath, setAppLogsPath, setPath }
   }))
-  return { setAppLogsPath, getPath }
+  return { setAppLogsPath, getPath, setPath }
 }
 
 // Stubbing process.platform does not switch the already-loaded `node:path`
@@ -79,8 +86,25 @@ describe('LOGS_DIR dev diversion', () => {
     const { setAppLogsPath } = stubElectron({ isPackaged: true })
     const { CHERRY_HOME, LOGS_DIR } = await loadConstants()
     expect(setAppLogsPath).not.toHaveBeenCalled()
-    expect(CHERRY_HOME).toBe(path.join(os.homedir(), '.cherrystudio'))
+    expect(CHERRY_HOME).toBe(path.join(os.homedir(), '.denar-ai'))
     expect(LOGS_DIR).toBe(DEFAULT_LOGS)
+  })
+
+  it('packaged Windows never uses the upstream roaming profile or logs', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'denar-profile-'))
+    try {
+      stubPlatform('win32')
+      const { setPath, getPath } = stubElectron({ isPackaged: true, appData: root })
+      const { LOGS_DIR, CHERRY_HOME } = await loadConstants()
+      const isolated = path.join(root, 'Denar AI')
+      expect(setPath).toHaveBeenCalledWith('userData', isolated)
+      expect(getPath('userData')).toBe(isolated)
+      expect(LOGS_DIR).toBe(path.join(isolated, 'logs'))
+      expect(CHERRY_HOME).toBe(path.join(os.homedir(), '.denar-ai'))
+      expect(fs.existsSync(path.join(root, 'CherryStudio'))).toBe(false)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('dev profile root keeps Cherry home, BootConfig, userData, and logs outside the real home', async () => {
@@ -93,8 +117,8 @@ describe('LOGS_DIR dev diversion', () => {
 
     const isolatedPaths = [CHERRY_HOME, BOOT_CONFIG_PATH, resolveDevUserDataPath(), LOGS_DIR]
     expect(isolatedPaths).toEqual([
-      path.join(DEV_PROFILE_ROOT, '.cherrystudio'),
-      path.join(DEV_PROFILE_ROOT, '.cherrystudio', 'boot-config.json'),
+      path.join(DEV_PROFILE_ROOT, '.denar-ai'),
+      path.join(DEV_PROFILE_ROOT, '.denar-ai', 'boot-config.json'),
       path.join(DEV_PROFILE_ROOT, 'userData'),
       path.join(DEV_PROFILE_ROOT, 'logs')
     ])
@@ -215,7 +239,7 @@ describe('CS_DEV_PROFILE_ROOT validation', () => {
     vi.stubEnv('CS_DEV_USER_DATA_SUFFIX', 'DevQuito')
     stubElectron()
     const { CHERRY_HOME, LOGS_DIR, resolveDevUserDataPath } = await loadConstants()
-    expect(CHERRY_HOME).toBe(path.join(os.homedir(), '.cherrystudio'))
+    expect(CHERRY_HOME).toBe(path.join(os.homedir(), '.denar-ai'))
     expect(resolveDevUserDataPath()).toBe(`${DEFAULT_USER_DATA}DevQuito`)
     expect(LOGS_DIR).toBe(`${DEFAULT_LOGS}DevQuito`)
   })

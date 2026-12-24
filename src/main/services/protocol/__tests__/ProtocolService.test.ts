@@ -188,11 +188,14 @@ describe('ProtocolService', () => {
 
   it('registers the packaged protocol handler without dev arguments', async () => {
     setDefaultApp(false)
-    process.argv = ['Cherry Studio.exe']
+    process.argv = ['Denar AI.exe']
+    const cherryHandler = { executable: 'Cherry Studio.exe', args: [] }
+    protocolHandlers.set('cherrystudio', cherryHandler)
 
     await (service as any).onInit()
 
-    expect(protocolHandlers.get('cherrystudio')).toEqual({ executable: undefined, args: undefined })
+    expect(protocolHandlers.get('denarai')).toEqual({ executable: undefined, args: undefined })
+    expect(protocolHandlers.get('cherrystudio')).toBe(cherryHandler)
   })
 
   it('registers the stable launcher for packaged Windows portable builds', async () => {
@@ -203,7 +206,7 @@ describe('ProtocolService', () => {
 
     await (service as any).onInit()
 
-    expect(protocolHandlers.get('cherrystudio')).toEqual({
+    expect(protocolHandlers.get('denarai')).toEqual({
       executable: 'D:\\Apps\\Cherry Studio Portable.exe',
       args: []
     })
@@ -215,7 +218,7 @@ describe('ProtocolService', () => {
 
     await (service as any).onInit()
 
-    expect(protocolHandlers.get('cherrystudio')).toEqual({
+    expect(protocolHandlers.get('denarai')).toEqual({
       executable: process.execPath,
       args: [path.resolve(process.cwd(), '.')]
     })
@@ -225,28 +228,28 @@ describe('ProtocolService', () => {
     'preserves the installed protocol handler in an isolated profile (defaultApp=%s)',
     async (defaultApp) => {
       setDefaultApp(defaultApp)
-      process.argv = ['electron', '.', 'cherrystudio://navigate/agents']
+      process.argv = ['electron', '.', 'denarai://navigate/agents']
       profileMock.root = '/private/tmp/isolated-cherry-profile'
       const installedHandler = { executable: '/Applications/Cherry Studio.app', args: [] }
-      protocolHandlers.set('cherrystudio', installedHandler)
+      protocolHandlers.set('denarai', installedHandler)
       const navigations: string[] = []
       handlersMock.handleNavigateProtocolUrl.mockImplementation((url: URL) => navigations.push(url.href))
 
       await (service as any).onInit()
       await markProtocolHandlingReady()
 
-      expect(protocolHandlers.get('cherrystudio')).toBe(installedHandler)
-      expect(navigations).toEqual(['cherrystudio://navigate/agents'])
+      expect(protocolHandlers.get('denarai')).toBe(installedHandler)
+      expect(navigations).toEqual(['denarai://navigate/agents'])
     }
   )
 
   it('broadcasts unknown protocol hosts to all windows', async () => {
     await markProtocolHandlingReady()
 
-    ;(service as any).handleProtocolUrl('cherrystudio://unknown/path?foo=bar')
+    ;(service as any).handleProtocolUrl('denarai://unknown/path?foo=bar')
 
     expect(ipcApiServiceMock.broadcast).toHaveBeenCalledWith('navigation.protocol_data', {
-      url: 'cherrystudio://unknown/path?foo=bar',
+      url: 'denarai://unknown/path?foo=bar',
       params: { foo: 'bar' }
     })
   })
@@ -254,7 +257,7 @@ describe('ProtocolService', () => {
   it('brings the main window forward after Cherry Cloud sign-in without broadcasting the URL', async () => {
     await markProtocolHandlingReady()
 
-    ;(service as any).handleProtocolUrl('cherrystudio://cherry-cloud/login-complete?handoff_code=leak')
+    ;(service as any).handleProtocolUrl('denarai://cherry-cloud/login-complete?handoff_code=leak')
 
     expect(mainWindowServiceMock.showMainWindow).toHaveBeenCalledTimes(1)
     expect(ipcApiServiceMock.broadcast).not.toHaveBeenCalled()
@@ -263,7 +266,7 @@ describe('ProtocolService', () => {
   it('drops unknown Cherry Cloud protocol paths', async () => {
     await markProtocolHandlingReady()
 
-    ;(service as any).handleProtocolUrl('cherrystudio://cherry-cloud/callback?code=leak')
+    ;(service as any).handleProtocolUrl('denarai://cherry-cloud/callback?code=leak')
 
     expect(mainWindowServiceMock.showMainWindow).not.toHaveBeenCalled()
     expect(ipcApiServiceMock.broadcast).not.toHaveBeenCalled()
@@ -282,7 +285,7 @@ describe('ProtocolService', () => {
       const handler = getOpenUrlHandler()
       const event = { preventDefault: vi.fn() }
 
-      handler(event, 'cherrystudio://mcp/install?servers=abc')
+      handler(event, 'denarai://mcp/install?servers=abc')
 
       expect(event.preventDefault).toHaveBeenCalledTimes(1)
       expect(handlersMock.parseMcpInstallProtocolUrl).not.toHaveBeenCalled()
@@ -296,18 +299,16 @@ describe('ProtocolService', () => {
       service.onMainRendererReady('main-1')
 
       expect(handlersMock.parseMcpInstallProtocolUrl).toHaveBeenCalledTimes(1)
-      expect(handlersMock.parseMcpInstallProtocolUrl.mock.calls[0][0].href).toBe(
-        'cherrystudio://mcp/install?servers=abc'
-      )
+      expect(handlersMock.parseMcpInstallProtocolUrl.mock.calls[0][0].href).toBe('denarai://mcp/install?servers=abc')
     })
 
     it('handles a hot-start URL immediately', async () => {
       await markProtocolHandlingReady()
 
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/agents')
+      ;(service as any).handleProtocolUrl('denarai://navigate/agents')
 
       expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledTimes(1)
-      expect(handlersMock.handleNavigateProtocolUrl.mock.calls[0][0].href).toBe('cherrystudio://navigate/agents')
+      expect(handlersMock.handleNavigateProtocolUrl.mock.calls[0][0].href).toBe('denarai://navigate/agents')
     })
 
     it('keeps MCP install payloads in Main until installation succeeds', async () => {
@@ -325,7 +326,7 @@ describe('ProtocolService', () => {
       handlersMock.parseMcpInstallProtocolUrl.mockReturnValueOnce(servers)
       await markProtocolHandlingReady()
 
-      ;(service as any).handleProtocolUrl('cherrystudio://mcp/install?servers=secret')
+      ;(service as any).handleProtocolUrl('denarai://mcp/install?servers=secret')
 
       const path = openRouteInMainWindowMock.mock.calls[0][0] as string
       expect(path).toMatch(/^\/app\/marketplace\/mcp\?protocolInstallRequestId=[0-9a-f-]+$/)
@@ -357,7 +358,7 @@ describe('ProtocolService', () => {
         throw new Error('duplicate server')
       })
       await markProtocolHandlingReady()
-      ;(service as any).handleProtocolUrl('cherrystudio://mcp/install?servers=duplicate')
+      ;(service as any).handleProtocolUrl('denarai://mcp/install?servers=duplicate')
       const [request] = service.listPendingMcpInstallRequests('main-1')
 
       expect(() => service.installPendingMcpInstallRequest('main-1', request.requestId)).toThrow('duplicate server')
@@ -374,22 +375,22 @@ describe('ProtocolService', () => {
 
       listeners.emit('did-start-loading')
       listeners.emit('did-start-navigation', {}, 'https://child.test/', false, false)
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/agents')
+      ;(service as any).handleProtocolUrl('denarai://navigate/agents')
       expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledOnce()
       handlersMock.handleNavigateProtocolUrl.mockClear()
       listeners.emit('did-start-navigation', {}, 'http://localhost:5173/#route', true, true)
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/agents')
+      ;(service as any).handleProtocolUrl('denarai://navigate/agents')
       expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledOnce()
       handlersMock.handleNavigateProtocolUrl.mockClear()
       listeners.emit('did-start-navigation', {}, 'http://localhost:5173/', false, true)
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/agents')
+      ;(service as any).handleProtocolUrl('denarai://navigate/agents')
       expect(handlersMock.handleNavigateProtocolUrl).not.toHaveBeenCalled()
 
       service.onMainRendererReady('main-1')
       expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledTimes(1)
 
       listeners.emit('render-process-gone')
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/knowledge')
+      ;(service as any).handleProtocolUrl('denarai://navigate/knowledge')
       expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledTimes(1)
 
       service.onMainRendererReady('main-1')
@@ -404,9 +405,9 @@ describe('ProtocolService', () => {
       })
       handlersMock.handleNavigateProtocolUrl.mockImplementation((url: URL) => handledUrls.push(url.href))
 
-      ;(service as any).handleProtocolUrl('cherrystudio://mcp/install?servers=first')
+      ;(service as any).handleProtocolUrl('denarai://mcp/install?servers=first')
       ;(service as any).handleProtocolUrl('not a url')
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/agents')
+      ;(service as any).handleProtocolUrl('denarai://navigate/agents')
 
       await (service as any).onAllReady()
 
@@ -414,11 +415,11 @@ describe('ProtocolService', () => {
 
       service.onMainRendererReady('main-1')
 
-      expect(handledUrls).toEqual(['cherrystudio://mcp/install?servers=first', 'cherrystudio://navigate/agents'])
+      expect(handledUrls).toEqual(['denarai://mcp/install?servers=first', 'denarai://navigate/agents'])
     })
 
     it('waits for services when the main renderer becomes ready first', async () => {
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/agents')
+      ;(service as any).handleProtocolUrl('denarai://navigate/agents')
 
       service.onMainRendererReady('main-1')
       expect(handlersMock.handleNavigateProtocolUrl).not.toHaveBeenCalled()
@@ -431,7 +432,7 @@ describe('ProtocolService', () => {
     it('ignores readiness notifications from non-main windows', async () => {
       windowManagerMock.getWindowType.mockReturnValueOnce('subWindow')
       await (service as any).onAllReady()
-      ;(service as any).handleProtocolUrl('cherrystudio://navigate/agents')
+      ;(service as any).handleProtocolUrl('denarai://navigate/agents')
 
       service.onMainRendererReady('subwindow-1')
 
@@ -452,28 +453,28 @@ describe('ProtocolService', () => {
       windowManagerMock.getWindow().emit('closed')
       windowManagerMock.getWindowsByType.mockReturnValue([])
       const secondInstance = getSecondInstanceHandler()
-      secondInstance({}, ['cherrystudio://custom/notify'])
-      secondInstance({}, ['cherrystudio://navigate/agents'])
+      secondInstance({}, ['denarai://custom/notify'])
+      secondInstance({}, ['denarai://navigate/agents'])
 
-      expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledWith(new URL('cherrystudio://navigate/agents'))
+      expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledWith(new URL('denarai://navigate/agents'))
       expect(ipcApiServiceMock.broadcast).not.toHaveBeenCalled()
       service.onMainRendererReady('main-2')
       expect(ipcApiServiceMock.broadcast).toHaveBeenCalledWith('navigation.protocol_data', {
-        url: 'cherrystudio://custom/notify',
+        url: 'denarai://custom/notify',
         params: {}
       })
       expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledTimes(1)
     })
 
-    it('dispatches the URL when argv carries a cherrystudio:// deep link', async () => {
+    it('dispatches the URL when argv carries a denarai:// deep link', async () => {
       await (service as any).onInit()
       await markProtocolHandlingReady()
       const handler = getSecondInstanceHandler()
 
-      handler({}, ['/path/to/electron', '.', 'cherrystudio://navigate/agents'])
+      handler({}, ['/path/to/electron', '.', 'denarai://navigate/agents'])
 
       expect(mainWindowServiceMock.showMainWindow).not.toHaveBeenCalled()
-      expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledWith(new URL('cherrystudio://navigate/agents'))
+      expect(handlersMock.handleNavigateProtocolUrl).toHaveBeenCalledWith(new URL('denarai://navigate/agents'))
       expect(ipcApiServiceMock.broadcast).not.toHaveBeenCalled()
     })
 
@@ -482,7 +483,7 @@ describe('ProtocolService', () => {
       await markProtocolHandlingReady()
       const handler = getSecondInstanceHandler()
 
-      handler({}, ['/path/to/electron', '.', 'cherrystudio://oauth/callback?code=private-code&state=old-state'])
+      handler({}, ['/path/to/electron', '.', 'denarai://oauth/callback?code=private-code&state=old-state'])
 
       expect(ipcApiServiceMock.broadcast).not.toHaveBeenCalled()
       expect(mainWindowServiceMock.showMainWindow).not.toHaveBeenCalled()

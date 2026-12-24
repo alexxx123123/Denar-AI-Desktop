@@ -50,6 +50,8 @@ vi.mock('@main/core/lifecycle', () => {
   }
 })
 
+vi.mock('@main/utils/appEdition', () => ({ allowsUpstreamDistribution: vi.fn(() => true) }))
+
 vi.mock('@main/core/platform', () => ({
   isWin: false
 }))
@@ -120,6 +122,7 @@ import { autoUpdater } from 'electron-updater'
 
 import { application } from '@application'
 import { regionService } from '@main/services/RegionService'
+import { allowsUpstreamDistribution } from '@main/utils/appEdition'
 import { UpgradeChannel } from '@shared/data/preference/preferenceTypes'
 import { APP_NAME } from '@shared/utils/constants'
 import { shouldReportFailure } from '@shared/utils/errorReporting'
@@ -132,6 +135,7 @@ describe('AppUpdaterService', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     MockMainPreferenceServiceUtils.resetMocks()
+    vi.mocked(allowsUpstreamDistribution).mockReturnValue(true)
     MockMainPreferenceServiceUtils.setPreferenceValue('app.dist.test_plan.enabled', false)
     MockMainPreferenceServiceUtils.setPreferenceValue('app.dist.test_plan.channel', UpgradeChannel.LATEST)
     vi.mocked(app.getVersion).mockReturnValue('1.0.0')
@@ -146,6 +150,15 @@ describe('AppUpdaterService', () => {
     autoUpdater.allowDowngrade = false
     autoUpdater.disableDifferentialDownload = false
     appUpdater = new AppUpdaterService()
+  })
+
+  it('fork mode neither checks nor installs upstream releases', async () => {
+    vi.mocked(allowsUpstreamDistribution).mockReturnValue(false)
+    expect(await appUpdater.checkForUpdates()).toEqual({ currentVersion: '1.0.0', updateInfo: null })
+    expect(await appUpdater.getReleaseHistory()).toBeNull()
+    appUpdater.quitAndInstall()
+    expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled()
+    expect(netFetchMock).not.toHaveBeenCalled()
   })
 
   describe('upgrade release notes', () => {

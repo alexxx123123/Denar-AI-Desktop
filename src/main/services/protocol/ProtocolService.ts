@@ -22,9 +22,9 @@ import { parseMcpInstallProtocolUrl } from './handlers/mcpInstall'
 import { handleNavigateProtocolUrl } from './handlers/navigate'
 import { handleProvidersProtocolUrl } from './handlers/providersImport'
 
-export const CHERRY_STUDIO_PROTOCOL = 'cherrystudio'
+export const CHERRY_STUDIO_PROTOCOL = 'denarai'
 
-const DESKTOP_FILE_NAME = 'cherrystudio-url-handler.desktop'
+const DESKTOP_FILE_NAME = 'denarai-url-handler.desktop'
 const execAsync = promisify(exec)
 const logger = loggerService.withContext('ProtocolService')
 
@@ -194,6 +194,7 @@ export class ProtocolService extends BaseService {
   private dispatchProtocolUrl(url: string) {
     try {
       const urlObj = new URL(url)
+      if (urlObj.protocol !== CHERRY_STUDIO_PROTOCOL + ':') return
       const params = new URLSearchParams(urlObj.search)
 
       switch (urlObj.hostname.toLowerCase()) {
@@ -284,7 +285,7 @@ export class ProtocolService extends BaseService {
       }
 
       const desktopFileContent = `[Desktop Entry]
-Name=Cherry Studio
+Name=Denar AI
 Exec=${escapePathForExec(appPath)} %U
 Terminal=false
 Type=Application

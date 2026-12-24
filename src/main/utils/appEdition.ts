@@ -5,5 +5,10 @@ export function getPackageEdition(): AppEdition {
 }
 
 export function getApplicationId(): string {
-  return 'com.kangfenmao.CherryStudio'
+  return 'com.denarai.desktop'
+}
+
+// The fork must never install an upstream Cherry Studio release.
+export function allowsUpstreamDistribution(): boolean {
+  return false
 }
