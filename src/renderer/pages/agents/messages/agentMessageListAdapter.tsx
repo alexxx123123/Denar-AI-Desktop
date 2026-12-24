@@ -66,6 +66,7 @@ import {
   settleAgentSessionImageActionRequest
 } from './agentSessionImageActionBus'
 import type { AgentTimelineRow } from './agentTimeline'
+import { useAgentSessionForkAvailability } from './useAgentSessionForkAvailability'
 import { useAgentTimeline } from './useAgentTimeline'
 
 const exportToObsidian: ExportMessagesToObsidian = async (title, messages) => {
@@ -323,11 +324,22 @@ export function useAgentMessageListProviderValue({
   const normalInteractionsEnabled = imageActionConsumer !== 'capture'
   const sessionId = useMemo(() => extractAgentSessionId(topic.id), [topic.id])
   useWorkspaceEnvironmentCatalog(forkSource?.workspace?.type === 'user' ? forkSource.workspaceId : null)
-  const forkTargets = useForkTargets(t, forkSource)
   const { part: compactPart } = useAgentSessionCompaction(sessionId)
   const runtimeControls = useSharedCacheValue(AGENT_SESSION_RUNTIME_CONTROLS_CACHE_KEY(sessionId))
   const pendingSteerIds = normalInteractionsEnabled ? runtimeControls?.pendingSteerIds : undefined
   const resolvedAgentId = assistantId ?? topic.assistantId
+  const {
+    byMessageId,
+    get: getForkAvailability,
+    invalidate: invalidateForkAvailability
+  } = useAgentSessionForkAvailability({
+    sourceSessionId: sessionId,
+    agentId: resolvedAgentId,
+    messages,
+    historyActions,
+    enabled: normalInteractionsEnabled && Boolean(historyActions)
+  })
+  const forkTargets = useForkTargets(t, forkSource, invalidateForkAvailability)
   const messageItemCacheRef = useRef(
     new WeakMap<
       AgentTimelineRow,
@@ -616,6 +628,8 @@ export function useAgentMessageListProviderValue({
   const forkSession = useCallback(
     async (messageId: string) => {
       if (!sessionId) return
+      const availability = getForkAvailability(messageId)
+      if (historyActions?.[messageId]?.fork !== null || !availability || availability.enabled === false) return
       try {
         const result = await ipcApi.request('ai.agent.session.fork', {
           sourceSessionId: sessionId,
@@ -623,6 +637,7 @@ export function useAgentMessageListProviderValue({
         })
         openRoute('/app/agents', { sessionId: result.sessionId })
       } catch (error) {
+        invalidateForkAvailability()
         const reason = agentSessionForkFailureReason(error)
         if (reason) {
           notifyError(agentSessionForkReasonLabel(t, reason))
@@ -631,7 +646,7 @@ export function useAgentMessageListProviderValue({
         throw error
       }
     },
-    [sessionId, t, notifyError]
+    [sessionId, t, notifyError, historyActions, getForkAvailability, invalidateForkAvailability]
   )
   const agentRenderConfig = useMemo<MessageListState['renderConfig']>(
     () => ({
@@ -795,12 +810,22 @@ export function useAgentMessageListProviderValue({
             menu: (message) => {
               if (!forkSource || forkSource.id !== sessionId) return undefined
               const sourceId = message.sourceMessageId ?? message.id
-              const state = agentSessionForkAvailability(t, message, messagePermissions.get(sourceId))
+              const state = agentSessionForkAvailability(
+                t,
+                message,
+                messagePermissions.get(sourceId),
+                byMessageId.get(sourceId)
+              )
               if (!state || typeof state !== 'object' || !state.visible) return undefined
               return forkTargets(sourceId, state.enabled, typeof state.reason === 'string' ? state.reason : undefined)
             },
             availability: (message) =>
-              agentSessionForkAvailability(t, message, messagePermissions.get(message.sourceMessageId ?? message.id)),
+              agentSessionForkAvailability(
+                t,
+                message,
+                messagePermissions.get(message.sourceMessageId ?? message.id),
+                byMessageId.get(message.sourceMessageId ?? message.id)
+              ),
             run: (id) => forkSession(sourceIdsRef.current.get(id) ?? id)
           }
         : undefined
@@ -816,6 +841,7 @@ export function useAgentMessageListProviderValue({
       openForkSourceSession,
       forkSource,
       sessionId,
+      byMessageId,
       forkTargets,
       forkSession
     ]
