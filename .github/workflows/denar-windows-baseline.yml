@@ -1,4 +1,4 @@
-name: Denar Windows preview
+name: Denar Windows test build
 
 on:
   push:
@@ -36,15 +36,15 @@ jobs:
         run: pnpm run build
       - name: Prepare Windows packaging tools
         run: node scripts/release/prepare-tools.js prepare windows x64
-      - name: Build unsigned NSIS installer
-        run: pnpm exec electron-builder --win nsis --x64 --publish never
+      - name: Build unpacked Windows test application
+        run: pnpm exec electron-builder --win --x64 --dir --publish never
       - name: Test side-by-side profile and protocol isolation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = @(Get-ChildItem 'dist/Denar-AI-*-setup.exe')
-          if ($installer.Count -ne 1) { throw 'Expected exactly one Denar installer.' }
-          $installRoot = Join-Path $env:RUNNER_TEMP 'DenarAI-smoke'
+          $appRoot = Join-Path $PWD 'dist/win-unpacked'
+          $exe = Join-Path $appRoot 'Denar AI.exe'
+          if (!(Test-Path $exe)) { throw 'Unpacked Denar executable not found.' }
           $cherryProfile = Join-Path $env:APPDATA 'CherryStudio'
           $cherryHome = Join-Path $HOME '.cherrystudio'
           New-Item -ItemType Directory -Force $cherryProfile, $cherryHome | Out-Null
@@ -53,11 +53,7 @@ jobs:
           $cherryProtocol = 'HKCU:\Software\Classes\cherrystudio\shell\open\command'
           New-Item -Path $cherryProtocol -Force | Out-Null
           Set-Item -Path $cherryProtocol -Value 'cherry-original-sentinel'
-          $proc = Start-Process -FilePath $installer[0].FullName -ArgumentList @('/S', "/D=$installRoot") -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw "Installer exit code $($proc.ExitCode)" }
-          $exe = Join-Path $installRoot 'Denar AI.exe'
-          if (!(Test-Path $exe)) { throw 'Installed Denar executable not found.' }
-          $appProc = Start-Process -FilePath $exe -PassThru
+          $appProc = Start-Process -FilePath $exe -WorkingDirectory $appRoot -PassThru
           try {
             $denarProfile = Join-Path $env:APPDATA 'Denar AI'
             for ($i = 0; $i -lt 30; $i++) {
@@ -69,14 +65,14 @@ jobs:
             if ((Get-Item $cherryProtocol).GetValue('') -ne 'cherry-original-sentinel') { throw 'Cherry protocol changed.' }
             if ((Get-Content (Join-Path $cherryProfile 'denar-isolation-sentinel.txt')) -ne 'original profile') { throw 'Cherry profile changed.' }
             if ((Get-Content (Join-Path $cherryHome 'denar-isolation-sentinel.txt')) -ne 'original home') { throw 'Cherry home changed.' }
-            'Denar installer and initial profile isolation smoke test passed.' >> $env:GITHUB_STEP_SUMMARY
+            'Denar unpacked application and initial profile isolation smoke test passed.' >> $env:GITHUB_STEP_SUMMARY
           } finally {
             if (!$appProc.HasExited) { Stop-Process -Id $appProc.Id -Force }
           }
-          $installer | Get-FileHash -Algorithm SHA256 | Format-Table | Out-String >> $env:GITHUB_STEP_SUMMARY
+          $exe | Get-FileHash -Algorithm SHA256 | Format-Table | Out-String >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
-          name: denar-ai-windows-preview-x64
-          path: dist/Denar-AI-*-setup.exe
+          name: denar-ai-windows-test-x64
+          path: dist/win-unpacked/
           if-no-files-found: error
           retention-days: 7
