@@ -100,7 +100,11 @@ import {
 } from './ComposerToolRuntime'
 import type { ComposerInputFilePreviewAction } from './filePreview'
 import { createComposerFolderToken } from './folderToken'
-import { type InputHistoryDirection, shouldHandleInputHistoryNavigation } from './inputHistoryNavigation'
+import {
+  type InputHistoryDirection,
+  matchesHistoryRecallShortcut,
+  shouldHandleInputHistoryNavigation
+} from './inputHistoryNavigation'
 import { handleMarkdownCodeKey } from './markdownLivePreview/codeBlockKeys'
 import { hasMarkdownLivePreview, isMarkdownFencedCodePosition } from './markdownLivePreview/livePreviewPlugin'
 import { handleMarkdownFormatKey } from './markdownLivePreview/selectionFormatKeys'
@@ -751,6 +755,7 @@ export default function ComposerSurfaceRuntime({
   const quickPanelReady = !deferQuickPanel || editorReady
   const [preferredSendMessageShortcut] = usePreference('chat.input.send_message_shortcut')
   const sendMessageShortcut = _sendMessageShortcut ?? resolveSendShortcut(preferredSendMessageShortcut)
+  const [historyRecall] = usePreference('chat.input.history_recall')
   const [preferredNewlineShortcut] = usePreference('chat.input.newline_shortcut')
   const newlineShortcut = resolveNewlineShortcut(preferredNewlineShortcut, sendMessageShortcut)
   const [pasteLongTextAsFile] = usePreference('chat.input.paste_long_text_as_file')
@@ -784,6 +789,7 @@ export default function ComposerSurfaceRuntime({
   const sendDisabledRef = useRef(sendDisabled)
   const sendBlockedReasonRef = useRef(sendBlockedReason)
   const sendMessageShortcutRef = useRef(sendMessageShortcut)
+  const historyRecallRef = useRef(historyRecall)
   const newlineShortcutRef = useRef(newlineShortcut)
   const steerShortcutRef = useRef(steerShortcut)
   const markdownLivePreviewRef = useRef(markdownLivePreview)
@@ -810,6 +816,7 @@ export default function ComposerSurfaceRuntime({
     sendDisabledRef.current = sendDisabled
     sendBlockedReasonRef.current = sendBlockedReason
     sendMessageShortcutRef.current = sendMessageShortcut
+    historyRecallRef.current = historyRecall
     newlineShortcutRef.current = newlineShortcut
     steerShortcutRef.current = steerShortcut
     markdownLivePreviewRef.current = markdownLivePreview
@@ -819,6 +826,7 @@ export default function ComposerSurfaceRuntime({
     isInputHistoryActiveRef.current = isInputHistoryActive
     onInputHistoryNavigateRef.current = onInputHistoryNavigate
   }, [
+    historyRecall,
     filesCount,
     steerShortcut,
     markdownLivePreview,
@@ -1780,27 +1788,28 @@ export default function ComposerSurfaceRuntime({
           }
         }
 
-        if (
-          (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.altKey &&
-          !event.shiftKey &&
-          shouldHandleInputHistoryNavigation({
-            ...getComposerSelectionState(view, event.key, isInputHistoryActiveRef.current),
-            isComposing: event.isComposing,
-            isQuickPanelVisible: qp.isVisible && !exactCommandPanel,
-            key: event.key,
-            text: textRef.current
-          })
-        ) {
-          const direction: InputHistoryDirection = event.key === 'ArrowUp' ? 'up' : 'down'
-          const handled = onInputHistoryNavigateRef.current?.(direction) ?? false
-          if (handled) {
-            if (exactCommandPanel) qp.close()
-            event.preventDefault()
-            event.stopPropagation()
-            return true
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          const historyRecall = historyRecallRef.current
+          const isHistoryShortcut = historyRecall !== 'off' && matchesHistoryRecallShortcut(event, historyRecall)
+          if (
+            isHistoryShortcut &&
+            shouldHandleInputHistoryNavigation({
+              ...getComposerSelectionState(view, event.key, isInputHistoryActiveRef.current),
+              isHistoryShortcut,
+              isComposing: event.isComposing,
+              isQuickPanelVisible: qp.isVisible && !exactCommandPanel,
+              key: event.key,
+              text: textRef.current
+            })
+          ) {
+            const direction: InputHistoryDirection = event.key === 'ArrowUp' ? 'up' : 'down'
+            const handled = onInputHistoryNavigateRef.current?.(direction) ?? false
+            if (handled) {
+              if (exactCommandPanel) qp.close()
+              event.preventDefault()
+              event.stopPropagation()
+              return true
+            }
           }
         }
 
