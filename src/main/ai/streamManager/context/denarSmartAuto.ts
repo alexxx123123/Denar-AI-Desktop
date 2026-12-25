@@ -7,7 +7,7 @@ import { type Model, parseUniqueModelId, type UniqueModelId } from '@shared/data
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 import { isNonChatModel } from '@shared/utils/model'
 
-import { classifySmartTask, isStandaloneArithmetic, selectSmartEffort } from './denarSmartPolicy'
+import { classifySmartTask, isStandaloneArithmetic, selectSmartEffort, shouldOmitInlineUi } from './denarSmartPolicy'
 
 const logger = loggerService.withContext('DenarSmartAuto')
 
@@ -36,6 +36,7 @@ export function routeSmartTurn(input: {
   parts: readonly { type: string; text?: string }[]
   selection?: ReasoningEffortOption
   allowEconomy: boolean
+  allowFullLean?: boolean
   allowLean: boolean
 }) {
   const task = classifySmartTask(input.parts)
@@ -63,7 +64,9 @@ export function routeSmartTurn(input: {
     }
   }
   const effort = selectSmartEffort(model, task, input.selection)
-  const lean = automatic && input.allowLean && (task === 'greeting' || isStandaloneArithmetic(input.parts))
+  const lean = automatic && input.allowLean && shouldOmitInlineUi(input.parts)
+  const fullLean =
+    lean && (input.allowFullLean ?? input.allowEconomy) && (task === 'greeting' || isStandaloneArithmetic(input.parts))
   logger.info('Local routing decision', {
     task,
     changedModel: model.id !== input.model.id,
@@ -71,5 +74,11 @@ export function routeSmartTurn(input: {
     lean,
     routingApiTokens: 0
   })
-  return { model, effort, lean, receipt: { task, automatic, changedModel: model.id !== input.model.id, lean } }
+  return {
+    model,
+    effort,
+    lean,
+    fullLean,
+    receipt: { task, automatic, changedModel: model.id !== input.model.id, lean }
+  }
 }

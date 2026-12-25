@@ -16,7 +16,8 @@ export const denarStrings = {
   'denar.smart.task.general': 'General',
   'denar.smart.routing_tokens': 'Routing API tokens',
   'denar.smart.model_changed': 'Model switched',
-  'denar.smart.tools_omitted': 'Lean tools policy',
+  'denar.smart.tools_omitted': 'Selective tools policy',
+  'denar.smart.end_to_end_speed': '{{value}} Tokens/s (overall)',
   'denar.smart.yes': 'Yes',
   'denar.smart.no': 'No',
   'denar.smart.receipt_hint': 'Local decision, not proof of provider execution or model identity.',
@@ -28,7 +29,7 @@ export const denarStrings = {
   'denar.smart.self_test_fail': 'Local routing check failed. No API calls made.',
   'denar.smart.doctor': 'Open Denar Doctor',
   'denar.smart.description':
-    'One normal chat can use existing enabled tools for harder tasks. Local routing adjusts supported reasoning only when Smart Auto is selected; manual selections win. No AI request is made just to classify a prompt. Agents remain available for dedicated agent sessions.',
+    'One normal chat can use existing enabled tools for harder tasks. Local routing adjusts supported reasoning only when Smart Auto is selected; manual selections win. No AI request is made just to classify a prompt. For predictable text tasks, the optional interactive UI tool is omitted; explicitly requested visuals and other configured tools remain available. Agents remain available for dedicated agent sessions.',
   'denar.smart.economy': 'Optional greeting model',
   'denar.smart.same_model': 'Keep selected model',
   'denar.smart.economy_hint':
@@ -54,7 +55,7 @@ export const denarStrings = {
   'denar.diagnostics.local': 'Saved on your device. Review the file before sharing it with anyone.',
   'denar.memory.title': 'Shared memory',
   'denar.memory.description':
-    'Optional profile-wide memory for chats and agents. Saved locally and included in profile backups. Enabled memory is sent to the selected model, including agent tasks. Do not put passwords, API keys, or sensitive data here.',
+    'Optional profile-wide memory for chats and agents. Saved locally and included in profile backups. Enabled memory can be sent to the selected model, including agent tasks. For standalone arithmetic, Smart Auto can omit clearly unrelated profile facts while preserving instructions. Do not put passwords, API keys, or sensitive data here.',
   'denar.memory.placeholder': 'Add durable preferences, facts and instructions you want Denar to remember.',
   'denar.memory.save': 'Save memory',
   'denar.google.title': 'Google account & Drive recovery',

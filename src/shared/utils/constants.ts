@@ -4,10 +4,12 @@ export const GB = 1024 * MB
 
 export const APP_NAME = 'Denar AI'
 // Keep the upstream compatibility version for backup and database checks.
-export const DENAR_RELEASE = '0.2.0'
+export const DENAR_RELEASE = '0.2.1'
 
 /** Rebrand app text while preserving explicit upstream references and third-party product names. */
 export function denarBrandText(key: string, value: string): string {
+  if (key === 'chat.message.token_details.model_throughput' && value === 'Model generation TPS')
+    return 'Observed delivery TPS (estimate)'
   if (key === 'title.chat' && value === 'Chat') return 'Chats'
   if (key === 'title.work' && value === 'Work') return 'Agents'
   if (key === 'onboarding.welcome.other_provider' && value === 'Set up another provider')

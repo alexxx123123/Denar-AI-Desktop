@@ -26,6 +26,7 @@ export function classifySmartTask(parts: readonly { type: string; text?: string 
     )
   )
     return 'greeting'
+  if (isProfileMemoryQuestion(text)) return 'simple'
   if (isStandaloneArithmetic(parts)) return 'simple'
   if (/\b(?:previous|again|still broken|regression|debug|fix (?:it|the error)|review.*(?:bug|function))\b/i.test(text))
     return 'recovery'
@@ -59,4 +60,34 @@ export function selectSmartEffort(
             ? ['high', 'medium']
             : []
   return preferred.find((effort) => options.includes(effort)) ?? selected
+}
+
+/** Explicit personal-memory questions are text-only, but must retain profile context. */
+export function isProfileMemoryQuestion(text: string): boolean {
+  return /^(?:what do you (?:know|remember) about me|what is my name|what are my preferences)[?.!\s]*$/i.test(
+    text.trim()
+  )
+}
+
+/** Only omit the optional interactive presentation tool for predictable text requests.
+ * Unknown, explicitly visual, attached, and tool-dependent requests keep the normal tool set.
+ */
+export function shouldOmitInlineUi(parts: readonly { type: string; text?: string }[]): boolean {
+  if (parts.length !== 1 || parts[0].type !== 'text') return false
+  const text = (parts[0].text ?? '').trim()
+  if (!text || text.length > 600) return false
+  if (
+    /\b(?:chart|graph|diagram|visual|visuali[sz]e|interactive|dashboard|infographic|image|picture|plot|draw|render|map|form|button|website|online|browse|search|attached|attachment|file|spreadsheet|tool|skill|screenshot)\b/i.test(
+      text
+    )
+  )
+    return false
+  return (
+    classifySmartTask(parts) === 'greeting' ||
+    isStandaloneArithmetic(parts) ||
+    isProfileMemoryQuestion(text) ||
+    /^(?:explain|define|rewrite|rephrase|translate|compare|write (?:a |an )?(?:python|javascript|typescript) function|review your previous (?:python |javascript |typescript )?function)\b/i.test(
+      text
+    )
+  )
 }

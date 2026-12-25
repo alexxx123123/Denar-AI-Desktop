@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Model } from '@shared/data/types/model'
 import { usesApikoEndpoint } from '@shared/utils/denarPricing'
 
-import { classifySmartTask, selectSmartEffort } from '../denarSmartPolicy'
+import { classifySmartTask, selectSmartEffort, shouldOmitInlineUi } from '../denarSmartPolicy'
 
 const text = (text: string) => [{ type: 'text', text }]
 const model = {
@@ -15,6 +15,7 @@ describe('Denar local smart routing', () => {
   it.each([
     ['Hi! How are you today?', 'greeting'],
     ['Calculate 2 + 3', 'simple'],
+    ['What do you know about me?', 'simple'],
     ['Calculate 2 + 3 and search online', 'complex'],
     ['Explain the difference between RAM and VRAM in simple terms.', 'simple'],
     ['Rewrite this professionally: Hi John, can you fix the report today?', 'simple'],
@@ -29,6 +30,31 @@ describe('Denar local smart routing', () => {
   })
   it('does not skip tools for attachments or mixed messages', () => {
     expect(classifySmartTask([...text('Hi'), { type: 'file' }])).toBe('complex')
+  })
+  it.each([
+    'Hi! How are you?',
+    'What is 350 × 0.15 + 5?',
+    'Explain RAM vs VRAM.',
+    'Compare Python and JavaScript for building Windows desktop applications. Give three advantages of each.',
+    'Write a Python function that removes duplicates from a list while preserving the original order.',
+    'Review your previous Python function for potential bugs and improve it with type hints.',
+    'Rewrite professionally: Hi John, please send me the report tomorrow.',
+    'What do you know about me?'
+  ])('omits optional UI for text-only live regression prompt %s', (prompt) => {
+    expect(shouldOmitInlineUi(text(prompt))).toBe(true)
+  })
+  it.each([
+    'Draw a chart of this',
+    'Compare these with a graph',
+    'Explain the attached file',
+    'What about the other one?',
+    'Search online for recent prices',
+    'Create an interactive form'
+  ])('retains normal tools for %s', (prompt) => {
+    expect(shouldOmitInlineUi(text(prompt))).toBe(false)
+  })
+  it('does not hide UI for attachments or other modalities', () => {
+    expect(shouldOmitInlineUi([...text('Explain RAM'), { type: 'file' }])).toBe(false)
   })
   it('uses only declared reasoning tiers and never overrides explicit choices', () => {
     expect(selectSmartEffort(model, 'greeting', 'default')).toBe('none')

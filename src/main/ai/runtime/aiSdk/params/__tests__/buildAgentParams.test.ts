@@ -10,7 +10,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import type { LanguageModelV3CallOptions } from '@ai-sdk/provider'
 import type { ProviderOptions } from '@ai-sdk/provider-utils'
 import { mockBuiltinPlugins } from '@test-helpers/builtinPlugins'
-import { generateText, InvalidToolInputError, type ModelMessage, type Tool, type ToolSet } from 'ai'
+import { asSchema, generateText, InvalidToolInputError, type ModelMessage, type Tool, type ToolSet } from 'ai'
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
@@ -4668,6 +4668,32 @@ describe('assistant render_ui selection', () => {
     expect((await offered({ conversation: CONVERSATION })).inline).not.toContain('render_ui')
   })
 
+  it('omits only inline UI under the Denar selective policy, preserving client tools', async () => {
+    const client = { description: 'Client-provided tool', inputSchema: z.object({}) }
+    const { tools } = await resolveTools(
+      {
+        conversation: CONVERSATION,
+        omitInlineUi: true,
+        callOverrides: { tools: { client } }
+      },
+      makeAssistant(),
+      makeModel(),
+      false,
+      []
+    )
+    expect(tools?.render_ui).toBeUndefined()
+    expect(tools?.client).toBeDefined()
+    expect((await offered({ conversation: CONVERSATION })).inline).toContain('render_ui')
+  })
+  it('measures the real interactive schema using a local tokenizer, not provider billing', async () => {
+    const entry = createGenUiToolEntry()
+    const schema = await asSchema(entry.tool.inputSchema).jsonSchema
+    const payload = JSON.stringify({ description: entry.tool.description, parameters: schema })
+    const { countTokens } = await import('gpt-tokenizer/encoding/o200k_base')
+    const tokens = countTokens(payload)
+    console.info('Denar render_ui definition: %d characters, %d estimated tokens', payload.length, tokens)
+    expect(tokens).toBeGreaterThan(1000)
+  })
   // Catches render_ui moving behind tool_search once enough other tools are deferred.
   it('keeps render_ui inline while large tools are deferred', async () => {
     const large = Array.from({ length: 5 }, (_, index) => `test_large_${index}`)

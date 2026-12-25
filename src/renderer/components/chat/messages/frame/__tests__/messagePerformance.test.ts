@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest'
 import type { AiUsageRecordEntry } from '@shared/data/types/aiUsageRecord'
 import type { MessageStats } from '@shared/data/types/message'
 
-import { buildMessagePerformanceViewModel, getMessageModelTokensPerSecond } from '../messagePerformance'
+import {
+  buildMessagePerformanceViewModel,
+  getMessageModelTokensPerSecond,
+  getMessageEndToEndTokensPerSecond
+} from '../messagePerformance'
 
 function record(input: Partial<AiUsageRecordEntry> & Pick<AiUsageRecordEntry, 'id' | 'createdAt'>): AiUsageRecordEntry {
   return {
@@ -47,6 +51,16 @@ function record(input: Partial<AiUsageRecordEntry> & Pick<AiUsageRecordEntry, 'i
 }
 
 describe('message performance view model', () => {
+  it('does not label short buffered delivery as reliable model generation speed', () => {
+    const stats: MessageStats = {
+      outputTokens: 260,
+      providerPerformance: { measuredOutputTokens: 260, generationDurationMs: 130 },
+      runtimeTiming: { startedAt: 1000, completedAt: 9000, spans: [] }
+    }
+    expect(getMessageModelTokensPerSecond(stats)).toBeUndefined()
+    expect(getMessageEndToEndTokensPerSecond(stats)).toBe(32.5)
+    expect(buildMessagePerformanceViewModel(stats).modelTokensPerSecond).toBeUndefined()
+  })
   it('uses measured provider steps for model TPS and wall clock for end-to-end throughput', () => {
     const stats: MessageStats = {
       outputTokens: 100,

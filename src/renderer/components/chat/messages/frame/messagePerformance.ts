@@ -128,7 +128,7 @@ function buildRuntimeViewModel(
     measuredOutputTokens !== undefined &&
     measuredOutputTokens > 0 &&
     generationDuration !== undefined &&
-    generationDuration > 0
+    generationDuration >= 250
       ? measuredOutputTokens / (generationDuration / 1000)
       : undefined
   const totalDurationMs =
@@ -161,7 +161,7 @@ function buildLegacyViewModel(stats: MessageStats): MessagePerformanceViewModel 
   const outputTokens = stats.outputTokens
   const generationDuration = completion - firstToken
   const modelTokensPerSecond =
-    outputTokens !== undefined && outputTokens > 0 && generationDuration > 0
+    outputTokens !== undefined && outputTokens > 0 && generationDuration >= 250
       ? outputTokens / (generationDuration / 1000)
       : undefined
   const endToEndTokensPerSecond =
@@ -215,11 +215,22 @@ export function buildMessagePerformanceViewModel(
   return stats.runtimeTiming ? buildRuntimeViewModel(stats, records, now) : buildLegacyViewModel(stats)
 }
 
+export function getMessageEndToEndTokensPerSecond(stats: MessageStats): number | undefined {
+  const duration = stats.runtimeTiming
+    ? stats.runtimeTiming.completedAt === undefined
+      ? undefined
+      : stats.runtimeTiming.completedAt - stats.runtimeTiming.startedAt
+    : stats.timeCompletionMs
+  return duration !== undefined && duration > 0 && stats.outputTokens !== undefined && stats.outputTokens > 0
+    ? stats.outputTokens / (duration / 1000)
+    : undefined
+}
+
 export function getMessageModelTokensPerSecond(stats: MessageStats): number | undefined {
   if (stats.runtimeTiming) {
     const outputTokens = stats.providerPerformance?.measuredOutputTokens
     const durationMs = stats.providerPerformance?.generationDurationMs
-    return outputTokens !== undefined && outputTokens > 0 && durationMs !== undefined && durationMs > 0
+    return outputTokens !== undefined && outputTokens > 0 && durationMs !== undefined && durationMs >= 250
       ? outputTokens / (durationMs / 1000)
       : undefined
   }

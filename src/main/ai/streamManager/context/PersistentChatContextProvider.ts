@@ -316,6 +316,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let models = resolveModels(req.mentionedModelIds, defaultModelId)
     let smartEffort = req.reasoningEffort
     let leanGreeting = false
+    let omitInlineUi = false
     let smartRoute: AssistantTurnOptions['smartRoute']
     if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
       checkSmartBudget()
@@ -327,8 +328,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           assistant?.mcpServerIds?.length ||
           assistant?.settings.enableWebSearch ||
           assistant?.settings.enableBrowser ||
-          assistant?.settings.enableGenerateImage ||
-          application.get('PreferenceService').get('chat.shared_memory.enabled')
+          assistant?.settings.enableGenerateImage
         )
         const profileDefault = assistant?.modelId ?? application.get('PreferenceService').get('chat.default_model_id')
         const freshDefault = !req.parentAnchorId && models[0].id === profileDefault && !customContext
@@ -336,12 +336,14 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           model: models[0],
           parts: req.userMessageParts,
           selection: req.reasoningEffort ?? assistant?.settings.reasoning_effort,
-          allowEconomy: freshDefault,
-          allowLean: freshDefault
+          allowEconomy: freshDefault && !application.get('PreferenceService').get('chat.shared_memory.enabled'),
+          allowFullLean: freshDefault,
+          allowLean: !customContext && models[0].id === profileDefault
         })
         models = [route.model]
         smartEffort = route.effort
-        leanGreeting = route.lean
+        leanGreeting = route.fullLean
+        omitInlineUi = route.lean
         smartRoute = route.receipt
       }
     }
@@ -535,7 +537,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           turnOptions.fastMode === true,
           retainedContext,
           clearContextMarkerId,
-          leanGreeting
+          leanGreeting,
+          omitInlineUi
         ),
         rootSpan
       }))
@@ -1186,7 +1189,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     fastMode: boolean,
     retainedContext?: RetainedContext,
     clearContextMarkerId?: string,
-    leanGreeting = false
+    leanGreeting = false,
+    omitInlineUi = false
   ): AiStreamRequest {
     return {
       conversation: {
@@ -1204,6 +1208,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       serviceTier,
       fastMode,
       ...(leanGreeting ? { disableTools: true } : {}),
+      ...(omitInlineUi ? { omitInlineUi: true } : {}),
       ...(retainedContext ? { retainedContext } : {})
     }
   }

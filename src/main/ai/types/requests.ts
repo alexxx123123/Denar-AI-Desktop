@@ -129,6 +129,8 @@ export interface AiChatRequest extends AiRequest {
   interactionWindowId?: WindowId
   /** In-process safety switch for MCP sampling; prevents tool recursion. */
   disableTools?: boolean
+  /** Main-authored selective presentation policy, never a permission grant. */
+  omitInlineUi?: boolean
 }
 
 /**

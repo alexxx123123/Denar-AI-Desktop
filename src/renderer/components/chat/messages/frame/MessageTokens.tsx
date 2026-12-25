@@ -10,7 +10,7 @@ import { isHiddenPart } from '../blocks/messagePartPresentation'
 import { useMessageParts } from '../blocks/MessagePartsContext'
 import { useMessageListMeta } from '../MessageListProvider'
 import type { MessageListItem } from '../types'
-import { getMessageModelTokensPerSecond, getMessageTokenUsage } from './messagePerformance'
+import { getMessageEndToEndTokensPerSecond, getMessageTokenUsage } from './messagePerformance'
 import MessageTokenDetailsCard from './MessageTokenDetailsCard'
 
 interface MessageTokensProps {
@@ -202,11 +202,11 @@ const MessageTokens: FC<MessageTokensProps> = ({ message }) => {
             part.type !== 'data-error' &&
             part.type !== 'data-compaction-anchor'
       )
-    const tokensPerSecond = stats && showThroughput ? getMessageModelTokensPerSecond(stats) : undefined
+    const tokensPerSecond = stats && showThroughput ? getMessageEndToEndTokensPerSecond(stats) : undefined
     const throughputLabel =
       tokensPerSecond === undefined
         ? undefined
-        : t('chat.message.token_details.tokens_per_second_value', {
+        : t('denar.smart.end_to_end_speed', {
             value: decimalFormatter.format(tokensPerSecond)
           })
     return (

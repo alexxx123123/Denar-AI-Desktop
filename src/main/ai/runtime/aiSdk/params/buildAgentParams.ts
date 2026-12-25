@@ -32,6 +32,7 @@ import { getProviderById, getProviderForCapability, isPermanentWebSearchConfigEr
 import { mergeHeaders } from '@main/utils/http'
 import { FS_READ_TOOL_NAME } from '@shared/ai/builtinTools'
 import type { CompactionSink } from '@shared/ai/compaction'
+import { isStandaloneArithmetic } from '@shared/ai/denarSmartPolicy'
 import type { WebSearchCapability } from '@shared/data/preference/preferenceTypes'
 import { isCodexProviderId } from '@shared/data/presets/codex'
 import {
@@ -438,11 +439,24 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
   ) {
     try {
       if (topicService.getById(request.conversation.topicId).assistantId === assistant.id) {
-        sharedMemory = getSharedProfileMemory()
+        // Only known standalone arithmetic skips unrelated profile facts. Unknown prose,
+        // numeric instructions, agent memory and ordinary chats retain the saved context.
+        const lastUser = request.messages?.findLast((message) => message.role === 'user')
+        sharedMemory = getSharedProfileMemory(
+          request.omitInlineUi === true && lastUser !== undefined && isStandaloneArithmetic(lastUser.parts)
+        )
       }
     } catch {
       /* Non-topic and temporary streams never receive shared memory. */
     }
+  }
+  if (request.omitInlineUi) {
+    logger.info('Denar selective tool assembly', {
+      toolCount: Object.keys(tools ?? {}).length,
+      inlineUiOffered: Boolean(tools && GEN_UI_TOOL_NAME in tools),
+      systemCharacters: system?.length ?? 0,
+      memoryCharacters: sharedMemory.length
+    })
   }
   const options = buildAgentOptions(
     scope,
@@ -608,7 +622,11 @@ async function resolveRequestToolSignals(
     // Conversations only: a caller without a topic has no message list to draw the UI in, and a
     // one-shot window cannot send the message a Button fills in.
     genUiEnabled: Boolean(
-      request.conversation.topicId && !request.oneShot && assistant && isPluginToolEnabled(genUiPlugin, 'render_ui')
+      !request.omitInlineUi &&
+      request.conversation.topicId &&
+      !request.oneShot &&
+      assistant &&
+      isPluginToolEnabled(genUiPlugin, 'render_ui')
     ),
     hasAnyKnowledgeBase:
       knowledgeMcp.tools.some((name) => isPluginToolEnabled(knowledgePlugin, name)) && resolveHasAnyKnowledgeBase()
