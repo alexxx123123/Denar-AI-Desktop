@@ -1,7 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ChangeEvent } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { popupService } from '@renderer/services/popup'
@@ -58,29 +57,13 @@ vi.mock('@renderer/services/LoggerService', () => ({
 vi.mock('@renderer/services/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('@renderer/services/mainWindowNavigation', () => ({ openSettingsTab: vi.fn() }))
 
-vi.mock('@renderer/components/feedback/DiagnosticUploadPanel', () => {
-  const React = require('react')
-  const DiagnosticUploadPanel = ({ ref, description, onBusyChange, onClose, onDescriptionChange }) => {
-    React.useImperativeHandle(ref, () => ({ requestClose: async () => true }))
-    return React.createElement(
-      React.Fragment,
-      null,
-      React.createElement('textarea', {
-        'aria-label': 'settings.about.diagnostics.report.description_label',
-        value: description,
-        onChange: (event: ChangeEvent<HTMLTextAreaElement>) => onDescriptionChange(event.target.value)
-      }),
-      React.createElement('button', { type: 'button', onClick: () => onBusyChange?.(true) }, 'Start report operation'),
-      React.createElement('button', { type: 'button', onClick: onClose }, 'Close report panel')
-    )
-  }
-  return { DiagnosticUploadPanel }
-})
-
 vi.mock('@renderer/components/feedback/DiagnosticBundlePanel', () => ({
-  default: ({ onClose }) => (
+  default: ({ onClose, onBusyChange }) => (
     <div>
       settings.doctor.panels.export
+      <button type="button" onClick={() => onBusyChange?.(true)}>
+        Start export operation
+      </button>
       <button type="button" onClick={onClose}>
         Close export panel
       </button>
@@ -164,7 +147,7 @@ describe('DoctorPopup', () => {
     const dialog = await screen.findByRole('dialog', {}, { timeout: 8000 })
     expect(dialog).toHaveClass('max-h-[calc(100vh-100px)]')
     expect(dialog).not.toHaveClass('h-[min(760px,calc(100vh-2rem))]')
-    expect(dialog).not.toHaveAccessibleDescription()
+    expect(dialog).toHaveAccessibleDescription('settings.doctor.panel_descriptions.export')
   })
 
   it('shows the checks panel without a description or dividers', async () => {
@@ -183,7 +166,7 @@ describe('DoctorPopup', () => {
     expect(dialog.querySelector('[data-slot="dialog-footer"]')).not.toHaveClass('border-t')
   })
 
-  it('treats a directly opened report as a standalone problem report', async () => {
+  it('routes a directly opened report to local diagnostic export', async () => {
     const user = userEvent.setup()
     render(<PopupHost />)
 
@@ -191,10 +174,10 @@ describe('DoctorPopup', () => {
       void DoctorPopup.show({ initialPanel: 'report' })
     })
 
-    expect(await screen.findByRole('heading', { name: 'settings.doctor.panels.report' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'settings.doctor.panels.export' })).toBeVisible()
     expect(screen.queryByRole('button', { name: 'settings.doctor.actions.back_to_checks' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Close report panel' }))
+    await user.click(screen.getByRole('button', { name: 'Close export panel' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
@@ -578,7 +561,7 @@ describe('DoctorPopup', () => {
     })
   })
 
-  it('blocks every dismiss path while the report panel is busy', async () => {
+  it('blocks every dismiss path while the export panel is busy', async () => {
     const user = userEvent.setup()
     render(<PopupHost />)
 
@@ -587,7 +570,7 @@ describe('DoctorPopup', () => {
     })
 
     const dialog = await screen.findByRole('dialog')
-    await user.click(screen.getByRole('button', { name: 'Start report operation' }))
+    await user.click(screen.getByRole('button', { name: 'Start export operation' }))
 
     expect(screen.queryByRole('button', { name: 'common.close' })).not.toBeInTheDocument()
     const overlay = document.querySelector('[data-slot="dialog-overlay"]')

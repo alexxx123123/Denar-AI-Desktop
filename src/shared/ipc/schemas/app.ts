@@ -32,7 +32,29 @@ const cacheCleanupGroupsInputSchema = z
     path: ['groups']
   })
 
+const googleStatusSchema = z.object({
+  email: z.string().nullable(),
+  auto: z.boolean(),
+  lastBackup: z.string().nullable()
+})
+const googleSnapshotSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  createdTime: z.string(),
+  size: z.string(),
+  md5Checksum: z.string()
+})
+
 export const appRequestSchemas = {
+  'app.denar.google.status': defineRoute({ input: z.void(), output: googleStatusSchema }),
+  'app.denar.google.connect': defineRoute({ input: z.void(), output: googleStatusSchema }),
+  'app.denar.google.signout': defineRoute({ input: z.void(), output: z.void() }),
+  'app.denar.google.list': defineRoute({ input: z.void(), output: z.array(googleSnapshotSchema) }),
+  'app.denar.google.backup': defineRoute({ input: z.void(), output: googleSnapshotSchema }),
+  'app.denar.google.auto': defineRoute({ input: z.boolean(), output: z.void() }),
+  'app.denar.google.restore': defineRoute({ input: z.string().regex(/^[A-Za-z0-9_-]+$/), output: z.void() }),
+  'app.denar.update': defineRoute({ input: z.void(), output: z.string() }),
+
   'app.quit_confirmation.ack': defineRoute({
     input: z.object({ requestId: z.string().min(1) }),
     output: z.boolean()

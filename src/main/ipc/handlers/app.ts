@@ -20,6 +20,15 @@ import type { appRequestSchemas } from '@shared/ipc/schemas/app'
 import type { IpcHandlersFor } from '@shared/ipc/types'
 
 export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
+  'app.denar.google.status': async () => (await import('@main/services/denar/googleDrive')).googleStatus(),
+  'app.denar.google.connect': async () => (await import('@main/services/denar/googleDrive')).googleConnect(),
+  'app.denar.google.signout': async () => (await import('@main/services/denar/googleDrive')).googleSignOut(),
+  'app.denar.google.list': async () => (await import('@main/services/denar/googleDrive')).googleSnapshots(),
+  'app.denar.google.backup': async () => (await import('@main/services/denar/googleDrive')).googleBackup(),
+  'app.denar.google.auto': async (enabled) => (await import('@main/services/denar/googleDrive')).googleSetAuto(enabled),
+  'app.denar.google.restore': async (id) => (await import('@main/services/denar/googleDrive')).googleRestore(id),
+  'app.denar.update': async () => (await import('@main/services/denar/prebuiltUpdate')).checkDenarUpdate(),
+
   'app.quit_confirmation.ack': async ({ requestId }, { senderId }) =>
     application.get('RuntimeQuitConfirmationService').acknowledgePrompt(requestId, senderId),
   'app.quit_confirmation.respond': async ({ requestId, decision }, { senderId }) =>

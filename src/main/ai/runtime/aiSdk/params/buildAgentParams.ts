@@ -10,6 +10,7 @@ import { topicService } from '@data/services/TopicService'
 import { loggerService } from '@logger'
 import { resolveRequestedMaxOutputTokens } from '@main/ai/contextBuild/resolveOutputReservation'
 import { buildMcpInstructionsContext } from '@main/ai/mcp/serverInstructions'
+import { getSharedProfileMemory } from '@main/ai/memory/sharedProfileMemory'
 import { collectMcpToolResources } from '@main/ai/messages/mcpToolResources'
 import { bindChatApprovals } from '@main/ai/toolApproval/chatGate'
 import { resolveKnowledgeBaseScope } from '@main/ai/utils/knowledgeScope'
@@ -425,6 +426,24 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             webSearchEnabled: finalWebToolRoutes.webSearch !== 'none',
             mcpInstructions
           })
+  // Only the application's own persistent chat receives profile memory; never probes or API callers.
+  let sharedMemory = ''
+  if (
+    request.contextOwner !== 'caller' &&
+    !request.utilityTask &&
+    !request.oneShot &&
+    !request.conversation.singleShot &&
+    request.conversation.topicId &&
+    assistant
+  ) {
+    try {
+      if (topicService.getById(request.conversation.topicId).assistantId === assistant.id) {
+        sharedMemory = getSharedProfileMemory()
+      }
+    } catch {
+      /* Non-topic and temporary streams never receive shared memory. */
+    }
+  }
   const options = buildAgentOptions(
     scope,
     contributions,
@@ -471,7 +490,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       ...(endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS ? [observeChatBodyPlugin] : []),
       providerErrorBoundaryPlugin
     ],
-    system,
+    system: sharedMemory ? [system, sharedMemory].filter(Boolean).join('\n\n') : system,
     options,
     hookParts,
     nativeFileSupport,

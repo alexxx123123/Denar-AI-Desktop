@@ -4,6 +4,7 @@ import path from 'node:path'
 
 import { application } from '@application'
 import { loggerService } from '@logger'
+import { getSharedProfileMemory } from '@main/ai/memory/sharedProfileMemory'
 import {
   isPluginToolEnabled,
   memoryInstructions,
@@ -247,9 +248,10 @@ ${content}
       `<facts>\n${factContent ?? ''}\n</facts>`
     ].join('\n\n')
 
+    const sharedMemory = getSharedProfileMemory()
     const text = `Current identity from ${agentDataPath}. This complete snapshot replaces all earlier snapshots of these files, including copies in conversation summaries. Empty sections withdraw previous file contents. Apply SOUL to your persona and USER${memoryEnabled ? '/FACT' : ''} to relevant context, within the Agent System Prompt and current user instructions.
 
-${sections}`
+${sections}${sharedMemory ? '\n\n' + sharedMemory : ''}`
     const resources = [
       { path: soulPath, content: soulContent, tag: 'soul' },
       { path: userPath, content: userContent, tag: 'user' },

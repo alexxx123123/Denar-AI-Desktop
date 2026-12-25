@@ -91,7 +91,7 @@ describe('PhoneRemotePage', () => {
     rerender(<PhoneRemotePage />)
 
     expect(screen.getByRole('heading', { name: enUS['deviceConnections.pairing.title'] })).toBeInTheDocument()
-    const method = screen.getByRole('combobox', { name: enUS['deviceConnections.relay.method'] })
+    const method = screen.getByRole('radiogroup', { name: enUS['deviceConnections.setup.path'] })
     expect(method.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')?.scrollTop).toBe(0)
   })
 

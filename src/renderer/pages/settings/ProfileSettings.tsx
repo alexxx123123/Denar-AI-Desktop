@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { SettingsContentColumn } from '@renderer/components/SettingsPrimitives'
 import { UserProfileEditor } from '@renderer/components/UserProfileEditor'
 
+import { GoogleSyncSettings } from './GoogleSyncSettings'
+import { SharedMemorySettings } from './SharedMemorySettings'
+
 export function ProfileSettings() {
   const { t } = useTranslation()
 
@@ -12,6 +15,8 @@ export function ProfileSettings() {
       <div className="space-y-6">
         <div id="setting-profile-profile">
           <UserProfileEditor />
+          <SharedMemorySettings />
+          <GoogleSyncSettings />
         </div>
       </div>
     </SettingsContentColumn>

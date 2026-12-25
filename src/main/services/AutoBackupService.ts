@@ -6,6 +6,7 @@ import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@main/c
 import { logFailure } from '@main/core/logger/logFailure'
 import { WindowType } from '@main/core/window/types'
 import { publishBackupResult } from '@main/services/backupNotifications'
+import { startGoogleAutoBackup, stopGoogleAutoBackup } from '@main/services/denar/googleDrive'
 import { isSameOrInside } from '@main/utils/file'
 import { hasWritePermission, untildify } from '@main/utils/legacyFile'
 import type { UnifiedPreferenceKeyType } from '@shared/data/preference/preferenceTypes'
@@ -240,6 +241,7 @@ export class AutoBackupService extends BaseService {
 
   protected override onReady(): void {
     this.active = true
+    startGoogleAutoBackup()
     for (const type of AUTO_BACKUP_TYPES) {
       this.restartSchedule(type, 'startup')
     }
@@ -247,6 +249,7 @@ export class AutoBackupService extends BaseService {
 
   protected override async onStop(): Promise<void> {
     this.active = false
+    stopGoogleAutoBackup()
     this.unregisterAllSchedules()
     this.pendingRuns.clear()
     this.activeAbortController?.abort(new DOMException('Automatic backup service stopped.', 'AbortError'))

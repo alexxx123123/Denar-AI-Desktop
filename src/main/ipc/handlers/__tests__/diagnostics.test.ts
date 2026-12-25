@@ -50,12 +50,18 @@ describe('diagnosticsHandlers', () => {
     expect(serviceMocks.exportBundle).toHaveBeenCalledWith(input, 'main-window')
   })
 
-  it('returns the processing state fetched for a report', async () => {
-    serviceMocks.refreshReport.mockResolvedValue({ processingStatus: 'resolved' })
+  it('blocks Cherry report lookups and uploads in Denar', async () => {
     await expect(
       diagnosticsHandlers['diagnostics.report.refresh']({ reportId: 'report-id' }, { senderId: 'main-window' })
-    ).resolves.toEqual({ processingStatus: 'resolved' })
-    expect(serviceMocks.refreshReport).toHaveBeenCalledWith('report-id')
+    ).rejects.toThrow('disabled')
+    await expect(
+      diagnosticsHandlers['diagnostics.bundle.retry_upload'](
+        { bundleId: '123e4567-e89b-42d3-a456-426614174000' },
+        { senderId: 'main-window' }
+      )
+    ).rejects.toThrow('local-only')
+    expect(serviceMocks.refreshReport).not.toHaveBeenCalled()
+    expect(serviceMocks.retryUpload).not.toHaveBeenCalled()
   })
 
   it('passes the trusted caller window id when saving a retained upload', async () => {

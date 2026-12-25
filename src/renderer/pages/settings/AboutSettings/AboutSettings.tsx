@@ -1,6 +1,6 @@
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
-import { Github, Scale, Stethoscope } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { Github, RefreshCw, Scale, Stethoscope } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge, Button } from '@cherrystudio/ui'
@@ -14,12 +14,27 @@ import {
   SettingsPageHeader
 } from '@renderer/components/SettingsPrimitives'
 import { useTheme } from '@renderer/hooks/useTheme'
+import { ipcApi } from '@renderer/ipc'
 import { openExternalWebsite } from '@renderer/services/website'
 import { DENAR_RELEASE } from '@shared/utils/constants'
 import { DOCTOR_OPEN_QUERY_PARAM, type DoctorPanel } from '@shared/utils/doctor'
 
 export default function AboutSettings() {
   const { t } = useTranslation()
+  const [updating, setUpdating] = useState(false)
+  const [updateMessage, setUpdateMessage] = useState('')
+  async function checkUpdate() {
+    setUpdating(true)
+    setUpdateMessage('')
+    try {
+      const result = await ipcApi.request('app.denar.update')
+      setUpdateMessage(t(result === 'current' ? 'denar.update.current' : 'denar.update.ready'))
+    } catch {
+      setUpdateMessage(t('denar.update.error'))
+    } finally {
+      setUpdating(false)
+    }
+  }
   const { theme } = useTheme()
   const location = useLocation()
   const navigate = useNavigate()
@@ -59,6 +74,17 @@ export default function AboutSettings() {
             </div>
             <p className="text-sm text-muted-foreground">{t('settings.about.description')}</p>
           </div>
+        </SettingRow>
+        <SettingRow className="flex-wrap gap-3">
+          <Button disabled={updating} onClick={() => void checkUpdate()}>
+            <RefreshCw size={16} />
+            {t(updating ? 'denar.update.checking' : 'denar.update.check')}
+          </Button>
+          {updateMessage && (
+            <span role="status" className="text-sm text-muted-foreground">
+              {updateMessage}
+            </span>
+          )}
         </SettingRow>
         <SettingRow>
           <Button

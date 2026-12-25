@@ -26,6 +26,8 @@ import type { LanguageVarious } from '@shared/data/preference/preferenceTypes'
 import { denarBrandText } from '@shared/utils/constants'
 import { defaultLanguage } from '@shared/utils/languages'
 
+import { denarStrings } from './denarStrings'
+
 const logger = loggerService.withContext('I18N')
 
 // Lazy locale-pack loaders. Each dynamic import() is emitted as its own async
@@ -102,10 +104,9 @@ const doInit = async (): Promise<void> => {
         return loader
           ? loader().then((module) =>
               Object.fromEntries(
-                Object.entries((module as { default: Record<string, string> }).default).map(([key, text]) => [
-                  key,
-                  denarBrandText(key, text)
-                ])
+                Object.entries({ ...denarStrings, ...(module as { default: Record<string, string> }).default }).map(
+                  ([key, text]) => [key, denarBrandText(key, text)]
+                )
               )
             )
           : Promise.reject(new Error(`No locale pack for "${language}"`))

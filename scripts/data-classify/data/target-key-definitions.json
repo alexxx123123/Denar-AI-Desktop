@@ -6,6 +6,20 @@
   },
   "definitions": [
     {
+      "targetKey": "chat.shared_memory.enabled",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Explicitly allow shared profile memory in chat and agent prompts"
+    },
+    {
+      "targetKey": "chat.shared_memory.text",
+      "type": "string",
+      "defaultValue": "",
+      "status": "classified",
+      "description": "User-managed durable profile memory"
+    },
+    {
       "targetKey": "feature.api_gateway.lan_http_enabled",
       "type": "boolean",
       "defaultValue": false,
