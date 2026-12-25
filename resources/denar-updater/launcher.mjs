@@ -159,7 +159,10 @@ async function apiJson(endpoint) {
     }, signal:AbortSignal.timeout(12000) })
     if (!response.ok) throw Error('HTTP ' + response.status)
     return await response.json()
-  } catch { return await ghJson(endpoint) }
+  } catch(e) {
+    try { return await ghJson(endpoint) }
+    catch { throw Error('GitHub API unavailable: '+(e.message||'network failure')) }
+  }
 }
 function trustedRun(run) {
   return Number.isSafeInteger(run?.id) && run.id>0 && /^[a-f0-9]{40}$/.test(run.head_sha) &&
@@ -345,6 +348,14 @@ function lock() {
     }
   }
 }
+function runningBuildSha(dir) {
+  try {
+    const file=path.join(dir,'resources','denar-build.json')
+    if(!regular(file) || regular(file).size>4096) return null
+    const identity=JSON.parse(fs.readFileSync(file,'utf8'))
+    return identity.schema===1 && /^[a-f0-9]{40}$/.test(identity.commit) ? identity.commit : null
+  } catch { return null }
+}
 async function update(first) {
   const inApp=process.argv.includes('--in-app')
   let l=lock()
@@ -359,7 +370,15 @@ async function update(first) {
     if(inApp) await waitForPendingBuild(current)
     let remote=null
     try { remote=await latestArtifact() } catch(e) { if(process.argv.includes('--in-app')) throw e; log('Update lookup unavailable: '+e.message) }
-    if(!remote && !current && !process.argv.includes('--in-app')) remote=SEED
+    if(!remote && inApp) throw Error('No published successful Windows release could be verified.')
+    if(!remote && !current && !inApp) remote=SEED
+    if(inApp && remote) {
+      const runningDir=path.dirname(process.execPath)
+      if(runningBuildSha(runningDir)===remote.sha && (!current || current.artifact.sha===remote.sha || !newer(current.artifact,remote))) {
+        log('Running build matches latest verified release.')
+        return {dir:runningDir,artifact:remote}
+      }
+    }
     if(!remote || current?.artifact.sha===remote.sha || !newer(remote,current?.artifact)) { log('No newer successful Windows build.'); return current }
     try { return await install(remote,current) }
     catch(e) {
@@ -404,6 +423,18 @@ if(process.argv.includes('--self-test')) {
   const os=await import('node:os')
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'denar-prebuilt-test-'))
   try {
+    const identityDir=path.join(dir,'identity'); fs.mkdirSync(path.join(identityDir,'resources'),{recursive:true})
+    fs.writeFileSync(path.join(identityDir,'resources','denar-build.json'),JSON.stringify({schema:1,commit:SEED.sha}))
+    assert.equal(runningBuildSha(identityDir),SEED.sha)
+    assert.equal(runningBuildSha(dir),null)
+    if(process.versions.electron) {
+      const rawFs=(await import('original-fs')).default
+      const previous=process.noAsar
+      const fixture=path.join(dir,'raw.asar')
+      rawFs.writeFileSync(fixture,'raw archive bytes')
+      try { process.noAsar=false; assert.equal(rawFs.lstatSync(fixture).isFile(),true) }
+      finally { process.noAsar=previous }
+    }
     const zip=path.join(dir,'sample.zip'); fs.writeFileSync(zip,'test bytes')
     const a={...SEED,id:1,size:10,digest:await sha256(zip)}
     assert.equal(await verified(zip,a),true)

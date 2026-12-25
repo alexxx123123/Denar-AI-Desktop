@@ -90,7 +90,7 @@ const mainExternalDependencies = [
   // targets, not napi sub-packages, so rollup would fail on the .node; production keeps them installed.
   ...Object.keys(pkg.optionalDependencies ?? {})
 ]
-export const mainExternalModules = ['bufferutil', 'utf-8-validate', 'electron', ...mainExternalDependencies]
+export const mainExternalModules = ['bufferutil', 'utf-8-validate', 'electron', 'original-fs', ...mainExternalDependencies]
 
 export const isMainExternalModule = (id: string) => {
   return mainExternalModules.some((moduleId) => id === moduleId || id.startsWith(`${moduleId}/`))
@@ -366,6 +366,7 @@ const allConfigs: UserConfig = {
       },
       lib: { entry: resolve(__dirname, 'src/main/main.ts') },
       rolldownOptions: {
+        external: ['original-fs'],
         experimental: {
           nativeMagicString: true
         },

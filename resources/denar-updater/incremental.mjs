@@ -131,7 +131,7 @@ export async function createManifest(root, targetSha, previous = null) {
   }
   const prior = previous ? validateManifest(previous, previous.targetSha).files : null
   const bootstrap = name => name === 'Denar AI.exe' || name === 'resources/app.asar' ||
-    name === 'resources/denar-google-oauth.json' || name.startsWith('resources/denar-updater/') ||
+    name === 'resources/denar-build.json' || name === 'resources/denar-google-oauth.json' || name.startsWith('resources/denar-updater/') ||
     name.startsWith('resources/pi-acp/') || name.startsWith('resources/migrations/') ||
     name.startsWith('resources/provider-registry/')
   const deltaFiles = files.filter(f => {

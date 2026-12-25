@@ -1,11 +1,22 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { get } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ profile: '', confirm: vi.fn(), backup: vi.fn(), restore: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  profile: '',
+  confirm: vi.fn(),
+  choose: vi.fn(),
+  browser: vi.fn(),
+  backup: vi.fn(),
+  restore: vi.fn()
+}))
 vi.mock('@application', () => ({
-  application: { getPath: (_root: string, filename: string) => path.join(mocks.profile, filename) }
+  application: {
+    getPath: (_root: string, filename: string) => path.join(mocks.profile, filename),
+    preventQuit: () => ({ dispose: vi.fn() })
+  }
 }))
 vi.mock('electron', () => ({
   safeStorage: {
@@ -14,12 +25,13 @@ vi.mock('electron', () => ({
     encryptString: (value: string) => Buffer.from(value),
     decryptString: (value: Buffer) => value.toString()
   },
-  dialog: { showMessageBox: mocks.confirm },
-  shell: { openExternal: vi.fn() }
+  dialog: { showMessageBox: mocks.confirm, showOpenDialog: mocks.choose },
+  shell: { openExternal: mocks.browser }
 }))
 vi.mock('../../LegacyBackupManager', () => ({ legacyBackupManager: { backup: mocks.backup, restore: mocks.restore } }))
 import {
   googleBackup,
+  googleConnect,
   googleSetAuto,
   googleSignOut,
   googleStatus,
@@ -45,6 +57,8 @@ async function createSession(extra: Record<string, unknown> = {}) {
 beforeEach(async () => {
   mocks.profile = await mkdtemp(path.join(tmpdir(), 'denar-google-test-'))
   mocks.confirm.mockReset()
+  mocks.choose.mockReset()
+  mocks.browser.mockReset()
   mocks.backup.mockReset()
   mocks.restore.mockReset()
   vi.stubGlobal('fetch', vi.fn())
@@ -55,13 +69,55 @@ afterEach(async () => {
 })
 describe('Denar Google profile snapshot safety', () => {
   it('starts disconnected and requires an account for backup', async () => {
-    expect(await googleStatus()).toEqual({ email: null, auto: false, lastBackup: null })
+    expect(await googleStatus()).toEqual({ email: null, auto: false, lastBackup: null, lastAutoFailure: null })
     await expect(googleBackup()).rejects.toThrow('Connect Google first')
     expect(fetch).not.toHaveBeenCalled()
   })
+  it.each([true, false])('validates OAuth PKCE callback and Drive scope granted=%s', async (granted) => {
+    const oldResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
+    Object.defineProperty(process, 'resourcesPath', { value: mocks.profile, configurable: true })
+    try {
+      const clientFile = path.join(mocks.profile, 'oauth.json')
+      await writeFile(clientFile, JSON.stringify({ installed: session.client }))
+      mocks.choose.mockResolvedValue({ canceled: false, filePaths: [clientFile] })
+      mocks.browser.mockImplementation(async (target: string) => {
+        const auth = new URL(target)
+        expect(auth.origin).toBe('https://accounts.google.com')
+        expect(auth.searchParams.get('code_challenge_method')).toBe('S256')
+        const callback = new URL(auth.searchParams.get('redirect_uri')!)
+        callback.searchParams.set('state', auth.searchParams.get('state')!)
+        callback.searchParams.set('code', 'test-code')
+        await new Promise<void>((resolve, reject) => {
+          get(callback, (response) => {
+            response.resume()
+            response.on('end', resolve)
+          }).on('error', reject)
+        })
+      })
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (String(url).includes('oauth2.googleapis.com')) {
+          expect((init?.body as URLSearchParams).get('code_verifier')).toMatch(/^[A-Za-z0-9_-]{43}$/)
+          return Response.json({
+            access_token: 'test',
+            refresh_token: 'refresh',
+            scope: granted ? 'https://www.googleapis.com/auth/drive.appdata' : 'openid email'
+          })
+        }
+        return Response.json({ email: session.email, email_verified: true })
+      })
+      if (granted) expect((await googleConnect()).email).toBe(session.email)
+      else {
+        await expect(googleConnect()).rejects.toThrow('permission was not granted')
+        expect((await googleStatus()).email).toBeNull()
+      }
+    } finally {
+      if (oldResources) Object.defineProperty(process, 'resourcesPath', oldResources)
+      else Reflect.deleteProperty(process, 'resourcesPath')
+    }
+  })
   it('does not expose Google credentials in UI status', async () => {
     await createSession()
-    expect(await googleStatus()).toEqual({ email: session.email, auto: false, lastBackup: null })
+    expect(await googleStatus()).toEqual({ email: session.email, auto: false, lastBackup: null, lastAutoFailure: null })
   })
   it('does not turn on automatic backups before a successful manual backup', async () => {
     await createSession()
@@ -90,12 +146,46 @@ describe('Denar Google profile snapshot safety', () => {
     await googleRestore(snapshot.id)
     expect(mocks.restore).not.toHaveBeenCalled()
   })
-  it('locally signs out even if Google revocation fails', async () => {
+  it('signs out locally without revoking other devices', async () => {
     await createSession()
     vi.mocked(fetch).mockRejectedValue(new Error('offline'))
     await googleSignOut()
     await expect(readFile(path.join(mocks.profile, 'denar-google-session.bin'))).rejects.toThrow()
     expect((await googleStatus()).email).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+  it('finds snapshots on subsequent pages and deduplicates them', async () => {
+    await createSession()
+    const older = { ...snapshot, id: 'older', createdTime: '2026-12-24T00:00:00Z' }
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' })
+      return new URL(String(url)).searchParams.has('pageToken')
+        ? Response.json({ files: [older, snapshot] })
+        : Response.json({ files: [snapshot], nextPageToken: 'next' })
+    })
+    expect(await googleSnapshots()).toEqual([snapshot, older])
+  })
+  it('creates local safety backup before applying a verified cloud snapshot', async () => {
+    await createSession()
+    mocks.confirm.mockResolvedValue({ response: 1 })
+    mocks.backup.mockResolvedValue('local-safety.zip')
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' })
+      if (String(url).includes('alt=media')) return new Response('abc')
+      return Response.json({ files: [snapshot] })
+    })
+    await googleRestore(snapshot.id)
+    expect(mocks.backup).toHaveBeenCalledWith(
+      null,
+      expect.stringContaining('before-google-restore-'),
+      path.join(mocks.profile, 'denar-recovery'),
+      false
+    )
+    expect(mocks.backup.mock.invocationCallOrder[0]).toBeLessThan(mocks.restore.mock.invocationCallOrder[0])
+    mocks.restore.mockClear()
+    mocks.backup.mockRejectedValue(new Error('disk full'))
+    await expect(googleRestore(snapshot.id)).rejects.toThrow('disk full')
+    expect(mocks.restore).not.toHaveBeenCalled()
   })
   it('records backup status only after Google confirms the size and digest', async () => {
     await createSession()

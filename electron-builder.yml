@@ -130,6 +130,8 @@ asarUnpack:
 extraResources:
   - from: resources/denar-google-oauth.json
     to: denar-google-oauth.json
+  - from: resources/denar-build.json
+    to: denar-build.json
   - from: resources/denar-updater
     to: denar-updater
   - from: LICENSE

@@ -35,7 +35,8 @@ const cacheCleanupGroupsInputSchema = z
 const googleStatusSchema = z.object({
   email: z.string().nullable(),
   auto: z.boolean(),
-  lastBackup: z.string().nullable()
+  lastBackup: z.string().nullable(),
+  lastAutoFailure: z.string().nullable()
 })
 const googleSnapshotSchema = z.object({
   id: z.string(),

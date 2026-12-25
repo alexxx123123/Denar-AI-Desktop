@@ -1,14 +1,28 @@
 import { spawn } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 
 import { app } from 'electron'
+import { lstatSync, readFileSync, realpathSync } from 'original-fs'
 
 import { application } from '@application'
 
 let updateRunning = false
 
+function updateLog(message: string) {
+  try {
+    const local = process.env.LOCALAPPDATA
+    if (!local || !path.isAbsolute(local)) return
+    const root = path.join(local, 'DenarAI-Prebuilt')
+    mkdirSync(root, { recursive: true })
+    appendFileSync(path.join(root, 'launcher.log'), new Date().toISOString() + ' In-app: ' + message + '\n')
+  } catch {
+    // Diagnostics must never block an update.
+  }
+}
+
 export async function checkDenarUpdate(): Promise<string> {
+  updateLog('Check requested.')
   if (process.platform !== 'win32' || process.arch !== 'x64' || !app.isPackaged) {
     throw new Error('Denar prebuilt updates require the packaged Windows x64 app.')
   }
@@ -16,6 +30,7 @@ export async function checkDenarUpdate(): Promise<string> {
   const script = path.join(process.resourcesPath, 'denar-updater', 'launcher.mjs')
   if (!existsSync(script)) throw new Error('Bundled Denar updater was not found.')
   updateRunning = true
+  let phase = 'starting updater'
   try {
     const result = await new Promise<{ dir: string }>((resolve, reject) => {
       // Electron's embedded Node runtime runs only this bundled, verified-source helper.
@@ -23,6 +38,7 @@ export async function checkDenarUpdate(): Promise<string> {
       delete env.NODE_OPTIONS
       const proc = spawn(process.execPath, [script, '--in-app'], {
         env,
+        cwd: path.dirname(process.execPath),
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe']
       })
@@ -30,11 +46,19 @@ export async function checkDenarUpdate(): Promise<string> {
       proc.stdout.on('data', (chunk: Buffer) => {
         output = (output + chunk.toString()).slice(-32_768)
       })
-      proc.stderr.resume()
+      let stderr = ''
+      proc.stderr.on('data', (chunk: Buffer) => {
+        stderr = (stderr + chunk.toString()).slice(-2048)
+      })
       proc.once('error', reject)
       proc.once('close', (code) => {
         if (code !== 0) {
-          reject(new Error('Denar update failed. Existing build is unchanged.'))
+          const detail = output
+            .split(/\r?\n/)
+            .reverse()
+            .find((line) => line.startsWith('ERROR: '))
+          if (stderr) updateLog('Updater stderr: ' + stderr.replace(/[\r\n]+/g, ' ').slice(0, 1000))
+          reject(new Error(detail?.slice(7, 307) || 'Updater exited with code ' + String(code)))
           return
         }
         const line = output.split(/\r?\n/).find((item) => item.startsWith('DENAR_UPDATE_RESULT:'))
@@ -52,10 +76,22 @@ export async function checkDenarUpdate(): Promise<string> {
         }
       })
     })
+    phase = 'checking verified restart target'
     const current = path.dirname(process.execPath)
-    if (path.resolve(result.dir).toLowerCase() === path.resolve(current).toLowerCase()) return 'current'
+    if (realpathSync(result.dir).toLowerCase() === realpathSync(current).toLowerCase()) {
+      updateLog('Current build is up to date.')
+      return 'current'
+    }
     const exe = verifiedRestartTarget(result.dir, process.env.LOCALAPPDATA)
-    return (await application.quitAndRelaunch({ execPath: exe, args: [] })) ? 'restarting' : 'ready'
+    phase = 'graceful restart'
+    updateLog('Verified restart target selected.')
+    const accepted = await application.quitAndRelaunch({ execPath: exe, args: [] })
+    updateLog(accepted ? 'Restart accepted.' : 'Restart postponed.')
+    return accepted ? 'restarting' : 'ready'
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Unknown error'
+    updateLog(phase + ': ' + detail.replace(/[\r\n]+/g, ' ').slice(0, 500))
+    throw new Error(phase + ': ' + detail.slice(0, 300))
   } finally {
     updateRunning = false
   }

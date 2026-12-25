@@ -1,4 +1,4 @@
-# Denar portable incremental updates and restart (V0.1.4)
+# Denar portable incremental updates and restart (V0.1.5)
 
 ## Decision
 Electron-builder's existing Windows differential update is for NSIS installers; this workflow uses `--dir` and unpacked ZIPs. Denar retains its portable format, GitHub workflow provenance checks, SHA-256 verification, one-click launcher and full build fallback. No compiler or dependency installation runs on the user's PC.
@@ -26,3 +26,5 @@ Use the existing pnpm store caching, version-keyed Electron download and upstrea
 - CI retains the existing profile/protocol isolation smoke test. Only a successful run is considered by the launcher.
 - In a controlled synthetic fixture containing 64 MiB unchanged binary files and an 8 MiB changed app.asar, the compressed complete ZIP was 75,520,859 bytes, the patch ZIP was 8,391,302 bytes, and the manifest was 475 bytes. Download size decreased 88.89%; local manifest generation took 158 ms and staged reconstruction/verification 500 ms. This is a local illustrative measurement, not production Windows timing.
 - V0.1.2 CI logs showed dependency install about 135 seconds, source build about 101 seconds and unpacked Windows packaging about 183 seconds before the updater self-test failure. A cold and then warm successful CI run are required to quantify actual cache improvements. Each new release reports actual archive/patch bytes in its workflow summary; the launcher logs patch transfer savings and elapsed time.
+
+V0.1.5 uses Electron original-fs during restart validation, records failures by phase in launcher.log, and embeds the GitHub commit in the portable build to detect the latest running version even outside the cache. V0.1.4 actual logs report 169 MB in 38 seconds (60% download saved, 588 MiB reused, 1,338 verified files). GitHub run 51766801555 restored the SQLite native cache; this version preserves the cache key and reports the packaged native SHA-256.

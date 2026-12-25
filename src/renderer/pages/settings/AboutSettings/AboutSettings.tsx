@@ -37,8 +37,8 @@ export default function AboutSettings() {
               : 'denar.update.ready'
         )
       )
-    } catch {
-      setUpdateMessage(t('denar.update.error'))
+    } catch (error) {
+      setUpdateMessage(t('denar.update.error') + (error instanceof Error ? ' ' + error.message : ''))
     } finally {
       setUpdating(false)
     }

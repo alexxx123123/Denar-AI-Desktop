@@ -5,11 +5,11 @@ import { Button, Switch } from '@cherrystudio/ui'
 import { ipcApi } from '@renderer/ipc'
 import { openExternalWebsite } from '@renderer/services/website'
 
-type Status = { email: string | null; auto: boolean; lastBackup: string | null }
+type Status = { email: string | null; auto: boolean; lastBackup: string | null; lastAutoFailure: string | null }
 type Snapshot = { id: string; name: string; createdTime: string; size: string }
 export function GoogleSyncSettings() {
   const { t } = useTranslation()
-  const [status, setStatus] = useState<Status>({ email: null, auto: false, lastBackup: null })
+  const [status, setStatus] = useState<Status>({ email: null, auto: false, lastBackup: null, lastAutoFailure: null })
   const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -20,7 +20,12 @@ export function GoogleSyncSettings() {
     setLoaded(true)
   }
   useEffect(() => {
-    void refresh().catch(() => {
+    void (async () => {
+      const next = await ipcApi.request('app.denar.google.status')
+      setStatus(next)
+      setLoaded(true)
+      if (next.email) setSnapshots(await ipcApi.request('app.denar.google.list'))
+    })().catch(() => {
       setError(t('denar.google.error'))
       setLoaded(true)
     })
@@ -31,8 +36,16 @@ export function GoogleSyncSettings() {
     try {
       await operation()
       await refresh()
-    } catch {
-      setError(t('denar.google.error'))
+    } catch (error) {
+      setError(
+        t('denar.google.error') +
+          (error instanceof Error &&
+          /^(Google request failed \(HTTP \d+\)|Google Drive permission was not granted|Google sign-in timed out|Google authorization denied|Secure credential storage is unavailable)/.test(
+            error.message
+          )
+            ? ' ' + error.message
+            : '')
+      )
     } finally {
       setBusy(false)
     }
@@ -121,9 +134,16 @@ export function GoogleSyncSettings() {
               {t('denar.google.last')} {new Date(status.lastBackup).toLocaleString()}
             </p>
           )}
-          {snapshots.map((snapshot) => (
+          {status.lastAutoFailure && (
+            <p role="status" className="text-sm text-destructive">
+              {t('denar.google.auto_failed')} {new Date(status.lastAutoFailure).toLocaleString()}
+            </p>
+          )}
+          {snapshots.length > 0 && <p className="text-sm text-muted-foreground">{t('denar.google.recovery_hint')}</p>}
+          {snapshots.map((snapshot, index) => (
             <div key={snapshot.id} className="flex items-center justify-between gap-2 border-t border-border pt-2">
               <span className="text-sm">
+                {index === 0 && <strong>{t('denar.google.latest')} · </strong>}
                 {new Date(snapshot.createdTime).toLocaleString()} · {(Number(snapshot.size) / 1024 ** 2).toFixed(1)} MB
               </span>
               <Button

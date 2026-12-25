@@ -21,10 +21,15 @@ const sessionSchema = z.object({
   refresh: z.string().min(1),
   email: z.string().email(),
   auto: z.boolean().default(false),
-  lastBackup: z.string().optional()
+  lastBackup: z.string().optional(),
+  lastAutoFailure: z.string().optional()
 })
 type Session = z.infer<typeof sessionSchema>
-const tokenSchema = z.object({ access_token: z.string().min(1), refresh_token: z.string().optional() })
+const tokenSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().optional(),
+  scope: z.string().optional()
+})
 const snapshotSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]+$/),
   name: z.string(),
@@ -112,7 +117,11 @@ async function readClient() {
 export async function googleConnect() {
   return exclusive(async () => {
     if (await loadSession()) throw new Error('Sign out before connecting another account.')
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable.')
+    if (
+      !safeStorage.isEncryptionAvailable() ||
+      (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
+    )
+      throw new Error('Secure credential storage is unavailable.')
     const client = await readClient()
     const state = randomBytes(32).toString('base64url')
     const verifier = randomBytes(32).toString('base64url')
@@ -175,16 +184,17 @@ export async function googleConnect() {
         redirect_uri: redirect,
         code_verifier: verifier
       })
+      if (!result.scope?.split(/\s+/).includes('https://www.googleapis.com/auth/drive.appdata')) {
+        throw new Error('Google Drive permission was not granted. Sign in again and allow Denar app-data access.')
+      }
       if (!result.refresh_token) throw new Error('Google did not provide an offline session. Reconnect.')
-      const user = z
-        .object({ email: z.string().email(), email_verified: z.literal(true) })
-        .parse(
-          await (
-            await checkedFetch('https://openidconnect.googleapis.com/v1/userinfo', {
-              headers: { Authorization: 'Bearer ' + result.access_token }
-            })
-          ).json()
-        )
+      const user = z.object({ email: z.string().email(), email_verified: z.literal(true) }).parse(
+        await (
+          await checkedFetch('https://openidconnect.googleapis.com/v1/userinfo', {
+            headers: { Authorization: 'Bearer ' + result.access_token }
+          })
+        ).json()
+      )
       await saveSession({ client, refresh: result.refresh_token, email: user.email, auto: false })
       return googleStatus()
     } finally {
@@ -196,21 +206,16 @@ export async function googleConnect() {
 }
 export async function googleStatus() {
   const session = await loadSession()
-  return { email: session?.email ?? null, auto: session?.auto ?? false, lastBackup: session?.lastBackup ?? null }
+  return {
+    email: session?.email ?? null,
+    auto: session?.auto ?? false,
+    lastBackup: session?.lastBackup ?? null,
+    lastAutoFailure: session?.lastAutoFailure ?? null
+  }
 }
 export async function googleSignOut() {
   return exclusive(async () => {
-    // Local logout remains possible even if revocation fails or storage is damaged.
-    try {
-      const session = await loadSession()
-      if (session)
-        await checkedFetch('https://oauth2.googleapis.com/revoke', {
-          method: 'POST',
-          body: new URLSearchParams({ token: session.refresh })
-        })
-    } catch {
-      /* A local logout must not be blocked by network or storage failure. */
-    }
+    // Local sign-out must not revoke the shared Google project's grant on other devices.
     await rm(sessionPath(), { force: true })
   })
 }
@@ -228,14 +233,28 @@ async function listSnapshots(access: string) {
     orderBy: 'createdTime desc',
     pageSize: '100'
   }).toString()
-  const data = snapshotListSchema.parse(
-    await (
-      await checkedFetch(url.toString(), {
-        headers: { Authorization: 'Bearer ' + access }
-      })
-    ).json()
-  )
-  return data.files.filter((f) => /^denar-profile-[a-zA-Z0-9-]+\.zip$/.test(f.name))
+  const snapshots: z.infer<typeof snapshotSchema>[] = []
+  const seen = new Set<string>()
+  let pageToken: string | undefined
+  for (let page = 0; page < 100; page++) {
+    if (pageToken) url.searchParams.set('pageToken', pageToken)
+    const data = snapshotListSchema.parse(
+      await (
+        await checkedFetch(url.toString(), {
+          headers: { Authorization: 'Bearer ' + access }
+        })
+      ).json()
+    )
+    snapshots.push(...data.files.filter((f) => /^denar-profile-[a-zA-Z0-9-]+\.zip$/.test(f.name)))
+    if (!data.nextPageToken)
+      return [...new Map(snapshots.map((f) => [f.id, f])).values()].sort(
+        (a, b) => Date.parse(b.createdTime) - Date.parse(a.createdTime)
+      )
+    if (seen.has(data.nextPageToken)) throw new Error('Google Drive returned a repeated snapshot page.')
+    seen.add(data.nextPageToken)
+    pageToken = data.nextPageToken
+  }
+  throw new Error('Too many Google Drive snapshot pages.')
 }
 export async function googleSnapshots() {
   return exclusive(async () => listSnapshots(await accessToken(await requireSession())))
@@ -243,6 +262,7 @@ export async function googleSnapshots() {
 async function uploadSnapshot(session: Session) {
   const access = await accessToken(session)
   const temp = await mkdtemp(path.join(tmpdir(), 'denar-drive-'))
+  const hold = application.preventQuit('Denar Google Drive backup')
   try {
     const name = PREFIX + new Date().toISOString().replace(/[^0-9]/g, '') + '-' + randomUUID() + '.zip'
     const { legacyBackupManager } = await import('../LegacyBackupManager')
@@ -288,13 +308,17 @@ async function uploadSnapshot(session: Session) {
       if (Number(uploaded.size) !== size || uploaded.md5Checksum.toLowerCase() !== md5) {
         throw new Error('Google snapshot checksum verification failed.')
       }
-      await saveSession({ ...session, lastBackup: new Date().toISOString() })
+      await saveSession({ ...session, lastBackup: new Date().toISOString(), lastAutoFailure: undefined })
       return uploaded
     } finally {
       input.destroy()
     }
   } finally {
-    await rm(temp, { recursive: true, force: true })
+    try {
+      await rm(temp, { recursive: true, force: true })
+    } finally {
+      hold.dispose()
+    }
   }
 }
 export async function googleBackup() {
@@ -330,7 +354,11 @@ export function startGoogleAutoBackup() {
         const session = await loadSession()
         if (!session?.auto || !session.lastBackup || Date.now() - Date.parse(session.lastBackup) < 6 * 60 * 60 * 1000)
           return
-        await uploadSnapshot(session)
+        try {
+          await uploadSnapshot(session)
+        } catch {
+          await saveSession({ ...session, lastAutoFailure: new Date().toISOString() })
+        }
       }).catch(() => {
         /* Retry next interval; never interrupt chat or discard prior versions. */
       })
@@ -355,7 +383,7 @@ export async function googleRestore(id: string) {
       title: 'Restore Denar profile',
       message: 'Restore this Google Drive snapshot?',
       detail:
-        'This replaces the current local profile with the selected snapshot and restarts Denar. Back up local changes first.',
+        'Denar will save a local safety backup in your profile’s denar-recovery folder before replacing the local profile and restarting. This does not merge conversations.',
       buttons: ['Cancel', 'Restore and restart'],
       defaultId: 0,
       cancelId: 0
@@ -383,6 +411,11 @@ export async function googleRestore(id: string) {
         throw new Error('Snapshot checksum verification failed.')
       }
       const { legacyBackupManager } = await import('../LegacyBackupManager')
+      const recoveryDir = application.getPath('app.userdata', 'denar-recovery')
+      await mkdir(recoveryDir, { recursive: true })
+      const recoveryName = 'before-google-restore-' + randomUUID() + '.zip'
+      // Never replace local data unless a recoverable local snapshot has been created first.
+      await legacyBackupManager.backup(null, recoveryName, recoveryDir, false)
       await legacyBackupManager.restore(null as unknown as Electron.IpcMainInvokeEvent, file)
     } finally {
       await rm(temp, { recursive: true, force: true })

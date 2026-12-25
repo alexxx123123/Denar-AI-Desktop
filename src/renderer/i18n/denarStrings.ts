@@ -13,7 +13,7 @@ export const denarStrings = {
     'On personal builds, download the Desktop app OAuth client JSON from your Google Cloud project with Drive API enabled, and select it during sign-in.',
   'denar.google.signin': 'Sign in with Google',
   'denar.google.credentials': 'Google Cloud credentials',
-  'denar.google.signout': 'Sign out',
+  'denar.google.signout': 'Sign out on this device',
   'denar.google.reset': 'Reset local sign-in',
   'denar.google.warning':
     'Snapshots include full local profile data and may contain API credentials, attachments and conversations. Google Drive account access protects this backup; it is not separately end-to-end encrypted. Keep your account secure. Each backup consumes Drive space.',
@@ -21,6 +21,10 @@ export const denarStrings = {
   'denar.google.list': 'Find snapshots',
   'denar.google.auto': 'Automatic backup every 6 hours (after first manual backup)',
   'denar.google.last': 'Last successful backup:',
+  'denar.google.auto_failed': 'Automatic backup failed; Denar will retry. Last failure:',
+  'denar.google.latest': 'Latest',
+  'denar.google.recovery_hint':
+    'Available snapshots from all devices using this Google account and Denar OAuth client. Restore replaces the local profile after creating a local safety backup; it does not merge chats.',
   'denar.google.restore': 'Restore',
   'denar.google.busy': 'Working… keep Denar open until it finishes.',
   'denar.google.error':
