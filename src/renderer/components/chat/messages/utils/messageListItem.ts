@@ -70,6 +70,7 @@ export function toMessageListItem(message: CherryUIMessage, ctx: MessageListItem
     siblingsGroupId: metadata.siblingsGroupId,
     isActiveBranch: metadata.isActiveBranch,
     stats: statsFromMetadata(message.metadata),
+    turnOptions: metadata.turnOptions,
     localTurnUsage: metadata.localTurnUsage,
     delivery: metadata.delivery,
     ...((metadata.wakeupKind ?? metadata.delivery?.wakeupKind)

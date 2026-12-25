@@ -316,6 +316,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let models = resolveModels(req.mentionedModelIds, defaultModelId)
     let smartEffort = req.reasoningEffort
     let leanGreeting = false
+    let smartRoute: AssistantTurnOptions['smartRoute']
     if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
       checkSmartBudget()
       if (models.length === 1 && !req.fastMode && (!req.serviceTier || req.serviceTier === 'standard')) {
@@ -341,6 +342,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         models = [route.model]
         smartEffort = route.effort
         leanGreeting = route.lean
+        smartRoute = route.receipt
       }
     }
     // Single-model submits also carry the composer's current model snapshot.
@@ -350,6 +352,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let liveGroupSourceAnchorMessageId: string | undefined
     const turnOptions: AssistantTurnOptions = {
       reasoningEffort: smartEffort,
+      ...(smartRoute ? { smartRoute } : {}),
       serviceTier: req.serviceTier,
       fastMode: req.fastMode === true
     }

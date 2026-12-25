@@ -49,6 +49,7 @@ const SPEED_TRIGGER_CLASS =
 export interface ModelSpeedControlProps {
   model: Model
   reasoningEffort: ThinkingOption
+  smartAuto?: boolean
   /** Efforts unavailable for the active request tools; stored selection is retained. */
   unavailableReasoningEfforts?: readonly ThinkingOption[]
   serviceTier?: ServiceTierSelection
@@ -200,12 +201,14 @@ function computeModelSpeedState(
     unavailableReasoningEfforts,
     serviceTier = 'standard',
     fastMode = false,
+    smartAuto = false,
     onServiceTierChange,
     onFastModeChange
   }: Pick<
     ModelSpeedControlProps,
     | 'model'
     | 'reasoningEffort'
+    | 'smartAuto'
     | 'unavailableReasoningEfforts'
     | 'serviceTier'
     | 'fastMode'
@@ -235,7 +238,11 @@ function computeModelSpeedState(
   const displayedEffort = reasoningOptions.includes(reasoningEffort)
     ? reasoningEffort
     : resolveSupportedReasoningEffort(model, reasoningEffort, unavailableReasoningEfforts)
-  const effortLabel = supportsReasoning ? reasoningEffortLabel(displayedEffort, t) : ''
+  const effortLabel = supportsReasoning
+    ? displayedEffort === 'default' && smartAuto && !fastMode && serviceTier === 'standard'
+      ? t('denar.smart.auto')
+      : reasoningEffortLabel(displayedEffort, t)
+    : ''
   const serviceTierDiffers = storedServiceTier !== effectiveServiceTier
   const defaultServiceTier = model.requestControls?.serviceTier?.default ?? 'standard'
   const hasNonDefaultServiceTier =
@@ -280,6 +287,7 @@ export function getModelSpeedSummary(
     ModelSpeedControlProps,
     | 'model'
     | 'reasoningEffort'
+    | 'smartAuto'
     | 'unavailableReasoningEfforts'
     | 'serviceTier'
     | 'fastMode'
@@ -307,6 +315,7 @@ export function ModelSpeedControlPanel({
   reasoningSummary,
   serviceTier = 'standard',
   fastMode = false,
+  smartAuto = false,
   onReasoningEffortChange,
   onReasoningSummaryChange,
   onServiceTierChange,
@@ -326,6 +335,7 @@ export function ModelSpeedControlPanel({
           unavailableReasoningEfforts,
           serviceTier,
           fastMode,
+          smartAuto,
           onServiceTierChange,
           onFastModeChange
         },
@@ -333,6 +343,7 @@ export function ModelSpeedControlPanel({
       ),
     [
       fastMode,
+      smartAuto,
       model,
       onFastModeChange,
       onServiceTierChange,
@@ -374,7 +385,13 @@ export function ModelSpeedControlPanel({
       {supportsReasoning ? (
         <SpeedOptionGroup
           label={t('assistants.settings.reasoning_effort.label')}
-          options={reasoningOptions.map((effort) => ({ value: effort, label: reasoningEffortLabel(effort, t) }))}
+          options={reasoningOptions.map((effort) => ({
+            value: effort,
+            label:
+              effort === 'default' && smartAuto && !fastMode && serviceTier === 'standard'
+                ? t('denar.smart.auto')
+                : reasoningEffortLabel(effort, t)
+          }))}
           value={displayedEffort}
           onChange={(effort) => onReasoningEffortChange(effort as ThinkingOption)}
         />
@@ -458,6 +475,7 @@ export function ModelSpeedControl({
   reasoningSummary,
   serviceTier = 'standard',
   fastMode = false,
+  smartAuto = false,
   side = 'top',
   align = 'end',
   compact = false,
@@ -476,6 +494,7 @@ export function ModelSpeedControl({
           unavailableReasoningEfforts,
           serviceTier,
           fastMode,
+          smartAuto,
           onServiceTierChange,
           onFastModeChange
         },
@@ -483,6 +502,7 @@ export function ModelSpeedControl({
       ),
     [
       fastMode,
+      smartAuto,
       model,
       onFastModeChange,
       onServiceTierChange,
@@ -542,6 +562,7 @@ export function ModelSpeedControl({
           reasoningSummary={reasoningSummary}
           serviceTier={serviceTier}
           fastMode={fastMode}
+          smartAuto={smartAuto}
           compact={compact}
           onReasoningEffortChange={onReasoningEffortChange}
           onReasoningSummaryChange={onReasoningSummaryChange}

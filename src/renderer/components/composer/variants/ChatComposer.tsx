@@ -1708,6 +1708,7 @@ const ChatComposerInner = ({
       serviceTier,
       selectedKnowledgeBasesInScope,
       speedControlModel,
+      smartAutoEnabled,
       unavailableReasoningEfforts,
       submittedMentionedModels
     ]
@@ -2028,6 +2029,7 @@ const ChatComposerInner = ({
       serviceTier,
       restoreSavedDraft,
       speedControlModel,
+      smartAutoEnabled,
       unavailableReasoningEfforts,
       stopEditing,
       t
@@ -2207,6 +2209,7 @@ const ChatComposerInner = ({
       speedControlModel
         ? {
             model: speedControlModel,
+            smartAuto: smartAutoEnabled === true,
             reasoningEffort,
             unavailableReasoningEfforts,
             reasoningSummary: assistant?.settings.reasoning_summary,
@@ -2227,6 +2230,7 @@ const ChatComposerInner = ({
       reasoningEffort,
       serviceTier,
       speedControlModel,
+      smartAutoEnabled,
       unavailableReasoningEfforts
     ]
   )

@@ -23,6 +23,7 @@ import type {
 import type { AiUsageRecordMessageKind } from '@shared/data/types/aiUsageRecord'
 import type { FileHandle } from '@shared/data/types/file'
 import type {
+  AssistantTurnOptions,
   CherryMessagePart,
   CherryUIMessage,
   MessageSnapshot,
@@ -252,6 +253,7 @@ export interface MessageListItem {
   messageSnapshot?: MessageSnapshot
   siblingsGroupId?: number
   isActiveBranch?: boolean
+  turnOptions?: AssistantTurnOptions
   localTurnUsage?: LocalAgentTurnUsage
   stats?: MessageStats
   delivery?: AgentSessionDelivery

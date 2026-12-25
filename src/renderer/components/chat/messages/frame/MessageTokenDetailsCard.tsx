@@ -218,6 +218,8 @@ const MessageTokenDetailsCard = ({
   const { t, i18n } = useTranslation()
   const moreDetailsId = useId()
   const stats = message.stats ?? {}
+  const route = message.turnOptions?.smartRoute
+  const effort = message.turnOptions?.reasoningEffort
   const model = getMessageListItemModel(message)
   const providerName = useProviderDisplayName(model?.provider)
   const locale = i18n.resolvedLanguage
@@ -435,6 +437,36 @@ const MessageTokenDetailsCard = ({
           </div>
         ) : null}
 
+        {effort || route ? (
+          <section className="space-y-2 rounded-md border border-border-subtle p-2" data-testid="denar-routing-receipt">
+            <h3 className="text-xs font-medium">{t('denar.smart.receipt')}</h3>
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+              <DetailMetric label={t('denar.smart.requested_effort')} value={effort ?? 'default'} />
+              <DetailMetric
+                label={t('denar.smart.routing_mode')}
+                value={
+                  route ? t(route.automatic ? 'denar.smart.auto' : 'denar.smart.manual') : t('denar.smart.unknown')
+                }
+              />
+              {route ? (
+                <>
+                  <DetailMetric label={t('denar.smart.task')} value={t('denar.smart.task.' + route.task)} />
+                  <DetailMetric label={t('denar.smart.routing_tokens')} value="0" />
+                  <DetailMetric
+                    label={t('denar.smart.model_changed')}
+                    value={t(route.changedModel ? 'denar.smart.yes' : 'denar.smart.no')}
+                  />
+                  <DetailMetric
+                    label={t('denar.smart.tools_omitted')}
+                    value={t(route.lean ? 'denar.smart.yes' : 'denar.smart.no')}
+                  />
+                </>
+              ) : null}
+            </dl>
+            <p className="text-[11px] text-muted-foreground">{t('denar.smart.receipt_hint')}</p>
+          </section>
+        ) : null}
+
         {detailMetrics.length > 0 ? (
           <dl
             className={cn('grid grid-cols-2 gap-x-4 gap-y-2', !costLabel && 'border-border-subtle border-t pt-2')}
@@ -498,6 +530,30 @@ const MessageTokenDetailsCard = ({
                     }}
                   />
                 )}
+                {!isLoadingDetails && records.length > 0 ? (
+                  <div className="space-y-1 border-t border-border-subtle pt-2" data-testid="denar-request-breakdown">
+                    <h3 className="text-xs font-medium">
+                      {t('denar.smart.requests')} ({records.reduce((sum, entry) => sum + entry.requestCount, 0)})
+                    </h3>
+                    {records.slice(0, 20).map((entry, index) => (
+                      <div
+                        key={entry.requestId}
+                        className="flex justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>
+                          #{index + 1} {entry.modelName ?? entry.modelId ?? '—'}
+                        </span>
+                        <span className="tabular-nums">
+                          {formatOptionalTokens(entry.inputTokens ?? undefined)} /{' '}
+                          {formatOptionalTokens(entry.outputTokens ?? undefined)} · {t('denar.smart.cached')}{' '}
+                          {formatOptionalTokens(entry.cacheReadTokens ?? undefined)}
+                        </span>
+                      </div>
+                    ))}
+                    {records.length > 20 ? (
+                      <p className="text-[11px] text-muted-foreground">{t('denar.smart.requests_truncated')}</p>
+                    ) : null}
+                  </div>
+                ) : null}
               </section>
             ) : null}
           </div>

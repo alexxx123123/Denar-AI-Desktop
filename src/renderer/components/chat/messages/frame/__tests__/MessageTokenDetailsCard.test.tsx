@@ -61,6 +61,23 @@ const cost = (
 ]
 
 describe('MessageTokenDetailsCard cost', () => {
+  it('shows the recorded local routing decision separately from provider usage', () => {
+    render(
+      <MessageTokenDetailsCard
+        message={{
+          ...createMessage(usage),
+          turnOptions: {
+            reasoningEffort: 'low',
+            smartRoute: { task: 'simple', automatic: true, changedModel: false, lean: false }
+          }
+        }}
+      />
+    )
+    const receipt = screen.getByTestId('denar-routing-receipt')
+    expect(receipt).toHaveTextContent('denar.smart.auto')
+    expect(receipt).toHaveTextContent('low')
+    expect(receipt).toHaveTextContent('denar.smart.routing_tokens')
+  })
   it('renders a provider-billed cost in USD', () => {
     render(<MessageTokenDetailsCard message={createMessage({ ...usage, costs: cost('USD', 0.0123, 'provider') })} />)
 

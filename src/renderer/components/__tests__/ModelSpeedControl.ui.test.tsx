@@ -76,6 +76,13 @@ function ControlledServiceTier({ model, initialTier }: { model: Model; initialTi
 }
 
 describe('ModelSpeedControl UI', () => {
+  it('labels auto only when opted in and leaves manually chosen reasoning intact', () => {
+    const t = ((key: string) => key) as Parameters<typeof getModelSpeedSummary>[1]
+    const base = { model: codexModel, smartAuto: true, reasoningEffort: 'default' as const }
+    expect(getModelSpeedSummary(base, t).label).toContain('denar.smart.auto')
+    expect(getModelSpeedSummary({ ...base, reasoningEffort: 'high' }, t).label).not.toContain('denar.smart.auto')
+    expect(getModelSpeedSummary({ ...base, smartAuto: false }, t).label).not.toContain('denar.smart.auto')
+  })
   it('preserves a stored Default for a multi-tier model', () => {
     expect(resolveSupportedReasoningEffort(codexModel, 'default')).toBe('default')
   })

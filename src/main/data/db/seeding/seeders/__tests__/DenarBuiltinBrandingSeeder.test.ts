@@ -3,12 +3,34 @@ import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 
 import { agentTable, type InsertAgentRow } from '@data/db/schemas/agent'
+import { assistantTable } from '@data/db/schemas/assistant'
 import { CHERRY_SUPPORT_AGENT_ID } from '@shared/ai/builtinAgent'
+import { DEFAULT_ASSISTANT_SETTINGS } from '@shared/data/types/assistant'
 
 import { DenarBuiltinBrandingSeeder } from '../DenarBuiltinBrandingSeeder'
 
 describe('Denar built-in agent branding', () => {
   const dbh = setupTestDatabase()
+  it('migrates stock default chat branding without replacing custom assistants', () => {
+    const insert = (orderKey: string, prompt: string) =>
+      dbh.db
+        .insert(assistantTable)
+        .values({
+          name: 'Cherie',
+          emoji: 'cherry-ip:sprout',
+          prompt,
+          orderKey,
+          settings: DEFAULT_ASSISTANT_SETTINGS
+        })
+        .returning()
+        .get()
+    const stock = insert('a0', '')
+    const custom = insert('a1', 'My instructions')
+    new DenarBuiltinBrandingSeeder().run(dbh.db)
+    const get = (id: string) => dbh.db.select().from(assistantTable).where(eq(assistantTable.id, id)).get()
+    expect(get(stock.id)).toMatchObject({ id: stock.id, name: 'Denar', emoji: '🤖', settings: stock.settings })
+    expect(get(custom.id)).toEqual(custom)
+  })
   it('renames only stock fields, preserves customized agents and does not revive deleted records', () => {
     let order = 0
     function insert(data: Partial<InsertAgentRow>) {

@@ -14,6 +14,8 @@ const model = {
 describe('Denar local smart routing', () => {
   it.each([
     ['Hi! How are you today?', 'greeting'],
+    ['Calculate 2 + 3', 'simple'],
+    ['Calculate 2 + 3 and search online', 'complex'],
     ['Explain the difference between RAM and VRAM in simple terms.', 'simple'],
     ['Rewrite this professionally: Hi John, can you fix the report today?', 'simple'],
     ['Calculate the monthly cost of using 350 kWh of electricity at €0.15 per kWh, plus a fixed €5 fee.', 'complex'],

@@ -1,6 +1,9 @@
 import { MessageCircle, WandSparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { usePersistCache } from '@data/hooks/useCache'
+import { usePreference } from '@data/hooks/usePreference'
+import { getSidebarLayout } from '@renderer/components/Sidebar'
 import { openRoute } from '@renderer/services/mainWindowNavigation'
 
 /** Both conversation experiences remain separate and retain their own history and draft. */
@@ -29,4 +32,16 @@ export function DenarConversationMode({ mode }: { mode: 'chat' | 'work' }) {
       </button>
     </div>
   )
+}
+
+/** Keep a fallback switch when the sidebar is hidden or either shortcut is unpinned. */
+export function DenarConversationNavigation({ mode }: { mode: 'chat' | 'work' }) {
+  const [width] = usePersistCache('ui.sidebar.width')
+  const [shortcuts] = usePreference('ui.sidebar_shortcut')
+  const pinned = (resourceId: string) =>
+    shortcuts?.some(
+      ({ target }) => target.locator.providerId === 'core.app' && target.locator.resourceId === resourceId
+    )
+  if (getSidebarLayout(width) !== 'hidden' && pinned('assistants') && pinned('agents')) return null
+  return <DenarConversationMode mode={mode} />
 }

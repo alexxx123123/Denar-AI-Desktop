@@ -145,6 +145,13 @@ export type CherryMessagePart = UIMessagePart<CherryDataPartTypes, UITools>
 
 /** Request controls frozen when an assistant turn is created. */
 export interface AssistantTurnOptions {
+  /** Main-authored local routing decision: requested effort, not proof of provider execution. */
+  smartRoute?: {
+    task: 'greeting' | 'simple' | 'complex' | 'recovery' | 'general'
+    automatic: boolean
+    changedModel: boolean
+    lean: boolean
+  }
   reasoningEffort?: ReasoningEffortOption
   serviceTier?: ServiceTierSelection
   fastMode?: boolean
@@ -455,6 +462,17 @@ export const MessageDataSchema = z.custom<MessageData>((value) => {
       !ServiceTierSelectionSchema.safeParse(v.turnOptions.serviceTier).success
     ) {
       return false
+    }
+    if (v.turnOptions.smartRoute !== undefined) {
+      const route = v.turnOptions.smartRoute
+      if (
+        !route ||
+        !['greeting', 'simple', 'complex', 'recovery', 'general'].includes(route.task) ||
+        typeof route.automatic !== 'boolean' ||
+        typeof route.changedModel !== 'boolean' ||
+        typeof route.lean !== 'boolean'
+      )
+        return false
     }
     if (v.turnOptions.fastMode !== undefined && typeof v.turnOptions.fastMode !== 'boolean') return false
   }
