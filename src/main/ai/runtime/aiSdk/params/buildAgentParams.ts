@@ -207,7 +207,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       ? await resolveRequestToolSignals(request, assistant)
       : undefined
   const webToolRoutes =
-    request.contextOwner === 'caller'
+    request.contextOwner === 'caller' || request.disableTools
       ? NO_WEB_TOOL_ROUTES
       : await resolveRequestWebToolRoutes(model, provider, assistant, {
           endpointType: resolvedEndpoint.endpointType,

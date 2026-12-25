@@ -468,6 +468,7 @@ const ChatComposerInner = ({
     setCustomizeOpen: setCustomizeToolbarOpen,
     customizeFooterAction
   } = useComposerToolbarPinnedTools('chat.input.toolbar.pinned_tools')
+  const [smartAutoEnabled] = usePreference('chat.smart_auto.enabled')
   const [modelToolsPreferred] = usePreference('chat.web_search.model_tools_preferred')
   const {
     providers: webSearchProviders,
@@ -1738,7 +1739,13 @@ const ChatComposerInner = ({
         const sent = await onSend(payload.text, {
           mentionedModels: payload.mentionedModels,
           userMessageParts: [...payload.userMessageParts, ...fileParts],
-          reasoningEffort: payload.reasoningEffort,
+          reasoningEffort:
+            smartAutoEnabled === true &&
+            payload.reasoningEffortSelection === 'default' &&
+            !payload.fastMode &&
+            (!payload.serviceTier || payload.serviceTier === 'standard')
+              ? 'default'
+              : payload.reasoningEffort,
           serviceTier: payload.serviceTier,
           ...(payload.fastMode ? { fastMode: true } : {}),
           chatTarget: payload.chatTarget
@@ -1754,7 +1761,7 @@ const ChatComposerInner = ({
         setSendingScopeKeys((prev) => prev.filter((key) => key !== targetScopeKey))
       }
     },
-    [canSubmitPayload, draftCacheScopeKeyRef, onSend, saveHistory, t]
+    [canSubmitPayload, draftCacheScopeKeyRef, onSend, saveHistory, smartAutoEnabled, t]
   )
 
   const clearPersistedDraftRevision = useCallback((targetScopeKey: string, submittedDraft: ComposerSerializedDraft) => {

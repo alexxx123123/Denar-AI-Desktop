@@ -357,6 +357,10 @@ export function UsageEntriesTable({
                                 <span className="text-[10px] leading-3.5 text-foreground-tertiary">
                                   {t('chat.message.token_details.cost_estimated')}
                                 </span>
+                              ) : entry.costSource === 'provider' ? (
+                                <span className="text-[10px] leading-3.5 text-foreground-tertiary">
+                                  {t('denar.billing.provider_reported')}
+                                </span>
                               ) : null}
                             </div>
                           ) : (

@@ -1433,6 +1433,28 @@ describe('ModelService.list — registry enrichment', () => {
     expect(storedAfterRegistryUpdate).toEqual(storedBeforeRegistryUpdate)
   })
 
+  it('does not present catalog prices as APIKO reseller prices and keeps explicit overrides', async () => {
+    await dbh.db.insert(userProviderTable).values({
+      ...providerRow('apiko-test', 'APIKO'),
+      defaultChatEndpoint: 'openai-responses',
+      endpointConfigs: { 'openai-responses': { baseUrl: 'https://api.apiko.app/v1' } }
+    })
+    modelService.create([{ dto: { providerId: 'apiko-test', modelId: 'future-model', name: 'Future Model' } }])
+    resolveModelMock.mockReturnValue({
+      presetModel: {
+        id: 'future-model',
+        name: 'Future Model',
+        capabilities: [],
+        pricing: { input: { perMillionTokens: 5 }, output: { perMillionTokens: 15 } }
+      },
+      reasoningProfile: OPENAI_CHAT_REASONING_PROFILE
+    })
+    expect(modelService.getByKey('apiko-test', 'future-model').pricing).toBeUndefined()
+    const pricing = { input: { perMillionTokens: 0.11 }, output: { perMillionTokens: 0.55 } }
+    modelService.update('apiko-test', 'future-model', { pricing })
+    expect(modelService.getByKey('apiko-test', 'future-model')).toMatchObject({ pricing, hasCustomPricing: true })
+  })
+
   it('preserves explicit custom description and modalities during registry enrichment', async () => {
     await dbh.db.insert(userProviderTable).values(providerRow('openai', 'OpenAI'))
     modelService.create([

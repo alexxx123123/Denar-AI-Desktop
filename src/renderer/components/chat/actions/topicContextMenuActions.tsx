@@ -199,7 +199,7 @@ const items: ActionDescriptor<TopicActionContext>[] = [
         ? [
             {
               id: MOVE_TO_CUSTOM_GROUP_CREATE_ID,
-              label: ({ t }: TopicActionContext) => t('common.group.create'),
+              label: ({ t }: TopicActionContext) => t('denar.project.new'),
               icon: () => <Plus size={14} />,
               group: 'create',
               order: 1001,

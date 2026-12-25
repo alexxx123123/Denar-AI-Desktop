@@ -6,6 +6,27 @@
   },
   "definitions": [
     {
+      "targetKey": "chat.smart_auto.enabled",
+      "type": "boolean",
+      "defaultValue": true,
+      "status": "classified",
+      "description": "Local smart reasoning and safe greeting optimization"
+    },
+    {
+      "targetKey": "chat.smart_auto.economy_model_id",
+      "type": "string",
+      "defaultValue": null,
+      "status": "classified",
+      "description": "Optional same-provider economy model for new standalone greetings"
+    },
+    {
+      "targetKey": "chat.smart_auto.enforce_daily_budget",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Block new normal chat submits at recorded daily token threshold"
+    },
+    {
       "targetKey": "chat.shared_memory.enabled",
       "type": "boolean",
       "defaultValue": false,

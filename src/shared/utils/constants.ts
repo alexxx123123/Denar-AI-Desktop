@@ -4,7 +4,7 @@ export const GB = 1024 * MB
 
 export const APP_NAME = 'Denar AI'
 // Keep the upstream compatibility version for backup and database checks.
-export const DENAR_RELEASE = '0.1.7'
+export const DENAR_RELEASE = '0.1.9'
 
 /** Rebrand app text while preserving explicit upstream references and third-party product names. */
 export function denarBrandText(key: string, value: string): string {
@@ -18,6 +18,13 @@ export function denarBrandText(key: string, value: string): string {
     return value
   if (key === 'agent.right_pane.info.context_usage' && value === 'Context usage')
     return 'Context usage (not billed tokens)'
+  if (key.startsWith('chat.list.custom_groups.')) {
+    if (value === 'Custom Groups') return 'Projects'
+    if (value === 'Move to Group') return 'Move to Project'
+    if (value === 'Remove from Group') return 'Remove from Project'
+    if (value === 'Rename Group') return 'Rename Project'
+    if (value === 'Delete Group') return 'Delete Project'
+  }
   return value
     .replaceAll('Cherry Studio', APP_NAME)
     .replaceAll('Cherry Assistant', 'Denar Assistant')

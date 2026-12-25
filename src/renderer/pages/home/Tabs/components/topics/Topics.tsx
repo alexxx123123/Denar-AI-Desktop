@@ -2132,6 +2132,7 @@ export function Topics({
         <TopicImageCaptureHost key={requestId} topic={topic} />
       ))}
       <CreateGroupDialog
+        title={t('denar.project.new')}
         open={createGroupDialogOpen}
         isSubmitting={isCreatingTopicGroup}
         onCreate={handleCreateTopicGroup}

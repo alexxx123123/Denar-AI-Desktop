@@ -20,6 +20,7 @@ import { getDefaultGroupName } from '@renderer/utils/naming'
 import type { UpdateModelDto } from '@shared/data/api/schemas/models'
 import { type EndpointType, type Model } from '@shared/data/types/model'
 import { parseUniqueModelId } from '@shared/data/types/model'
+import { usesApikoEndpoint } from '@shared/utils/denarPricing'
 
 import { useCopyToClipboard } from '../../hooks/useCopyToClipboard'
 import ProviderActions from '../../primitives/ProviderActions'
@@ -594,6 +595,13 @@ export default function EditModelDrawer({ providerId, open, model: modelProp, on
               </div>
 
               <div className={drawerClasses.sectionCard}>
+                <p className="px-3 pt-3 text-xs text-muted-foreground">
+                  {t(
+                    usesApikoEndpoint(provider?.endpointConfigs)
+                      ? 'denar.billing.apiko_hint'
+                      : 'denar.billing.rate_hint'
+                  )}
+                </p>
                 <ModelPricingFields
                   key={`${providerId}:${model.id}`}
                   pricing={pricing}

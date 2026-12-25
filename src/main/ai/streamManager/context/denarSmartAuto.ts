@@ -1,0 +1,75 @@
+import { application } from '@application'
+import { aiUsageRecordService } from '@data/services/AiUsageRecordService'
+import { loggerService } from '@logger'
+import { modelService } from '@main/data/services/ModelService'
+import { providerService } from '@main/data/services/ProviderService'
+import { type Model, parseUniqueModelId, type UniqueModelId } from '@shared/data/types/model'
+import type { ReasoningEffortOption } from '@shared/types/aiSdk'
+import { isNonChatModel } from '@shared/utils/model'
+
+import { classifySmartTask, selectSmartEffort } from './denarSmartPolicy'
+
+const logger = loggerService.withContext('DenarSmartAuto')
+
+export function smartAutoEnabled(): boolean {
+  return application.get('PreferenceService').get('chat.smart_auto.enabled') === true
+}
+
+/** Recorded usage threshold, not a hard limit on in-flight or external API spending. */
+export function checkSmartBudget(): void {
+  const prefs = application.get('PreferenceService')
+  if (!prefs.get('chat.smart_auto.enforce_daily_budget')) return
+  const budget = prefs.get('app.notification.daily_budget.tokens')
+  if (!Number.isSafeInteger(budget) || budget <= 0) return
+  const now = new Date()
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - 1
+  if (aiUsageRecordService.totalTokens({ from, to }) >= budget) {
+    throw new Error(
+      'Denar daily recorded token budget reached. Change the limit in Settings or disable the Smart budget guard.'
+    )
+  }
+}
+
+export function routeSmartTurn(input: {
+  model: Model
+  parts: readonly { type: string; text?: string }[]
+  selection?: ReasoningEffortOption
+  allowEconomy: boolean
+  allowLean: boolean
+}) {
+  const task = classifySmartTask(input.parts)
+  let model = input.model
+  const automatic = input.selection === undefined || input.selection === 'default'
+  // Same-provider only; never send a conversation to another provider or invalidate its cache.
+  if (automatic && input.allowEconomy && task === 'greeting') {
+    const id = application.get('PreferenceService').get('chat.smart_auto.economy_model_id')
+    if (id) {
+      try {
+        const key = parseUniqueModelId(id as UniqueModelId)
+        if (key.providerId === model.providerId) {
+          const candidate = modelService.getByKey(key.providerId, key.modelId)
+          if (
+            candidate.isEnabled &&
+            providerService.getByProviderId(key.providerId).isEnabled &&
+            !isNonChatModel(candidate)
+          ) {
+            model = candidate
+          }
+        }
+      } catch {
+        // Deleted or unavailable model: retain the selected model.
+      }
+    }
+  }
+  const effort = selectSmartEffort(model, task, input.selection)
+  const lean = automatic && input.allowLean && task === 'greeting'
+  logger.info('Local routing decision', {
+    task,
+    changedModel: model.id !== input.model.id,
+    reasoningEffort: effort,
+    lean,
+    routingApiTokens: 0
+  })
+  return { model, effort, lean }
+}

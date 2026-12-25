@@ -63,6 +63,7 @@ import {
   planKeepBoundary,
   summaryRow
 } from './compaction'
+import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
 import type { MainContinueConversationRequest, MainDispatchRequest, MainSteerContinuationRequest } from './dispatch'
 import { resolveAssistantModelId, resolveModels, resolvePersistentSiblingsGroupId } from './modelResolution'
 
@@ -312,14 +313,43 @@ export class PersistentChatContextProvider implements ChatContextProvider {
 
     // 3. Models (single or multi)
     const isRegenerate = req.trigger === 'regenerate-message'
-    const models = resolveModels(req.mentionedModelIds, defaultModelId)
+    let models = resolveModels(req.mentionedModelIds, defaultModelId)
+    let smartEffort = req.reasoningEffort
+    let leanGreeting = false
+    if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
+      checkSmartBudget()
+      if (models.length === 1 && !req.fastMode && (!req.serviceTier || req.serviceTier === 'standard')) {
+        const assistant = assistantId ? assistantDataService.getById(assistantId) : undefined
+        const customContext = Boolean(
+          assistant?.prompt?.trim() ||
+          assistant?.knowledgeBaseIds?.length ||
+          assistant?.mcpServerIds?.length ||
+          assistant?.settings.enableWebSearch ||
+          assistant?.settings.enableBrowser ||
+          assistant?.settings.enableGenerateImage ||
+          application.get('PreferenceService').get('chat.shared_memory.enabled')
+        )
+        const profileDefault = assistant?.modelId ?? application.get('PreferenceService').get('chat.default_model_id')
+        const freshDefault = !req.parentAnchorId && models[0].id === profileDefault && !customContext
+        const route = routeSmartTurn({
+          model: models[0],
+          parts: req.userMessageParts,
+          selection: req.reasoningEffort ?? assistant?.settings.reasoning_effort,
+          allowEconomy: freshDefault,
+          allowLean: freshDefault
+        })
+        models = [route.model]
+        smartEffort = route.effort
+        leanGreeting = route.lean
+      }
+    }
     // Single-model submits also carry the composer's current model snapshot.
     const modelSelection =
       models.length > 1 || (isRegenerate && req.appendToLiveGroupMessageId !== undefined) ? 'explicit' : 'default'
     const liveGroupAppendMessageId = isRegenerate && ctx.hasLiveStream ? req.appendToLiveGroupMessageId : undefined
     let liveGroupSourceAnchorMessageId: string | undefined
     const turnOptions: AssistantTurnOptions = {
-      reasoningEffort: req.reasoningEffort,
+      reasoningEffort: smartEffort,
       serviceTier: req.serviceTier,
       fastMode: req.fastMode === true
     }
@@ -442,7 +472,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       const listeners: StreamListener[] = [subscriber]
       for (let i = 0; i < assistantPlaceholders.length; i++) {
         const { model, placeholder } = assistantPlaceholders[i]
-        const attachAutoRename = shouldAutoNameInitialTurn && i === 0
+        const attachAutoRename = shouldAutoNameInitialTurn && i === 0 && !leanGreeting
         listeners.push(
           new PersistenceListener({
             topicId: req.topicId,
@@ -501,7 +531,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           turnOptions.serviceTier,
           turnOptions.fastMode === true,
           retainedContext,
-          clearContextMarkerId
+          clearContextMarkerId,
+          leanGreeting
         ),
         rootSpan
       }))
@@ -1151,7 +1182,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     serviceTier: AiStreamRequest['serviceTier'],
     fastMode: boolean,
     retainedContext?: RetainedContext,
-    clearContextMarkerId?: string
+    clearContextMarkerId?: string,
+    leanGreeting = false
   ): AiStreamRequest {
     return {
       conversation: {
@@ -1168,6 +1200,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       reasoningEffort,
       serviceTier,
       fastMode,
+      ...(leanGreeting ? { disableTools: true } : {}),
       ...(retainedContext ? { retainedContext } : {})
     }
   }

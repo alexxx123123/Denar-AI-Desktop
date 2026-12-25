@@ -400,7 +400,7 @@ vi.mock('react-i18next', () => ({
           return `Group "${options?.name ?? ''}" created, assign failed`
         if (key === 'common.group.name_max_length') return `Group name must be ${options?.max} characters or fewer`
         if (key === 'chat.list.custom_groups.error.rename_failed') return 'Failed to rename group'
-        if (key === 'common.group.create') return 'New Group'
+        if (key === 'denar.project.new') return 'New Group'
         if (key === 'common.add') return 'Add'
         if (key === 'assistants.groups.create') return 'New Group'
         if (key === 'chat.topics.display.time') return 'Time'

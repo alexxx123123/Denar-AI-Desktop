@@ -1,3 +1,4 @@
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
 /**
  * Model Service - handles model CRUD operations
  *
@@ -6,8 +7,6 @@
  * - Row to Model conversion
  * - Registry import support
  */
-
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
 import { isEqual } from 'es-toolkit/compat'
 
 import { application } from '@application'
@@ -60,6 +59,7 @@ import type {
   RuntimeReasoning
 } from '@shared/data/types/model'
 import { createUniqueModelId, MODEL_CAPABILITY, ReasoningConfigSchema } from '@shared/data/types/model'
+import { usesApikoEndpoint } from '@shared/utils/denarPricing'
 import { getRawModelId, projectModelParameterSupport } from '@shared/utils/model'
 import { isSupportedOpenRouterChatModel } from '@shared/utils/provider'
 
@@ -924,9 +924,13 @@ class ModelService {
 
     return models.map((model) => {
       const provider = providerContexts.get(model.providerId)
+      const priced =
+        usesApikoEndpoint(provider?.endpointConfigs) && !model.hasCustomPricing
+          ? { ...model, pricing: undefined }
+          : model
       return provider && !isSupportedOpenRouterChatModel(provider, getRawModelId(model))
-        ? { ...model, isEnabled: false, supportsChat: false }
-        : model
+        ? { ...priced, isEnabled: false, supportsChat: false }
+        : priced
     })
   }
 

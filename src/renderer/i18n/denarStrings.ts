@@ -1,5 +1,24 @@
 // Denar-specific UI additions use English fallback independently of upstream locale catalogs.
 export const denarStrings = {
+  'denar.project.new': 'New Project',
+  'denar.smart.title': 'Smart Chat',
+  'denar.smart.description':
+    'One normal chat can use existing enabled tools for harder tasks. Local routing adjusts supported reasoning only when Default is selected; manual selections win. No AI request is made just to classify a prompt. Work remains available for dedicated agent sessions.',
+  'denar.smart.economy': 'Optional greeting model',
+  'denar.smart.same_model': 'Keep selected model',
+  'denar.smart.economy_hint':
+    'Only new simple greetings on the same provider can switch. Existing history, attachments and custom assistants stay with their selected model.',
+  'denar.smart.budget': 'Stop new chats at daily token budget',
+  'denar.smart.budget_hint':
+    'Uses the token limit in notification settings and recorded usage. Not a hard provider spending cap; ongoing, agent and external calls are not blocked.',
+  'denar.smart.ai_titles': 'AI-generated chat titles (extra API call)',
+  'denar.smart.ai_titles_hint':
+    'Turn off to keep local first-message titles without paying for a separate naming request.',
+  'denar.billing.provider_reported': 'Provider reported',
+  'denar.billing.rate_hint':
+    'Estimated costs use these model rates, not your provider invoice. Enter the rates from your actual API provider and check its dashboard. Old records retain the original rate snapshot.',
+  'denar.billing.apiko_hint':
+    'APIKO: inherited model catalog rates are not used. Enter your APIKO input, output and cache rates below to enable local estimates. Check the provider’s current pricing and context tiers first.',
   'denar.mode.label': 'Conversation mode',
   'denar.mode.chat': 'Chat',
   'denar.mode.work': 'Work',
