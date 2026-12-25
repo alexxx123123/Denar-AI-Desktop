@@ -62,7 +62,7 @@ export function TopicListOptionsMenu({
         onCreateGroup
           ? {
               icon: <FolderPlus size={16} />,
-              label: t('common.group.create'),
+              label: t('denar.project.new'),
               onSelect: onCreateGroup
             }
           : undefined

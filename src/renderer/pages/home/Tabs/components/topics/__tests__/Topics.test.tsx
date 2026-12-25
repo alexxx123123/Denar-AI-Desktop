@@ -400,7 +400,7 @@ vi.mock('react-i18next', () => ({
           return `Group "${options?.name ?? ''}" created, assign failed`
         if (key === 'common.group.name_max_length') return `Group name must be ${options?.max} characters or fewer`
         if (key === 'chat.list.custom_groups.error.rename_failed') return 'Failed to rename group'
-        if (key === 'denar.project.new') return 'New Group'
+        if (key === 'denar.project.new') return 'New Project'
         if (key === 'common.add') return 'Add'
         if (key === 'assistants.groups.create') return 'New Group'
         if (key === 'chat.topics.display.time') return 'Time'
@@ -4931,7 +4931,7 @@ describe('Topics', () => {
 
       // Create via List options menu
       await user.click(screen.getByRole('button', { name: 'List options' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'New Group' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'New Project' }))
       const createDialog = await screen.findByRole('dialog')
       const createInput = within(createDialog).getByRole('textbox')
       fireEvent.change(createInput, { target: { value: 'Ideas' } })
@@ -5003,7 +5003,7 @@ describe('Topics', () => {
       const createSubMenuContent = getByRowText('Regular topic')
         .closest('[data-testid="context-menu"]')
         ?.querySelector('[data-testid="context-menu-content"]') as HTMLElement
-      fireEvent.click(within(createSubMenuContent).getByText('New Group'))
+      fireEvent.click(within(createSubMenuContent).getByText('New Project'))
       const assignDialog = await screen.findByRole('dialog')
       const assignInput = within(assignDialog).getByRole('textbox')
       await user.clear(assignInput)
@@ -5433,7 +5433,7 @@ describe('Topics', () => {
       const menuContent = getByRowText('Regular topic')
         .closest('[data-testid="context-menu"]')
         ?.querySelector('[data-testid="context-menu-content"]') as HTMLElement
-      fireEvent.click(within(menuContent).getByText('New Group'))
+      fireEvent.click(within(menuContent).getByText('New Project'))
       const dialog = await screen.findByRole('dialog')
       const input = within(dialog).getByRole('textbox')
       await user.type(input, 'Sprint Group')
