@@ -47,6 +47,11 @@ export class Application {
   private _isQuitting = false
   private quitGuardsPending = false
   private quitGuardsPassed = false
+  private pendingRelaunch?: {
+    options: Electron.RelaunchOptions
+    settle: (accepted: boolean) => void
+    windowCloseTimer?: ReturnType<typeof setTimeout>
+  }
   private readonly quitGuards = new Set<QuitGuard>()
   private quitPreventionHolds = new Map<string, string>()
 
@@ -508,6 +513,7 @@ export class Application {
         event.preventDefault()
         this._isQuitting = false // Reset — quit was blocked, not actually quitting
         this.quitGuardsPassed = false
+        this.cancelPendingRelaunch()
         const reasons = [...this.quitPreventionHolds.values()].join(', ')
         logger.info(`Quit prevented: ${reasons}`)
         return
@@ -527,11 +533,13 @@ export class Application {
           }
           this.quitGuardsPending = false
           if (!allowed) {
+            this.cancelPendingRelaunch()
             event.preventDefault()
             return
           }
         } catch (error) {
           this.quitGuardsPending = false
+          this.cancelPendingRelaunch()
           event.preventDefault()
           logger.error('Failed to evaluate quit guards', error as Error)
           return
@@ -539,6 +547,10 @@ export class Application {
       }
       this.quitGuardsPassed = false
       this._isQuitting = true
+      if (this.pendingRelaunch && !this.pendingRelaunch.windowCloseTimer) {
+        // A window may veto its close after quit guards pass.
+        this.pendingRelaunch.windowCloseTimer = setTimeout(() => this.cancelPendingRelaunch(), 30_000).unref()
+      }
     })
 
     // will-quit: all windows closed, perform actual cleanup
@@ -546,6 +558,10 @@ export class Application {
       if (this.isShuttingDown) return // Already shutting down (SIGINT/SIGTERM path), let it exit
 
       event.preventDefault()
+      if (this.pendingRelaunch) {
+        clearTimeout(this.pendingRelaunch.windowCloseTimer)
+        this.pendingRelaunch.settle(true)
+      }
 
       // Same last-resort fuse as the signal handlers — see setupSignalHandlers().
       const timer = setTimeout(() => {
@@ -554,6 +570,9 @@ export class Application {
       }, SHUTDOWN_TIMEOUT_MS)
 
       this.shutdown()
+        .then(() => {
+          if (this.pendingRelaunch) app.relaunch(this.pendingRelaunch.options)
+        })
         .catch((err) => logger.error('Error during shutdown:', err as Error))
         .finally(() => {
           clearTimeout(timer)
@@ -592,6 +611,8 @@ export class Application {
     if (allowed && !this._isQuitting && !this.isShuttingDown) {
       this.quitGuardsPassed = true
       this.quit()
+    } else {
+      this.cancelPendingRelaunch()
     }
   }
 
@@ -688,12 +709,39 @@ export class Application {
     return this.quitPreventionHolds.size === 0
   }
 
+  private cancelPendingRelaunch(): void {
+    if (this.pendingRelaunch) {
+      clearTimeout(this.pendingRelaunch.windowCloseTimer)
+      this.pendingRelaunch.settle(false)
+      this.pendingRelaunch = undefined
+    }
+  }
+
+  /** Request a restart through normal quit guards and lifecycle cleanup. */
+  public quitAndRelaunch(options: Electron.RelaunchOptions): Promise<boolean> {
+    if (this._isQuitting || this.isShuttingDown || this.quitGuardsPending || this.pendingRelaunch) {
+      return Promise.resolve(false)
+    }
+    return new Promise<boolean>((settle) => {
+      this.pendingRelaunch = { options, settle }
+      try {
+        this.quit()
+      } catch (error) {
+        this.cancelPendingRelaunch()
+        logger.error('Failed to start graceful relaunch', error as Error)
+      }
+    })
+  }
+
   /**
    * Graceful quit through the Electron quit event chain.
    * before-quit checks preventQuit holds, then will-quit runs shutdown().
    */
   public quit(reason: 'user' | 'system-shutdown' = 'user'): void {
-    if (reason === 'system-shutdown') this.quitGuardsPassed = true
+    if (reason === 'system-shutdown') {
+      this.cancelPendingRelaunch()
+      this.quitGuardsPassed = true
+    }
     if (this._isQuitting) {
       // Re-kick app.quit(): if a prior quit stalled (e.g. a BrowserWindow close
       // handler preventDefault'd and broke the chain), this gives the user a

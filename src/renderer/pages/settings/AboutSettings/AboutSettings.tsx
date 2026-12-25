@@ -28,7 +28,15 @@ export default function AboutSettings() {
     setUpdateMessage('')
     try {
       const result = await ipcApi.request('app.denar.update')
-      setUpdateMessage(t(result === 'current' ? 'denar.update.current' : 'denar.update.ready'))
+      setUpdateMessage(
+        t(
+          result === 'current'
+            ? 'denar.update.current'
+            : result === 'restarting'
+              ? 'denar.update.restarting'
+              : 'denar.update.ready'
+        )
+      )
     } catch {
       setUpdateMessage(t('denar.update.error'))
     } finally {

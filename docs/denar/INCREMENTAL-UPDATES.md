@@ -1,4 +1,4 @@
-# Denar portable incremental updates (V0.1.3)
+# Denar portable incremental updates and restart (V0.1.4)
 
 ## Decision
 Electron-builder's existing Windows differential update is for NSIS installers; this workflow uses `--dir` and unpacked ZIPs. Denar retains its portable format, GitHub workflow provenance checks, SHA-256 verification, one-click launcher and full build fallback. No compiler or dependency installation runs on the user's PC.
@@ -10,6 +10,8 @@ Each successful Windows workflow creates the existing complete archive, and opti
 The downloader checks release and workflow provenance, pinned GitHub asset URLs, SHA-256 hashes and advertised lengths. It separately copies and checks reusable files from the previous build before downloading the patch. The existing hardened archive extractor handles ZIPs. All staged files are checked against the verified manifest, including unchanged files; stale, deleted or unlisted files are not copied. Any discrepancy falls back to the complete verified archive. The old cached build remains unchanged, and a new cache entry is created only after verification. The application profile is not part of this process.
 
 The updater runs in a separate Electron-as-Node process, with ASAR file virtualization disabled there. This corrects the V0.1.2 workflow's failure when its bundled updater self-test tried writing a fixture called app.asar. The application itself still uses normal ASAR virtualization.
+
+From V0.1.4, **Settings → About → Check for updates** waits up to 24 minutes for the latest in-progress trusted GitHub workflow, then downloads and verifies the successful release. It also waits for a concurrent background launcher update to finish. Compilation is still performed by GitHub on a qualifying push; the desktop app does not trigger authenticated builds or run a local compiler. After a verified new cache entry is selected, it uses the normal application quit guards and lifecycle cleanup, then relaunches the new executable. Active tasks may prompt before quitting, and critical write holds postpone the restart. A failed or cancelled build, verification failure, or blocked restart leaves the previous build intact. V0.1.3 users must close/reopen once after downloading V0.1.4 because automatic restart is implemented by the new version.
 
 Rollback retains cached older releases, not automatic rollback of database schema changes. The first upgrade may use a full ZIP if the installed updater does not yet support patches or unchanged files do not match. Future updates can skip unchanged file downloads across compatible releases. A changed app.asar is downloaded in full; this is file-level differential delivery, not binary block-level patching or hot reload.
 

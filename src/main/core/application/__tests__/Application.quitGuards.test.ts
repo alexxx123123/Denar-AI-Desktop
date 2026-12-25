@@ -19,6 +19,7 @@ function resetApplication() {
 describe('Application quit guards', () => {
   let application: Application
   let beforeQuit: (event: Event) => void
+  let willQuit: (event: Event) => void
   let acceptedExits: number
 
   const requestNativeQuit = () => {
@@ -34,8 +35,11 @@ describe('Application quit guards', () => {
     Object.assign(app, {
       on: vi.fn((event: string, listener: (event: Event) => void) => {
         if (event === 'before-quit') beforeQuit = listener
+        if (event === 'will-quit') willQuit = listener
       }),
-      quit: vi.fn(requestNativeQuit)
+      quit: vi.fn(requestNativeQuit),
+      relaunch: vi.fn(),
+      exit: vi.fn()
     })
     application = Application.getInstance()
     application['setupQuitHandlers']()
@@ -44,6 +48,70 @@ describe('Application quit guards', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     resetApplication()
+  })
+
+  it('relaunches the selected executable once only after graceful shutdown', async () => {
+    const cleanup = Promise.withResolvers<void>()
+    vi.spyOn(application, 'shutdown').mockReturnValue(cleanup.promise)
+    const options = { execPath: 'updated-Denar.exe', args: [] }
+    const result = application.quitAndRelaunch(options)
+    expect(app.relaunch).not.toHaveBeenCalled()
+    willQuit(new Event('will-quit', { cancelable: true }))
+    expect(await result).toBe(true)
+    expect(app.relaunch).not.toHaveBeenCalled()
+    cleanup.resolve()
+    await nextImmediate()
+    expect(app.relaunch).toHaveBeenCalledExactlyOnceWith(options)
+    expect(app.exit).toHaveBeenCalledWith(0)
+  })
+
+  it.each(['veto', 'async-veto', 'hold'] as const)(
+    'does not restart later after a %s postpones the update',
+    async (reason) => {
+      vi.spyOn(application, 'shutdown').mockResolvedValue(undefined)
+      const blocker =
+        reason === 'hold'
+          ? application.preventQuit('critical write')
+          : application.registerQuitGuard(() => (reason === 'veto' ? false : Promise.resolve(false)))
+      expect(await application.quitAndRelaunch({ execPath: 'updated-Denar.exe' })).toBe(false)
+      expect(app.relaunch).not.toHaveBeenCalled()
+      blocker.dispose()
+      requestNativeQuit()
+      willQuit(new Event('will-quit', { cancelable: true }))
+      await nextImmediate()
+      expect(app.exit).toHaveBeenCalledWith(0)
+      expect(app.relaunch).not.toHaveBeenCalled()
+    }
+  )
+
+  it('waits for asynchronous quit approval before starting the restart', async () => {
+    const approval = Promise.withResolvers<boolean>()
+    application.registerQuitGuard(() => approval.promise)
+    vi.spyOn(application, 'shutdown').mockResolvedValue(undefined)
+    const result = application.quitAndRelaunch({ execPath: 'updated-Denar.exe' })
+    expect(acceptedExits).toBe(0)
+    expect(app.relaunch).not.toHaveBeenCalled()
+    approval.resolve(true)
+    await nextImmediate()
+    willQuit(new Event('will-quit', { cancelable: true }))
+    expect(await result).toBe(true)
+    await nextImmediate()
+    expect(app.relaunch).toHaveBeenCalledExactlyOnceWith({ execPath: 'updated-Denar.exe' })
+  })
+
+  it('does not restart after a window blocks shutdown', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(application, 'shutdown').mockResolvedValue(undefined)
+      const result = application.quitAndRelaunch({ execPath: 'updated-Denar.exe' })
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(await result).toBe(false)
+      willQuit(new Event('will-quit', { cancelable: true }))
+      await vi.runAllTimersAsync()
+      expect(app.relaunch).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('exits synchronously without guards or domain services', () => {

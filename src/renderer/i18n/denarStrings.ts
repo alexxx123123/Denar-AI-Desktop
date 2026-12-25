@@ -26,9 +26,11 @@ export const denarStrings = {
   'denar.google.error':
     'Google Drive operation failed. Check your OAuth configuration, account, connection, storage and whether Denar has active tasks. Existing data is preserved.',
   'denar.update.check': 'Check for updates',
-  'denar.update.checking': 'Checking and downloading…',
+  'denar.update.checking': 'Checking, waiting for GitHub and downloading…',
   'denar.update.current': 'You already have the newest verified build.',
-  'denar.update.ready': 'Update ready. Close Denar and reopen from your quick launcher.',
+  'denar.update.ready':
+    'Update downloaded. Restart was postponed to protect ongoing work. Check for updates again when ready.',
+  'denar.update.restarting': 'Verified update ready. Restarting Denar…',
   'denar.update.error':
-    'Update could not be downloaded. Your current build is unchanged. Try your quick launcher or check GitHub.'
+    'The update could not be completed. Your current build is unchanged. If GitHub is still building, try again later.'
 } as const

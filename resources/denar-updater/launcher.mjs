@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { once } from 'node:events'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { MANIFEST_NAME, PATCH_NAME, MAX_MANIFEST_BYTES, validateManifest, stageReusableFiles, finishIncremental } from './incremental.mjs'
 
 // In the isolated updater process, app.asar is a binary file, never a virtual directory.
@@ -160,13 +161,36 @@ async function apiJson(endpoint) {
     return await response.json()
   } catch { return await ghJson(endpoint) }
 }
+function trustedRun(run) {
+  return Number.isSafeInteger(run?.id) && run.id>0 && /^[a-f0-9]{40}$/.test(run.head_sha) &&
+    run.head_branch===BRANCH && ['push','workflow_dispatch'].includes(run.event) &&
+    run.repository?.id===REPO_ID && run.head_repository?.id===REPO_ID
+}
+async function waitForPendingBuild(current, request=apiJson, pause=sleep, maxPolls=32) {
+  const endpoint='repos/'+REPO
+  const result=await request(endpoint+'/actions/workflows/'+WORKFLOW+'/runs?branch='+BRANCH+'&per_page=5')
+  const newest=(result.workflow_runs||[]).find(trustedRun)
+  if(!newest || newest.status==='completed' || newest.head_sha===current?.artifact.sha) return
+  log('GitHub is building the update. Denar stays open while waiting.')
+  let run=newest
+  for(let i=0;i<maxPolls;i++) {
+    await pause(45000)
+    run=await request(endpoint+'/actions/runs/'+newest.id)
+    if(!trustedRun(run) || run.id!==newest.id || run.head_sha!==newest.head_sha) throw Error('Update build provenance changed')
+    if(run.status==='completed') {
+      if(run.conclusion!=='success') throw Error('GitHub build did not succeed; current version preserved')
+      log('GitHub build succeeded. Checking verified release.')
+      return
+    }
+  }
+  throw Error('GitHub build is still running. Try checking again later.')
+}
 async function latestArtifact() {
   const endpoint = 'repos/' + REPO
   const result = await apiJson(endpoint + '/actions/workflows/' + WORKFLOW + '/runs?branch=' + BRANCH + '&status=success&per_page=15')
   const runs = Array.isArray(result.workflow_runs) ? result.workflow_runs : []
   for (const run of runs) {
-    if (run.conclusion !== 'success' || run.status !== 'completed' || run.head_branch !== BRANCH
-      || !['push','workflow_dispatch'].includes(run.event) || run.repository?.id !== REPO_ID || run.head_repository?.id !== REPO_ID) continue
+    if (run.conclusion !== 'success' || run.status !== 'completed' || !trustedRun(run)) continue
     try {
       const release = await apiJson(endpoint + '/releases/tags/denar-build-' + run.id + '-' + run.run_attempt)
       const candidate=releaseCandidate(run,release)
@@ -322,10 +346,17 @@ function lock() {
   }
 }
 async function update(first) {
-  const l=lock()
-  if(!l) { if(process.argv.includes('--in-app')) throw Error('An update is already running.'); log('An update is already running.'); return null }
+  const inApp=process.argv.includes('--in-app')
+  let l=lock()
+  if(!l && inApp) {
+    log('Waiting for the existing background update.')
+    const deadline=Date.now()+20*60*1000
+    while(!l && Date.now()<deadline) { await sleep(2000); l=lock() }
+  }
+  if(!l) { if(inApp) throw Error('An update is already running.'); log('An update is already running.'); return null }
   try {
     const current=cacheList()[0]
+    if(inApp) await waitForPendingBuild(current)
     let remote=null
     try { remote=await latestArtifact() } catch(e) { if(process.argv.includes('--in-app')) throw e; log('Update lookup unavailable: '+e.message) }
     if(!remote && !current && !process.argv.includes('--in-app')) remote=SEED
@@ -385,6 +416,20 @@ if(process.argv.includes('--self-test')) {
     assert.equal(candidateFrom({...run,conclusion:'failure'},raw),null)
     assert.equal(candidateFrom(run,{...raw,digest:null}),null)
     assert.equal(candidateFrom(run,{...raw,expired:true}),null)
+    const pending={...run,status:'in_progress',conclusion:null}
+    let polls=0
+    const pollRequest=async endpoint=>endpoint.includes('/runs?') ? {workflow_runs:[pending]} : (++polls===1?pending:run)
+    await waitForPendingBuild(null,pollRequest,async()=>{},3)
+    assert.equal(polls,2)
+    await assert.rejects(waitForPendingBuild(null,async endpoint=>endpoint.includes('/runs?')?
+      {workflow_runs:[pending]}:{...run,conclusion:'failure'},async()=>{},1),/did not succeed/)
+    await assert.rejects(waitForPendingBuild(null,async endpoint=>endpoint.includes('/runs?')?
+      {workflow_runs:[pending]}:pending,async()=>{},1),/still running/)
+    await assert.rejects(waitForPendingBuild(null,async endpoint=>endpoint.includes('/runs?')?
+      {workflow_runs:[pending]}:{...run,id:999},async()=>{},1),/provenance changed/)
+    await waitForPendingBuild({artifact:{sha:pending.head_sha}},async endpoint=>{
+      assert.ok(endpoint.includes('/runs?')); return {workflow_runs:[pending]}
+    },async()=>{throw Error('Should not wait for current commit')},1)
     const releaseRun={...run,run_attempt:1}
     const release={draft:false,target_commitish:run.head_sha,tag_name:'denar-build-2-1',assets:[{
       id:123,name:'Denar-AI-Windows-x64.zip',state:'uploaded',browser_download_url:releaseURL(2,1),
@@ -415,6 +460,6 @@ if(process.argv.includes('--self-test')) {
     assert.equal(cacheList(builds)[0].artifact.id,1)
     assert.equal(newer({...a,created:'2026-12-23T00:00:00Z'},a),false)
     assert.equal(newer({...a,id:2},a),true)
-    console.log('PASS: digest/size verification, release provenance, expired/failed rejection, newest-cache selection, incomplete-cache fallback, rollback retention.')
+    console.log('PASS: digest/size verification, release provenance, pending/failed build handling, newest-cache selection, incomplete-cache fallback, rollback retention.')
   } finally { fs.rmSync(dir,{recursive:true,force:true}) }
 } else main().catch(e=>{log('ERROR: '+e.message);process.exitCode=1})
