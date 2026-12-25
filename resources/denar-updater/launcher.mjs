@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { once } from 'node:events'
+import { MANIFEST_NAME, PATCH_NAME, MAX_MANIFEST_BYTES, validateManifest, stageReusableFiles, finishIncremental } from './incremental.mjs'
+
+// In the isolated updater process, app.asar is a binary file, never a virtual directory.
+process.noAsar = true
 
 const REPO = 'alexxx123123/Denar-AI-Desktop'
 const REPO_ID = 1510470756
@@ -46,7 +50,23 @@ function completeBuild(dir) {
   return !!st?.isDirectory() && !st.isSymbolicLink() && !!res?.isDirectory() && !res.isSymbolicLink()
     && !!regular(path.join(dir, 'Denar AI.exe')) && !!regular(path.join(dir, 'resources', 'app.asar'))
 }
-function releaseURL(runId, attempt) { return 'https://github.com/'+REPO+'/releases/download/denar-build-'+runId+'-'+attempt+'/Denar-AI-Windows-x64.zip' }
+function releaseAssetURL(runId, attempt, name) { return 'https://github.com/'+REPO+'/releases/download/denar-build-'+runId+'-'+attempt+'/'+name }
+function releaseURL(runId, attempt) { return releaseAssetURL(runId,attempt,'Denar-AI-Windows-x64.zip') }
+function releaseAsset(runId, attempt, release, name, max) {
+  const url=releaseAssetURL(runId,attempt,name)
+  const a=release.assets?.find(x=>x.name===name && x.state==='uploaded' && x.browser_download_url===url)
+  if(!a || !Number.isSafeInteger(a.size) || a.size<=0 || a.size>max || !/^sha256:[a-f0-9]{64}$/.test(a.digest)) return null
+  return {releaseUrl:url,size:a.size,digest:a.digest.slice(7)}
+}
+function incrementalAssets(a) {
+  if(!a.releaseUrl || !a.incremental) return null
+  const {manifest,patch}=a.incremental
+  const valid=(asset,name,max)=>asset && asset.releaseUrl===releaseAssetURL(a.runId,a.releaseAttempt,name) &&
+    Number.isSafeInteger(asset.size) && asset.size>0 && asset.size<=max && /^[a-f0-9]{64}$/.test(asset.digest)
+  if(!valid(manifest,MANIFEST_NAME,MAX_MANIFEST_BYTES) || !valid(patch,PATCH_NAME,a.size) ||
+      manifest.size+patch.size>=a.size*0.8) return null
+  return {manifest,patch}
+}
 function releaseCandidate(run, release) {
   const attempt=run.run_attempt
   if (!Number.isSafeInteger(attempt) || attempt<1 || release.draft!==false ||
@@ -57,6 +77,9 @@ function releaseCandidate(run, release) {
   const out={id:asset.id,runId:run.id,releaseAttempt:attempt,name:'denar-ai-build-'+run.id+'-windows-test-x64',
     sha:run.head_sha,digest:typeof asset.digest==='string'&&asset.digest.startsWith('sha256:')?asset.digest.slice(7):'',
     size:asset.size,created:asset.created_at,expires:'9999-12-31T23:59:59Z',releaseUrl:asset.browser_download_url}
+  const manifest=releaseAsset(run.id,attempt,release,MANIFEST_NAME,MAX_MANIFEST_BYTES)
+  const patch=releaseAsset(run.id,attempt,release,PATCH_NAME,asset.size)
+  if(manifest && patch) out.incremental={manifest,patch}
   return validArtifact(out)?out:null
 }
 function validArtifact(a) {
@@ -217,19 +240,49 @@ function extract(zip, dest) {
     { encoding:'utf8',windowsHide:true,timeout:15*60*1000,maxBuffer:2*1024*1024 })
   if(result.status!==0) throw Error('Windows extraction failed: '+(result.stderr||result.stdout||result.error?.message||'unknown error'))
 }
-async function install(a) {
+async function downloadVerifiedAsset(asset,file) {
+  await downloadPublic(asset,file)
+  if(regular(file)?.size!==asset.size || await sha256(file)!==asset.digest) throw Error('Incremental asset verification failed')
+}
+async function tryIncremental(a,base,temp,dest) {
+  const assets=incrementalAssets(a)
+  if(!assets || !base || !readCache(base.dir)) return false
+  const started=Date.now()
+  try {
+    const manifestFile=path.join(temp,'manifest.json')
+    await downloadVerifiedAsset(assets.manifest,manifestFile)
+    const manifest=JSON.parse(fs.readFileSync(manifestFile,'utf8'))
+    validateManifest(manifest,a.sha)
+    const reused=await stageReusableFiles(base.dir,dest,manifest,a.sha)
+    const patchFile=path.join(temp,'patch.zip')
+    log('Downloading incremental update ('+Math.round((assets.manifest.size+assets.patch.size)/1024/1024)+' MB)...')
+    await downloadVerifiedAsset(assets.patch,patchFile)
+    const patchDir=path.join(temp,'patch'); safeDir(patchDir)
+    extract(patchFile,patchDir)
+    const result=await finishIncremental(patchDir,dest,manifest,a.sha)
+    log('Incremental update verified: '+result.files+' files; '+Math.round(reused/1024/1024)+' MiB reused; '+
+      Math.round((1-(assets.manifest.size+assets.patch.size)/a.size)*100)+'% download saved; '+Math.round((Date.now()-started)/1000)+'s.')
+    return true
+  } catch(e) {
+    log('Incremental update unavailable ('+e.message+'); falling back to the complete verified build.')
+    fs.rmSync(dest,{recursive:true,force:true}); safeDir(dest)
+    return false
+  }
+}
+async function install(a, base) {
   if(!validArtifact(a)) throw Error('Invalid artifact metadata')
   safeDir(RELEASES)
   const existing=cacheList().find(c=>c.artifact.id===a.id && c.artifact.digest===a.digest)
   if(existing) return existing
   const temp=fs.mkdtempSync(path.join(RELEASES,'.stage-'))
   try {
-    const zip=await acquireArchive(a,temp)
-    // Verify immediately before extraction, including manually downloaded ZIPs.
-    if(!await verified(zip,a)) throw Error('SHA-256 verification failed')
     const dest=path.join(temp,'app'); safeDir(dest)
-    log('SHA-256 verified. Extracting into a separate version folder...')
-    extract(zip,dest)
+    if(!await tryIncremental(a,base,temp,dest)) {
+      const zip=await acquireArchive(a,temp)
+      if(!await verified(zip,a)) throw Error('SHA-256 verification failed')
+      log('SHA-256 verified. Extracting into a separate version folder...')
+      extract(zip,dest)
+    }
     if(!completeBuild(dest)) throw Error('Artifact missing Denar AI.exe or resources/app.asar')
     writeMarker(dest,a)
     const final=path.join(RELEASES,String(a.id)+'-'+a.sha.slice(0,12)+'-'+Date.now())
@@ -277,7 +330,7 @@ async function update(first) {
     try { remote=await latestArtifact() } catch(e) { if(process.argv.includes('--in-app')) throw e; log('Update lookup unavailable: '+e.message) }
     if(!remote && !current && !process.argv.includes('--in-app')) remote=SEED
     if(!remote || current?.artifact.sha===remote.sha || !newer(remote,current?.artifact)) { log('No newer successful Windows build.'); return current }
-    try { return await install(remote) }
+    try { return await install(remote,current) }
     catch(e) {
       log('Update not installed: '+e.message+'; previous builds preserved.')
       if(first&&!current) {
@@ -308,7 +361,7 @@ async function main() {
     return
   }
   if(process.argv.includes('--background')) { await update(false); return }
-  log('Denar AI Prebuilt Launcher 2.1')
+  log('Denar AI Prebuilt Launcher 2.2')
   const cached=cacheList()
   if(await launchBest(cached)) { startBackground(); return }
   log('First launch: obtaining a successful Windows build (no compiler).')
@@ -338,6 +391,16 @@ if(process.argv.includes('--self-test')) {
       size:a.size,digest:'sha256:'+a.digest,created_at:a.created
     }]}
     assert.ok(releaseCandidate(releaseRun,release))
+    const partial={...release,assets:[{...release.assets[0],size:10000},...[
+      [MANIFEST_NAME,100],[PATCH_NAME,3000]
+    ].map(([name,size])=>({name,size,state:'uploaded',id:124,digest:'sha256:'+a.digest,
+      browser_download_url:releaseAssetURL(2,1,name)}))]}
+    const candidate=releaseCandidate(releaseRun,partial)
+    assert.ok(incrementalAssets(candidate))
+    assert.equal(incrementalAssets({...candidate,incremental:{...candidate.incremental,
+      patch:{...candidate.incremental.patch,releaseUrl:'https://example.com/patch.zip'}}}),null)
+    assert.equal(incrementalAssets({...candidate,incremental:{...candidate.incremental,
+      patch:{...candidate.incremental.patch,size:9000}}}),null)
     assert.equal(releaseCandidate(releaseRun,{...release,target_commitish:'bad'}),null)
     assert.equal(releaseCandidate(releaseRun,{...release,assets:[{...release.assets[0],browser_download_url:'https://example.com/file.zip'}]}),null)
     const builds=path.join(dir,'releases'); fs.mkdirSync(builds)
