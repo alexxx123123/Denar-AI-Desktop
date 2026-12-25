@@ -4,6 +4,10 @@ on:
   push:
     branches: [denar-dev]
     paths:
+      - "src/**"
+      - "build/**"
+      - "package.json"
+      - "electron-builder.yml"
       - ".github/workflows/denar-windows-baseline.yml"
   workflow_dispatch:
 
@@ -32,7 +36,9 @@ jobs:
       - uses: pnpm/action-setup@v5
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build upstream source
+      - name: Test Denar account isolation
+        run: pnpm test:main src/main/ipc/handlers/__tests__/cherryCloud.test.ts src/main/ipc/handlers/__tests__/cherryin.test.ts
+      - name: Build Denar source
         run: pnpm run build
       - name: Prepare Windows packaging tools
         run: node scripts/release/prepare-tools.js prepare windows x64
@@ -72,7 +78,7 @@ jobs:
           $exe | Get-FileHash -Algorithm SHA256 | Format-Table | Out-String >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
-          name: denar-ai-windows-test-x64
+          name: denar-ai-v0.1.1-windows-test-x64
           path: dist/win-unpacked/
           if-no-files-found: error
           retention-days: 7

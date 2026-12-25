@@ -178,8 +178,7 @@ export const DeviceConnectionsPanel: FC<{ resetScrollOnPairing?: boolean }> = ({
   const [isEditingEndpoint, setIsEditingEndpoint] = useState(false)
   const addressSelector = useRef<HTMLButtonElement>(null)
   const [customPath, setCustomPath] = useState<'lan' | 'relay'>()
-  const path: PairingPath =
-    mode === 'official' || (mode !== 'custom' && !origin) ? 'official' : (customPath ?? (origin ? 'relay' : 'lan'))
+  const path: PairingPath = customPath ?? (origin && mode !== 'official' ? 'relay' : 'lan')
   const isPathReady =
     path === 'lan'
       ? isDirectReady
@@ -187,7 +186,7 @@ export const DeviceConnectionsPanel: FC<{ resetScrollOnPairing?: boolean }> = ({
           isRelayEnabled &&
           relay?.status === 'connected' &&
           readyRelay &&
-          (path === 'official' ? isOfficialRelayOrigin(readyRelay.origin) : readyRelay.origin === origin)
+          readyRelay.origin === origin
         )
   const isRelayAddressSaved = !!origin && (relayDraft ?? origin).trim() === origin
   const [scanKey, setScanKey] = useState<string>()
@@ -381,7 +380,7 @@ export const DeviceConnectionsPanel: FC<{ resetScrollOnPairing?: boolean }> = ({
   const canBeginScan = isOnboardingComplete
     ? isRelayReady || isLanReady
     : isPathReady &&
-      (path === 'lan' ? !isEditingEndpoint && hasSelectedAddress : path === 'official' || isRelayAddressSaved)
+      (path === 'lan' ? !isEditingEndpoint && hasSelectedAddress : isRelayAddressSaved)
   const isSelectedAddressAvailable =
     activePath !== 'lan' ||
     !!invitation?.advertisedEndpoint ||

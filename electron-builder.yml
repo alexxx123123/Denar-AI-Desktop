@@ -128,6 +128,8 @@ asarUnpack:
   - "node_modules/node-screenshots-*/**" # native N-API binary must be unpacked for runtime loading
   - "node_modules/node-mac-permissions/**" # native N-API binary must be unpacked for runtime loading
 extraResources:
+  - from: LICENSE
+    to: licenses/Denar-AI-LICENSE.txt
   - from: "resources/terminal/shellIntegration"
     to: "terminal/shellIntegration"
   - from: "out/pi-acp"
@@ -151,6 +153,8 @@ win:
   executableName: Denar AI
   artifactName: ${productName}-${version}-${arch}-setup.${ext}
   extraResources:
+  - from: LICENSE
+    to: licenses/Denar-AI-LICENSE.txt
     # before-pack adds system-speech only for x64; extraResources .exe files use signtoolOptions below.
     - from: "node_modules/@aiany/sqlite-vec-windows-${arch}/vec0.dll"
       to: "app.asar.unpacked/node_modules/@aiany/sqlite-vec-windows-${arch}/vec0.dll"

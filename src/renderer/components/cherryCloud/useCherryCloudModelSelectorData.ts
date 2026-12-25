@@ -52,7 +52,11 @@ export function useCherryCloudModelSelectorPolicy({
   }, [isCherryAIPinned, prioritizedProviderIds, providers])
   const { isModelHidden, isModelFree, getModelDescription, isModelUnavailable } = availability
   const modelFilter = useCallback<ModelSelectorFilter>(
-    (model, provider) => !isModelHidden(model, includeAgentOnlyModels) && (filter?.(model, provider) ?? true),
+    (model, provider) =>
+      !CHERRY_CLOUD_SELECTOR_PROVIDER_IDS.some((id) => id === model.providerId) &&
+      model.providerId !== 'cherryin' &&
+      !isModelHidden(model, includeAgentOnlyModels) &&
+      (filter?.(model, provider) ?? true),
     [isModelHidden, filter, includeAgentOnlyModels]
   )
   const getModelPresentation = useCallback(
@@ -126,6 +130,7 @@ export function useCherryCloudModelSelectorOffers(
   useEffect(() => {
     if (livePlanModels && isPlansReady) setCachedPlanModels(livePlanModels)
   }, [isPlansReady, livePlanModels, setCachedPlanModels])
+  showOffers = false
   const signedOut = session.status?.phase === 'signed-out'
   const { data: publicPlans } = useSWR(
     enabled && showOffers && signedOut ? 'cherry-cloud/public-plans' : null,

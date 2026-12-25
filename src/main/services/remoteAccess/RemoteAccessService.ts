@@ -267,7 +267,7 @@ export class RemoteAccessService extends BaseService {
     const parsed = relayOriginSchema.safeParse(rawOrigin)
     const enteredOrigin = custom && parsed.success ? parsed.data : null
     const official = !custom || isOfficialRelayOrigin(enteredOrigin ?? '')
-    return { enabled: preferences.get('feature.remote_access.relay_enabled'), custom, enteredOrigin, official }
+    return { enabled: !official && preferences.get('feature.remote_access.relay_enabled'), custom, enteredOrigin, official }
   }
 
   private refreshRelay(configurationChanged = true): void {

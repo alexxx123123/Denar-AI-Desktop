@@ -6,7 +6,8 @@ import type { CherryCloudAccountReceipt, CherryCloudAccountRefreshResult } from 
 
 export const CHERRY_CLOUD_RECEIPT_KEY = 'cherry-cloud/account-receipt'
 
-export function useCherryCloudReceipt(enabled = true) {
+export function useCherryCloudReceipt(_enabled = true) {
+  const enabled = false
   const {
     data: receipt,
     error,

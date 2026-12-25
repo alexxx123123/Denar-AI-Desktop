@@ -7,6 +7,7 @@ import { BaseService, Injectable, Phase, ServicePhase } from '@main/core/lifecyc
 import { notifyDataApiDataChange } from '@main/data/dataApiDataChange'
 import { modelService } from '@main/data/services/ModelService'
 import { providerService } from '@main/data/services/ProviderService'
+import { allowsUpstreamDistribution } from '@main/utils/appEdition'
 import { parseUniqueModelId } from '@shared/data/types/model'
 import { SystemProviderIds } from '@shared/utils/systemProviderId'
 
@@ -21,6 +22,7 @@ export class CherryInModelSyncService extends BaseService {
   private stopped = false
 
   protected onReady(): void {
+    if (!allowsUpstreamDistribution()) return
     this.stopped = false
     const initial = setTimeout(() => {
       void this.check()

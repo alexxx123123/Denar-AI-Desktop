@@ -23,6 +23,7 @@ import { initReactI18next } from 'react-i18next'
 import { loggerService } from '@logger'
 import { preferenceService } from '@renderer/data/PreferenceService'
 import type { LanguageVarious } from '@shared/data/preference/preferenceTypes'
+import { denarBrandText } from '@shared/utils/constants'
 import { defaultLanguage } from '@shared/utils/languages'
 
 const logger = loggerService.withContext('I18N')
@@ -98,7 +99,16 @@ const doInit = async (): Promise<void> => {
       resourcesToBackend((language: string, namespace: string) => {
         if (namespace !== 'translation') return Promise.resolve({})
         const loader = localeLoaders[language as LanguageVarious]
-        return loader ? loader() : Promise.reject(new Error(`No locale pack for "${language}"`))
+        return loader
+          ? loader().then((module) =>
+              Object.fromEntries(
+                Object.entries((module as { default: Record<string, string> }).default).map(([key, text]) => [
+                  key,
+                  denarBrandText(key, text)
+                ])
+              )
+            )
+          : Promise.reject(new Error(`No locale pack for "${language}"`))
       })
     )
     .use(initReactI18next)

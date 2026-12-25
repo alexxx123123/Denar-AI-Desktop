@@ -26,7 +26,6 @@ import { usePersistCache } from '@data/hooks/useCache'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import useAvatar from '@renderer/hooks/useAvatar'
-import { useCherryCloudSubscribeReminder } from '@renderer/hooks/useCherryCloudPlans'
 
 import { useNotificationCenter } from '../NotificationCenter'
 import { getSidebarLayout, normalizeSidebarWidth, type SidebarUser } from '../Sidebar'
@@ -41,14 +40,8 @@ export function useAccountTrigger(mode: 'sidebar' | 'tabs') {
   const [userName] = usePreference('app.user.name')
   const avatar = useAvatar()
   const hasUnread = useNotificationCenter()?.hasUnread
-  const showSubscribeDot = useCherryCloudSubscribeReminder()
   const descriptionId = useId()
-  const description = [
-    hasUnread && t('notification.center.unread'),
-    showSubscribeDot && t('settings.subscription.go_to_subscribe')
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const description = hasUnread ? t('notification.center.unread') : ''
   const user: SidebarUser = {
     name: userName || t('chat.user', { defaultValue: t('export.user', { defaultValue: 'User' }) }),
     avatar,

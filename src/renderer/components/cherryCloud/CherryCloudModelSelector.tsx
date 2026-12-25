@@ -299,7 +299,7 @@ export function CherryCloudModelSelector(props: CherryCloudModelSelectorProps) {
       onOpenChange={onOpenChange}
       filter={modelFilter}
       prioritizedProviderIds={prioritizedProviderIds}
-      composition={composition}
+      composition={{ ...composition, providerGroups: [], emptyContent: undefined }}
     />
   )
 }

@@ -2,9 +2,9 @@
   "name": "DenarAI",
   "version": "2.2.11",
   "private": true,
-  "description": "A powerful AI assistant for producer.",
-  "homepage": "https://github.com/CherryHQ/cherry-studio",
-  "author": "support@cherry-ai.com",
+  "description": "Denar AI — independent AI workspace.",
+  "homepage": "https://github.com/alexxx123123/Denar-AI-Desktop",
+  "author": "Denar AI contributors",
   "main": "./out/main/main.js",
   "scripts": {
     "agent-notes:check-transition": "tsx scripts/docsGovernance/verify-agent-note-transitions.ts",

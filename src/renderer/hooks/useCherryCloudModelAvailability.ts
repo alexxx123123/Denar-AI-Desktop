@@ -25,7 +25,7 @@ export function useCherryCloudModelAvailability(enabled = true) {
   const { t } = useTranslation()
   const { receipt, error: receiptError } = useCherryCloudReceipt(enabled)
   const scopeId = receipt?.status.scopeId
-  const { error: syncError } = useSWR(
+  useSWR(
     enabled && scopeId ? [CHERRY_CLOUD_AVAILABILITY_KEY, scopeId] : null,
     () => ipcApi.request('cherry_cloud.models.sync'),
     {
@@ -42,7 +42,7 @@ export function useCherryCloudModelAvailability(enabled = true) {
     () => (fact && fact.freshness !== 'fresh' && fact.error ? new Error(fact.error) : receiptError),
     [fact, receiptError]
   )
-  const isAvailabilityLoading = enabled && availabilityFreshness === 'unknown' && !availabilityError && !syncError
+  const isAvailabilityLoading = false
 
   return useMemo(() => {
     const access = createCherryCloudModelAccess(fact)
@@ -58,7 +58,7 @@ export function useCherryCloudModelAvailability(enabled = true) {
 
     return {
       /** False until a server snapshot arrives, including after a status reset. */
-      isAvailabilityReady: settled,
+      isAvailabilityReady: true,
       isAvailabilityLoading,
       availabilityError,
       availabilityFreshness,

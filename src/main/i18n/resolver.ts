@@ -2,6 +2,7 @@ import { app } from 'electron'
 
 import { application } from '@application'
 import type { LanguageVarious } from '@shared/data/preference/preferenceTypes'
+import { denarBrandText } from '@shared/utils/constants'
 import { defaultLanguage } from '@shared/utils/languages'
 
 import csCZ from './locales/cs-cz.json'
@@ -95,7 +96,9 @@ export const getAppLanguage = (): LanguageVarious => {
 export const t = (key: string, params?: Record<string, string | number>, language?: LanguageVarious): string => {
   const resolve = (translation: Record<string, string>): string | undefined => {
     const result = translation[key]
-    return typeof result === 'string' && !result.startsWith('[to be translated]') ? result : undefined
+    return typeof result === 'string' && !result.startsWith('[to be translated]')
+      ? denarBrandText(key, result)
+      : undefined
   }
 
   const value =

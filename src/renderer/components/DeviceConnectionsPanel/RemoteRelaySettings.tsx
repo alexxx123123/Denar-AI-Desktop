@@ -11,17 +11,10 @@ import {
   FieldLabel,
   Input,
   RadioGroup,
-  RadioGroupItem,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
+  RadioGroupItem
 } from '@cherrystudio/ui'
 import { useSharedCacheValue } from '@data/hooks/useCache'
 import { SettingTitleExternalLink } from '@renderer/components/SettingsPrimitives'
-import { useCherryAccountSession } from '@renderer/hooks/useCherryAccountSession'
-import { startCherryCloudSubscription } from '@renderer/services/cherryCloudSubscription'
 
 import type { PairingPath, useRelayPreferences } from './useRelayPreferences'
 
@@ -54,7 +47,6 @@ export function RemoteRelaySettings({
 }) {
   const { t } = useTranslation()
   // The app page and Settings can both keep this panel mounted, so DOM ids must stay per instance.
-  const methodId = useId()
   const formId = useId()
   const originId = useId()
   const errorId = useId()
@@ -63,30 +55,12 @@ export function RemoteRelaySettings({
     save,
     isSaving
   } = preferences
-  const isOfficial = path === 'official'
   const identityFailure = useSharedCacheValue('feature.remote_access.identity_failure')
   const runtime = useSharedCacheValue('feature.remote_access.relay_status')?.status
-  const {
-    status: account,
-    loadState,
-    login,
-    isAuthorizing
-  } = useCherryAccountSession(isOfficial || runtime === 'sign_in_required')
-  const isLoginRequired = enabled
-    ? runtime === 'sign_in_required'
-    : isOfficial && account && account.phase !== 'signed-in'
-  const isAccountLoading = isOfficial && !enabled && loadState === 'loading'
-  const isPlanRequired = enabled && runtime === 'entitlement_required'
   const [isInvalid, setIsInvalid] = useState(false)
   const address = draft ?? origin ?? ''
   const isSavedAddress = !!origin && address.trim() === origin
-  const status = isLoginRequired
-    ? 'sign_in_required'
-    : enabled
-      ? runtime && runtime !== 'disabled'
-        ? runtime
-        : 'connecting'
-      : 'disconnected'
+  const status = enabled && runtime && runtime !== 'disabled' && runtime !== 'sign_in_required' ? runtime : 'disconnected'
 
   const saveCustomAddress = async () => {
     if (!address.trim() && origin) {
@@ -101,60 +75,16 @@ export function RemoteRelaySettings({
     if (await save({ mode: 'custom', origin: parsed.data, enabled: false })) onDraftChange(undefined)
   }
 
-  const selectMode = async (mode: 'official' | 'custom') => {
-    if (await save({ mode, enabled: false })) {
-      onDraftChange(undefined)
-      setIsInvalid(false)
-    }
-  }
-
-  const signIn = async () => {
-    if (enabled || (await save({ mode: 'official', enabled: true }))) await login()
-  }
-
-  const selectedMethodLabel = t(isOfficial ? 'deviceConnections.relay.title' : 'deviceConnections.relay.customize')
-  const methodSelect = (
-    <Select
-      value={isOfficial ? 'official' : 'custom'}
-      disabled={isSaving}
-      onValueChange={(next) => {
-        if (next === 'official' || next === 'custom') void selectMode(next)
-      }}>
-      <SelectTrigger
-        id={methodId}
-        className="w-full min-w-0 *:data-[slot=select-value]:min-w-0 [@container(max-height:160px)]:h-8"
-        title={selectedMethodLabel}>
-        <SelectValue>
-          <span className="block min-w-0 truncate text-start">{selectedMethodLabel}</span>
-        </SelectValue>
-      </SelectTrigger>
-      {/* Item alignment lets the menu open over the trigger when the window is short. */}
-      <SelectContent className="max-w-[calc(100vw-20px)]" position="item-aligned">
-        <SelectItem value="official">{t('deviceConnections.relay.title')}</SelectItem>
-        <SelectItem value="custom">{t('deviceConnections.relay.customize')}</SelectItem>
-      </SelectContent>
-    </Select>
-  )
-
-  const showStatus =
-    !(identityFailure && status === 'unavailable') && (isOfficial || enabled) && status !== 'sign_in_required'
+  const showStatus = !(identityFailure && status === 'unavailable') && enabled
   const relayStatus = showStatus ? (
     <span aria-live="polite" className="text-sm text-muted-foreground">
-      {isAccountLoading ? t('common.loading') : t(STATUS_MESSAGES[status])}
+      {t(STATUS_MESSAGES[status])}
     </span>
   ) : null
 
   const relayActions = (
     <div className="flex flex-wrap items-center gap-2">
-      {isLoginRequired ? (
-        <Button size="lg" disabled={isSaving} loading={isAuthorizing} onClick={() => void signIn()}>
-          {t('deviceConnections.setup.login')}
-        </Button>
-      ) : isPlanRequired ? (
-        <Button size="lg" onClick={() => void startCherryCloudSubscription()}>
-          {t('deviceConnections.relay.view_plans')}
-        </Button>
-      ) : isReady && (isOfficial || isSavedAddress) ? (
+      {isReady && isSavedAddress ? (
         <Button size="lg" onClick={onScan}>
           {t('deviceConnections.setup.scan_action')}
           <ArrowRight className="size-4 rtl:rotate-180" />
@@ -174,12 +104,8 @@ export function RemoteRelaySettings({
                 : 'common.save'
           )}
         </Button>
-      ) : isOfficial && !enabled && !isAccountLoading ? (
-        <Button size="lg" disabled={isSaving} onClick={() => void save({ enabled: true })}>
-          {t('deviceConnections.relay.connect')}
-        </Button>
       ) : null}
-      {enabled && !isLoginRequired && (
+      {enabled && (
         <Button
           variant="ghost"
           size="sm"
@@ -194,13 +120,6 @@ export function RemoteRelaySettings({
 
   return (
     <div className="flex flex-col gap-4">
-      <Field className="gap-1.5 [@container(max-height:160px)]:gap-0.5">
-        <FieldLabel htmlFor={methodId} className="[@container(max-height:160px)]:text-xs/4">
-          {t('deviceConnections.relay.method')}
-        </FieldLabel>
-        {methodSelect}
-      </Field>
-      {!isOfficial && (
         <fieldset className="space-y-1.5">
           <legend className="text-sm font-medium">{t('deviceConnections.setup.path')}</legend>
           <RadioGroup
@@ -217,14 +136,13 @@ export function RemoteRelaySettings({
             ))}
           </RadioGroup>
         </fieldset>
-      )}
       {path === 'relay' && (
         <form
           id={formId}
           onSubmit={(event) => {
             event.preventDefault()
             if (isReady && isSavedAddress) onScan()
-            else if (isSavedAddress && !enabled) void save({ enabled: true })
+            else if (isSavedAddress && !enabled) void save({ mode: 'custom', enabled: true })
             else if (!isSavedAddress) void saveCustomAddress()
           }}>
           <Field data-invalid={isInvalid} className="gap-1.5">

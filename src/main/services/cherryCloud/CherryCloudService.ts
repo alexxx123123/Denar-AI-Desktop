@@ -23,6 +23,7 @@ import {
 } from '@main/core/lifecycle'
 import { t } from '@main/i18n'
 import { desktopRegionService } from '@main/services/DesktopRegionService'
+import { allowsUpstreamDistribution } from '@main/utils/appEdition'
 import { CHERRY_CLOUD_MODEL_GROUP, CHERRY_CLOUD_PROVIDER_ID } from '@shared/data/presets/cherryai'
 import {
   createUniqueModelId,
@@ -351,6 +352,7 @@ export class CherryCloudService extends BaseService {
     })
     // A plan can end while the machine sleeps, so the snapshot taken before sleep is not reused.
     this.registerDisposable(application.get('PowerService').onResume(() => (this.modelSyncCache = null)))
+    if (!allowsUpstreamDistribution()) return
     await this.restoreSession()
     if (this.cloudState.session) void this.syncEntitledModels().catch(() => undefined)
   }
@@ -403,6 +405,8 @@ export class CherryCloudService extends BaseService {
   }
 
   public startLogin(): Promise<CherryCloudLoginResult> {
+    if (!allowsUpstreamDistribution())
+      return Promise.reject(new Error('Upstream account services are disabled in Denar AI'))
     if (this.loginPromise) return this.loginPromise.promise
     const operation: AuthorizationOperation = {
       controller: new AbortController(),
@@ -1145,6 +1149,18 @@ export class CherryCloudService extends BaseService {
   }
 
   public async syncEntitledModelsIfStale(): Promise<CherryCloudModelSyncResult> {
+    if (!allowsUpstreamDistribution())
+      return {
+        entitledModelIds: [],
+        freeModelIds: [],
+        defaultModelId: null,
+        availableModelIds: { agent: [], general: [] },
+        quotaExhaustedModelIds: [],
+        amdActivationRequiredModels: [],
+        signInRequiredModels: [],
+        catalogModelIds: [],
+        gatewayAvailableModelIds: []
+      }
     await this.pruneExpiredState()
     const cached = this.modelSyncCache
     // Monotonic time, so moving the system clock back cannot keep a snapshot alive.
@@ -1159,6 +1175,7 @@ export class CherryCloudService extends BaseService {
 
   /** The plan catalog needs no session, so the model picker can offer paid models before sign-in. */
   public async getPublicPlans(): Promise<CherryCloudPublicPlanCatalog> {
+    if (!allowsUpstreamDistribution()) return { measured_at: new Date().toISOString(), plans: [] }
     const response = await net.fetch(`${this.getApiOrigin()}/api/v1/public/plans`, {
       redirect: 'error',
       signal: AbortSignal.timeout(CLOUD_CONTROL_REQUEST_TIMEOUT_MS)
