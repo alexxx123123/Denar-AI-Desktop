@@ -1,0 +1,94 @@
+// Encrypted, immutable text-only conversation copies. No credentials or attachments.
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scrypt } from 'node:crypto'
+
+import * as z from 'zod'
+
+export const CHAT_PREFIX = 'denar-chat-v1-'
+export const CHAT_LIMIT = 3 * 1024 * 1024
+export const chatNameSchema = z.string().regex(/^denar-chat-v1-[a-f0-9]{64}-[a-f0-9]{64}\.json$/)
+const payloadSchema = z.strictObject({
+  origin: z.string().uuid(),
+  title: z.string().min(1).max(255),
+  messages: z
+    .array(z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(1000000) }))
+    .min(1)
+    .max(5000)
+})
+export type ChatPayload = z.infer<typeof payloadSchema>
+const envelopeSchema = z.strictObject({
+  nonce: z.string().regex(/^[a-f0-9]{24}$/),
+  tag: z.string().regex(/^[a-f0-9]{32}$/),
+  ciphertext: z.string().regex(/^[A-Za-z0-9+/=]+$/)
+})
+export async function deriveChatKey(email: string, passphrase: string): Promise<Buffer> {
+  if (passphrase.length < 12 || passphrase.length > 256) throw new Error('Use a sync passphrase of 12–256 characters.')
+  const salt = createHash('sha256')
+    .update('denar-chat-sync-v1:' + email.toLowerCase())
+    .digest()
+  return new Promise((resolve, reject) =>
+    scrypt(passphrase, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (err, key) =>
+      err ? reject(err) : resolve(key)
+    )
+  )
+}
+function digest(key: Buffer, domain: string, data: string) {
+  return createHmac('sha256', key)
+    .update(domain + '\0' + data)
+    .digest('hex')
+}
+function seal(key: Buffer, aad: string, text: string) {
+  const nonce = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, nonce)
+  cipher.setAAD(Buffer.from(aad))
+  const ciphertext = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
+  return JSON.stringify({
+    nonce: nonce.toString('hex'),
+    tag: cipher.getAuthTag().toString('hex'),
+    ciphertext: ciphertext.toString('base64')
+  })
+}
+function open(key: Buffer, aad: string, sealed: string) {
+  if (Buffer.byteLength(sealed) > CHAT_LIMIT) throw new Error('Encrypted conversation is too large.')
+  const e = envelopeSchema.parse(JSON.parse(sealed))
+  const cipher = createDecipheriv('aes-256-gcm', key, Buffer.from(e.nonce, 'hex'))
+  cipher.setAAD(Buffer.from(aad))
+  cipher.setAuthTag(Buffer.from(e.tag, 'hex'))
+  return Buffer.concat([cipher.update(Buffer.from(e.ciphertext, 'base64')), cipher.final()]).toString('utf8')
+}
+function identity(key: Buffer, data: ChatPayload) {
+  return CHAT_PREFIX + digest(key, 'origin', data.origin) + '-' + digest(key, 'version', JSON.stringify(data)) + '.json'
+}
+export function sealChat(key: Buffer, input: ChatPayload) {
+  const data = payloadSchema.parse(input)
+  const name = identity(key, data)
+  if (Buffer.byteLength(JSON.stringify(data)) > 2 * 1024 * 1024)
+    throw new Error('Conversation is too large for text sync.')
+  const body = seal(key, name, JSON.stringify(data))
+  if (Buffer.byteLength(body) > CHAT_LIMIT) throw new Error('Conversation is too large for text sync.')
+  return { name, body, description: seal(key, name + ':title', data.title) }
+}
+export function openTitle(key: Buffer, name: string, description: string) {
+  chatNameSchema.parse(name)
+  return z
+    .string()
+    .min(1)
+    .max(255)
+    .parse(open(key, name + ':title', description))
+}
+export function openChat(key: Buffer, name: string, body: string): ChatPayload {
+  chatNameSchema.parse(name)
+  const data = payloadSchema.parse(JSON.parse(open(key, name, body)))
+  if (identity(key, data) !== name) throw new Error('Conversation identity mismatch.')
+  return data
+}
+export function copyId(name: string) {
+  chatNameSchema.parse(name)
+  const bytes = createHash('sha256')
+    .update('denar-chat-copy:' + name)
+    .digest()
+    .subarray(0, 16)
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const h = bytes.toString('hex')
+  return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20)
+}

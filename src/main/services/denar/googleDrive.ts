@@ -12,6 +12,18 @@ import * as z from 'zod'
 
 import { application } from '@application'
 
+import {
+  CHAT_LIMIT,
+  CHAT_PREFIX,
+  chatNameSchema,
+  copyId,
+  deriveChatKey,
+  openChat,
+  openTitle,
+  sealChat,
+  type ChatPayload
+} from './chatSync'
+
 const clientSchema = z.object({
   client_id: z.string().regex(/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/),
   client_secret: z.string().min(1).max(512)
@@ -22,7 +34,15 @@ const sessionSchema = z.object({
   email: z.string().email(),
   auto: z.boolean().default(false),
   lastBackup: z.string().optional(),
-  lastAutoFailure: z.string().optional()
+  lastAutoFailure: z.string().optional(),
+  name: z.string().max(200).optional(),
+  avatar: z.string().max(400000).optional(),
+  lastVerifiedAt: z.string().optional(),
+  chatKey: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  lastChatSync: z.string().optional()
 })
 type Session = z.infer<typeof sessionSchema>
 const tokenSchema = z.object({
@@ -39,7 +59,7 @@ const snapshotSchema = z.object({
 })
 const snapshotListSchema = z.object({ files: z.array(snapshotSchema), nextPageToken: z.string().optional() })
 const DRIVE = 'https://www.googleapis.com/drive/v3'
-const SCOPE = 'openid email https://www.googleapis.com/auth/drive.appdata'
+const SCOPE = 'openid email profile https://www.googleapis.com/auth/drive.appdata'
 const PREFIX = 'denar-profile-'
 const LIMIT = 10 * 1024 ** 3
 let busy = false
@@ -57,19 +77,39 @@ async function loadSession(): Promise<Session | null> {
     throw new Error('Google session cannot be read on this device. Sign out and reconnect.')
   }
 }
-async function saveSession(session: Session) {
+async function saveEncrypted(target: string, value: unknown) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable.')
   if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') {
     throw new Error('Secure credential storage is unavailable.')
   }
-  const target = sessionPath()
   await mkdir(path.dirname(target), { recursive: true })
   const temp = target + '.' + randomUUID()
   try {
-    await writeFile(temp, safeStorage.encryptString(JSON.stringify(session)), { mode: 0o600, flag: 'wx' })
+    await writeFile(temp, safeStorage.encryptString(JSON.stringify(value)), { mode: 0o600, flag: 'wx' })
     await rename(temp, target)
   } finally {
     await rm(temp, { force: true })
+  }
+}
+async function saveSession(session: Session) {
+  await saveEncrypted(sessionPath(), session)
+}
+function clientPath() {
+  return application.getPath('app.userdata', 'denar-google-client.bin')
+}
+async function configuredClient() {
+  try {
+    return clientSchema.parse(JSON.parse(safeStorage.decryptString(await readFile(clientPath()))))
+  } catch {
+    /* no usable local config */
+  }
+  try {
+    if (!process.resourcesPath) return null
+    const file = path.join(process.resourcesPath, 'denar-google-oauth.json')
+    if ((await stat(file)).size > 64 * 1024) return null
+    return clientSchema.parse(JSON.parse(await readFile(file, 'utf8')).installed)
+  } catch {
+    return null
   }
 }
 async function exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -94,16 +134,62 @@ async function token(client: z.infer<typeof clientSchema>, fields: Record<string
   return tokenSchema.parse(await res.json())
 }
 async function accessToken(session: Session) {
-  return (await token(session.client, { grant_type: 'refresh_token', refresh_token: session.refresh })).access_token
+  try {
+    return (await token(session.client, { grant_type: 'refresh_token', refresh_token: session.refresh })).access_token
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('HTTP 400'))
+      throw new Error('Google session needs reauthorization. Sign out and sign in again.')
+    throw error
+  }
+}
+async function readAccount(access: string) {
+  const user = z
+    .object({
+      email: z.string().email(),
+      email_verified: z.literal(true),
+      name: z.string().max(200).optional(),
+      picture: z.string().max(2048).optional()
+    })
+    .parse(
+      await (
+        await checkedFetch('https://openidconnect.googleapis.com/v1/userinfo', {
+          headers: { Authorization: 'Bearer ' + access }
+        })
+      ).json()
+    )
+  let avatar: string | undefined
+  if (user.picture) {
+    try {
+      const url = new URL(user.picture)
+      if (
+        url.protocol === 'https:' &&
+        /^lh[0-9]+\.googleusercontent\.com$/.test(url.hostname) &&
+        !url.username &&
+        !url.password &&
+        !url.port
+      ) {
+        const response = await checkedFetch(url.toString(), {}, 10000)
+        const mime = response.headers.get('content-type')?.split(';')[0]
+        if (mime && ['image/jpeg', 'image/png', 'image/webp'].includes(mime) && response.body) {
+          const chunks: Buffer[] = []
+          let bytes = 0
+          for await (const chunk of Readable.fromWeb(response.body as import('node:stream/web').ReadableStream)) {
+            bytes += chunk.length
+            if (bytes > 256 * 1024) throw new Error('Avatar too large')
+            chunks.push(Buffer.from(chunk))
+          }
+          avatar = 'data:' + mime + ';base64,' + Buffer.concat(chunks).toString('base64')
+        }
+      }
+    } catch {
+      /* A photograph must not prevent sign-in. */
+    }
+  }
+  return { email: user.email, name: user.name, avatar, lastVerifiedAt: new Date().toISOString() }
 }
 async function readClient() {
-  // A registered Denar desktop OAuth configuration can later be shipped as a public client resource.
-  const bundled = path.join(process.resourcesPath, 'denar-google-oauth.json')
-  try {
-    return clientSchema.parse(JSON.parse(await readFile(bundled, 'utf8')).installed)
-  } catch {
-    /* Personal build: user imports their Google Cloud desktop OAuth JSON. */
-  }
+  const configured = await configuredClient()
+  if (configured) return configured
   const result = await dialog.showOpenDialog({
     title: 'Choose Denar Google desktop OAuth client JSON',
     properties: ['openFile'],
@@ -188,14 +274,9 @@ export async function googleConnect() {
         throw new Error('Google Drive permission was not granted. Sign in again and allow Denar app-data access.')
       }
       if (!result.refresh_token) throw new Error('Google did not provide an offline session. Reconnect.')
-      const user = z.object({ email: z.string().email(), email_verified: z.literal(true) }).parse(
-        await (
-          await checkedFetch('https://openidconnect.googleapis.com/v1/userinfo', {
-            headers: { Authorization: 'Bearer ' + result.access_token }
-          })
-        ).json()
-      )
-      await saveSession({ client, refresh: result.refresh_token, email: user.email, auto: false })
+      const user = await readAccount(result.access_token)
+      await saveSession({ client, refresh: result.refresh_token, ...user, auto: false })
+      await saveEncrypted(clientPath(), client)
       return googleStatus()
     } finally {
       clearTimeout(timeout)
@@ -210,13 +291,41 @@ export async function googleStatus() {
     email: session?.email ?? null,
     auto: session?.auto ?? false,
     lastBackup: session?.lastBackup ?? null,
-    lastAutoFailure: session?.lastAutoFailure ?? null
+    lastAutoFailure: session?.lastAutoFailure ?? null,
+    configured: !!session || !!(await configuredClient()),
+    name: session?.name ?? null,
+    avatar: session?.avatar ?? null,
+    lastVerifiedAt: session?.lastVerifiedAt ?? null,
+    chatUnlocked: !!session?.chatKey,
+    lastChatSync: session?.lastChatSync ?? null
   }
 }
 export async function googleSignOut() {
   return exclusive(async () => {
-    // Local sign-out must not revoke the shared Google project's grant on other devices.
+    // Preserve only the public desktop client, not account refresh tokens or sync keys.
+    try {
+      const session = await loadSession()
+      if (session) await saveEncrypted(clientPath(), session.client)
+    } catch {
+      /* A corrupt session must not prevent local sign-out. */
+    }
     await rm(sessionPath(), { force: true })
+  })
+}
+export async function googleForgetClient() {
+  return exclusive(async () => {
+    if (await loadSession()) throw new Error('Sign out first.')
+    await rm(clientPath(), { force: true })
+  })
+}
+export async function googleRefreshConnection() {
+  return exclusive(async () => {
+    const session = await requireSession()
+    const user = await readAccount(await accessToken(session))
+    if (user.email.toLowerCase() !== session.email.toLowerCase())
+      throw new Error('Google account changed. Sign in again.')
+    await saveSession({ ...session, ...user, name: user.name ?? session.name, avatar: user.avatar ?? session.avatar })
+    return googleStatus()
   })
 }
 async function requireSession() {
@@ -420,5 +529,195 @@ export async function googleRestore(id: string) {
     } finally {
       await rm(temp, { recursive: true, force: true })
     }
+  })
+}
+
+const chatFileSchema = snapshotSchema.extend({ name: chatNameSchema, description: z.string().max(4000) })
+type ChatFile = z.infer<typeof chatFileSchema>
+async function listChatFiles(access: string) {
+  const url = new URL(DRIVE + '/files')
+  url.search = new URLSearchParams({
+    spaces: 'appDataFolder',
+    q: "name contains '" + CHAT_PREFIX + "' and trashed = false",
+    fields: 'nextPageToken,files(id,name,createdTime,size,md5Checksum,description)',
+    orderBy: 'createdTime desc',
+    pageSize: '100'
+  }).toString()
+  const result = new Map<string, ChatFile>()
+  const tokens = new Set<string>()
+  for (let page = 0; page < 50; page++) {
+    const data = z
+      .object({ files: z.array(chatFileSchema), nextPageToken: z.string().optional() })
+      .parse(await (await checkedFetch(url.toString(), { headers: { Authorization: 'Bearer ' + access } })).json())
+    for (const file of data.files) if (!result.has(file.name)) result.set(file.name, file)
+    if (!data.nextPageToken) return [...result.values()]
+    if (tokens.has(data.nextPageToken)) break
+    tokens.add(data.nextPageToken)
+    url.searchParams.set('pageToken', data.nextPageToken)
+  }
+  throw new Error('Conversation list is too large or incomplete.')
+}
+function chatKey(session: Session) {
+  if (!session.chatKey) throw new Error('Unlock encrypted chat sync first.')
+  return Buffer.from(session.chatKey, 'hex')
+}
+function verifiedTitles(key: Buffer, files: ChatFile[]) {
+  try {
+    return files.map((file) => ({
+      id: file.id,
+      title: openTitle(key, file.name, file.description),
+      createdTime: file.createdTime,
+      size: file.size,
+      version: file.name.slice(-17, -5)
+    }))
+  } catch {
+    throw new Error('Incorrect sync passphrase or damaged cloud conversation metadata.')
+  }
+}
+export async function googleChatUnlock(passphrase: string) {
+  return exclusive(async () => {
+    const session = await requireSession()
+    const key = await deriveChatKey(session.email, passphrase)
+    verifiedTitles(key, await listChatFiles(await accessToken(session)))
+    await saveSession({ ...session, chatKey: key.toString('hex') })
+  })
+}
+export async function googleChatLock() {
+  return exclusive(async () => {
+    const session = await requireSession()
+    await saveSession({ ...session, chatKey: undefined })
+  })
+}
+export async function googleChatLocal() {
+  chatKey(await requireSession())
+  const { topicService } = await import('@main/data/services/TopicService')
+  const { items } = topicService.listByCursor({ limit: 200, sortBy: 'lastActivityAt', sortOrder: 'desc' })
+  return items
+    .filter((topic) => topic.activeNodeId)
+    .map((topic) => ({ id: topic.id, title: topic.name || 'Untitled chat' }))
+}
+export async function googleChatList() {
+  return exclusive(async () => {
+    const session = await requireSession()
+    return verifiedTitles(chatKey(session), await listChatFiles(await accessToken(session)))
+  })
+}
+export async function googleChatPush(topicId: string) {
+  return exclusive(async () => {
+    const session = await requireSession()
+    const key = chatKey(session)
+    const { topicService } = await import('@main/data/services/TopicService')
+    const { messageService } = await import('@main/data/services/MessageService')
+    const topic = topicService.getById(topicId)
+    if (!topic.activeNodeId) throw new Error('This conversation has no messages.')
+    const messages: ChatPayload['messages'] = []
+    for (const message of messageService.getPathToNode(topic.activeNodeId)) {
+      if (message.status === 'pending') throw new Error('Wait for the conversation to finish.')
+      if (message.role !== 'user' && message.role !== 'assistant') continue
+      const text = (message.data.parts ?? []).flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+      if (text.trim()) messages.push({ role: message.role, text })
+    }
+    if (!messages.length) throw new Error('This conversation has no text to sync.')
+    const sealed = sealChat(key, { origin: topicId, title: (topic.name || 'Untitled chat').slice(0, 255), messages })
+    const confirmation = await dialog.showMessageBox({
+      type: 'question',
+      title: 'Sync Denar conversation',
+      message: 'Upload an encrypted text copy to ' + session.email + '?',
+      detail:
+        'Only the active conversation path and visible user/assistant text are included. No attachments, tools or settings. Other versions are preserved.',
+      buttons: ['Cancel', 'Upload copy'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (confirmation.response !== 1) return 'cancelled' as const
+    const access = await accessToken(session)
+    const files = await listChatFiles(access)
+    verifiedTitles(key, files)
+    if (files.some((file) => file.name === sealed.name)) return 'existing' as const
+    const boundary = 'denar_' + randomUUID()
+    const meta = JSON.stringify({
+      name: sealed.name,
+      description: sealed.description,
+      parents: ['appDataFolder'],
+      mimeType: 'application/json'
+    })
+    const body =
+      '--' +
+      boundary +
+      '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+      meta +
+      '\r\n--' +
+      boundary +
+      '\r\nContent-Type: application/json\r\n\r\n' +
+      sealed.body +
+      '\r\n--' +
+      boundary +
+      '--\r\n'
+    const uploaded = chatFileSchema.parse(
+      await (
+        await checkedFetch(
+          'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime,size,md5Checksum,description',
+          {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'multipart/related; boundary=' + boundary },
+            body
+          },
+          120000
+        )
+      ).json()
+    )
+    if (
+      uploaded.name !== sealed.name ||
+      uploaded.description !== sealed.description ||
+      Number(uploaded.size) !== Buffer.byteLength(sealed.body) ||
+      uploaded.md5Checksum.toLowerCase() !== createHash('md5').update(sealed.body).digest('hex')
+    )
+      throw new Error('Cloud conversation upload verification failed.')
+    await saveSession({ ...session, lastChatSync: new Date().toISOString() })
+    return 'uploaded' as const
+  })
+}
+export async function googleChatPull(id: string) {
+  return exclusive(async () => {
+    const session = await requireSession()
+    const key = chatKey(session)
+    const access = await accessToken(session)
+    const file = (await listChatFiles(access)).find((file) => file.id === id)
+    if (!file || Number(file.size) > CHAT_LIMIT) throw new Error('Conversation not found or too large.')
+    const response = await checkedFetch(
+      DRIVE + '/files/' + encodeURIComponent(file.id) + '?alt=media',
+      { headers: { Authorization: 'Bearer ' + access } },
+      120000
+    )
+    if (!response.body) throw new Error('Empty cloud conversation.')
+    const chunks: Buffer[] = []
+    let size = 0
+    for await (const chunk of Readable.fromWeb(response.body as import('node:stream/web').ReadableStream)) {
+      size += chunk.length
+      if (size > CHAT_LIMIT || size > Number(file.size)) throw new Error('Cloud conversation exceeds expected size.')
+      chunks.push(Buffer.from(chunk))
+    }
+    const body = Buffer.concat(chunks)
+    if (size !== Number(file.size) || createHash('md5').update(body).digest('hex') !== file.md5Checksum.toLowerCase())
+      throw new Error('Cloud conversation checksum mismatch.')
+    const data = openChat(key, file.name, body.toString('utf8'))
+    if (data.title !== openTitle(key, file.name, file.description))
+      throw new Error('Cloud conversation title mismatch.')
+    const confirmation = await dialog.showMessageBox({
+      type: 'question',
+      title: 'Import Denar conversation',
+      message: 'Import this encrypted text copy?',
+      detail:
+        'A separate conversation will be created. Existing local chats, including conflicting versions, will not be overwritten.',
+      buttons: ['Cancel', 'Import copy'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (confirmation.response !== 1) return 'cancelled' as const
+    const { topicService } = await import('@main/data/services/TopicService')
+    await import('@main/data/services/MessageService')
+    const result = topicService.importDenarTextCopy(copyId(file.name), data.title, data.messages)
+    await saveSession({ ...session, lastChatSync: new Date().toISOString() })
+    return result
   })
 }

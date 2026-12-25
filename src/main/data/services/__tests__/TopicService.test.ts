@@ -27,6 +27,32 @@ import type { FileEntryId } from '@shared/data/types/file'
 describe('TopicService', () => {
   const dbh = setupTestDatabase()
 
+  it('imports immutable Denar cloud text copies atomically without overwriting existing or trashed conversations', () => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const otherId = '22222222-2222-4222-8222-222222222222'
+    const messages = [
+      { role: 'user' as const, text: 'Original question' },
+      { role: 'assistant' as const, text: 'Original answer' }
+    ]
+    expect(topicService.importDenarTextCopy(id, 'Example', messages)).toBe('imported')
+    const topic = topicService.getById(id)
+    expect(topic.name).toBe('Example (Google copy)')
+    expect(
+      messageService
+        .getPathToNode(topic.activeNodeId!)
+        .filter((m) => m.role !== 'root')
+        .map((m) => m.data.parts)
+    ).toEqual(messages.map((m) => [{ type: 'text', text: m.text }]))
+    expect(topicService.importDenarTextCopy(id, 'Changed', [{ role: 'user', text: 'changed' }])).toBe('existing')
+    expect(topicService.getById(id).name).toBe('Example (Google copy)')
+    expect(topicService.importDenarTextCopy(otherId, 'Conflicting version', [{ role: 'user', text: 'changed' }])).toBe(
+      'imported'
+    )
+    dbh.db.update(topicTable).set({ deletedAt: Date.now() }).where(eq(topicTable.id, id)).run()
+    expect(topicService.importDenarTextCopy(id, 'Changed', messages)).toBe('existing')
+    expect(dbh.db.select().from(topicTable).where(eq(topicTable.id, id)).get()?.deletedAt).not.toBeNull()
+  })
+
   describe('search', () => {
     it('orders matching topics and exposes timestamps by conversation activity', async () => {
       const service = new TopicService()

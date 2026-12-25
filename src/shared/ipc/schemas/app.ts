@@ -36,7 +36,13 @@ const googleStatusSchema = z.object({
   email: z.string().nullable(),
   auto: z.boolean(),
   lastBackup: z.string().nullable(),
-  lastAutoFailure: z.string().nullable()
+  lastAutoFailure: z.string().nullable(),
+  configured: z.boolean(),
+  name: z.string().nullable(),
+  avatar: z.string().nullable(),
+  lastVerifiedAt: z.string().nullable(),
+  chatUnlocked: z.boolean(),
+  lastChatSync: z.string().nullable()
 })
 const googleSnapshotSchema = z.object({
   id: z.string(),
@@ -49,6 +55,25 @@ const googleSnapshotSchema = z.object({
 export const appRequestSchemas = {
   'app.denar.google.status': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.connect': defineRoute({ input: z.void(), output: googleStatusSchema }),
+  'app.denar.google.refresh': defineRoute({ input: z.void(), output: googleStatusSchema }),
+  'app.denar.google.forget_client': defineRoute({ input: z.void(), output: z.void() }),
+  'app.denar.google.chat_unlock': defineRoute({ input: z.string().min(12).max(256), output: z.void() }),
+  'app.denar.google.chat_lock': defineRoute({ input: z.void(), output: z.void() }),
+  'app.denar.google.chat_local': defineRoute({
+    input: z.void(),
+    output: z.array(z.object({ id: z.string(), title: z.string() }))
+  }),
+  'app.denar.google.chat_list': defineRoute({
+    input: z.void(),
+    output: z.array(
+      z.object({ id: z.string(), title: z.string(), createdTime: z.string(), size: z.string(), version: z.string() })
+    )
+  }),
+  'app.denar.google.chat_push': defineRoute({ input: z.uuid(), output: z.enum(['cancelled', 'existing', 'uploaded']) }),
+  'app.denar.google.chat_pull': defineRoute({
+    input: z.string().regex(/^[A-Za-z0-9_-]+$/),
+    output: z.enum(['cancelled', 'existing', 'imported'])
+  }),
   'app.denar.google.signout': defineRoute({ input: z.void(), output: z.void() }),
   'app.denar.google.list': defineRoute({ input: z.void(), output: z.array(googleSnapshotSchema) }),
   'app.denar.google.backup': defineRoute({ input: z.void(), output: googleSnapshotSchema }),

@@ -22,6 +22,17 @@ import type { IpcHandlersFor } from '@shared/ipc/types'
 export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
   'app.denar.google.status': async () => (await import('@main/services/denar/googleDrive')).googleStatus(),
   'app.denar.google.connect': async () => (await import('@main/services/denar/googleDrive')).googleConnect(),
+  'app.denar.google.refresh': async () => (await import('@main/services/denar/googleDrive')).googleRefreshConnection(),
+  'app.denar.google.forget_client': async () => (await import('@main/services/denar/googleDrive')).googleForgetClient(),
+  'app.denar.google.chat_unlock': async (value) =>
+    (await import('@main/services/denar/googleDrive')).googleChatUnlock(value),
+  'app.denar.google.chat_lock': async () => (await import('@main/services/denar/googleDrive')).googleChatLock(),
+  'app.denar.google.chat_local': async () => (await import('@main/services/denar/googleDrive')).googleChatLocal(),
+  'app.denar.google.chat_list': async () => (await import('@main/services/denar/googleDrive')).googleChatList(),
+  'app.denar.google.chat_push': async (value) =>
+    (await import('@main/services/denar/googleDrive')).googleChatPush(value),
+  'app.denar.google.chat_pull': async (value) =>
+    (await import('@main/services/denar/googleDrive')).googleChatPull(value),
   'app.denar.google.signout': async () => (await import('@main/services/denar/googleDrive')).googleSignOut(),
   'app.denar.google.list': async () => (await import('@main/services/denar/googleDrive')).googleSnapshots(),
   'app.denar.google.backup': async () => (await import('@main/services/denar/googleDrive')).googleBackup(),

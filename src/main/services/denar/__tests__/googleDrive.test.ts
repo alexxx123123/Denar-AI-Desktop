@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { get } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -10,7 +11,10 @@ const mocks = vi.hoisted(() => ({
   choose: vi.fn(),
   browser: vi.fn(),
   backup: vi.fn(),
-  restore: vi.fn()
+  restore: vi.fn(),
+  topic: vi.fn(),
+  messages: vi.fn(),
+  importCopy: vi.fn()
 }))
 vi.mock('@application', () => ({
   application: {
@@ -29,7 +33,17 @@ vi.mock('electron', () => ({
   shell: { openExternal: mocks.browser }
 }))
 vi.mock('../../LegacyBackupManager', () => ({ legacyBackupManager: { backup: mocks.backup, restore: mocks.restore } }))
+vi.mock('@main/data/services/TopicService', () => ({
+  topicService: { getById: mocks.topic, importDenarTextCopy: mocks.importCopy }
+}))
+vi.mock('@main/data/services/MessageService', () => ({ messageService: { getPathToNode: mocks.messages } }))
+import { openChat } from '../chatSync'
 import {
+  googleChatPush,
+  googleChatPull,
+  googleChatList,
+  googleChatUnlock,
+  googleChatLock,
   googleBackup,
   googleConnect,
   googleSetAuto,
@@ -69,7 +83,7 @@ afterEach(async () => {
 })
 describe('Denar Google profile snapshot safety', () => {
   it('starts disconnected and requires an account for backup', async () => {
-    expect(await googleStatus()).toEqual({ email: null, auto: false, lastBackup: null, lastAutoFailure: null })
+    expect(await googleStatus()).toMatchObject({ email: null, auto: false, lastBackup: null, lastAutoFailure: null })
     await expect(googleBackup()).rejects.toThrow('Connect Google first')
     expect(fetch).not.toHaveBeenCalled()
   })
@@ -105,8 +119,13 @@ describe('Denar Google profile snapshot safety', () => {
         }
         return Response.json({ email: session.email, email_verified: true })
       })
-      if (granted) expect((await googleConnect()).email).toBe(session.email)
-      else {
+      if (granted) {
+        expect((await googleConnect()).email).toBe(session.email)
+        await googleSignOut()
+        expect(await googleStatus()).toMatchObject({ email: null, configured: true })
+        expect((await googleConnect()).email).toBe(session.email)
+        expect(mocks.choose).toHaveBeenCalledTimes(1)
+      } else {
         await expect(googleConnect()).rejects.toThrow('permission was not granted')
         expect((await googleStatus()).email).toBeNull()
       }
@@ -117,7 +136,12 @@ describe('Denar Google profile snapshot safety', () => {
   })
   it('does not expose Google credentials in UI status', async () => {
     await createSession()
-    expect(await googleStatus()).toEqual({ email: session.email, auto: false, lastBackup: null, lastAutoFailure: null })
+    expect(await googleStatus()).toMatchObject({
+      email: session.email,
+      auto: false,
+      lastBackup: null,
+      lastAutoFailure: null
+    })
   })
   it('does not turn on automatic backups before a successful manual backup', async () => {
     await createSession()
@@ -206,5 +230,86 @@ describe('Denar Google profile snapshot safety', () => {
     })
     await expect(googleBackup()).resolves.toEqual(snapshot)
     expect((await googleStatus()).lastBackup).not.toBeNull()
+  })
+})
+
+describe('Denar Google encrypted conversation transport', () => {
+  it('uploads encrypted text, deduplicates, verifies download, and imports separate copies', async () => {
+    const key = randomBytes(32)
+    const topicId = '11111111-1111-4111-8111-111111111111'
+    await createSession({ chatKey: key.toString('hex') })
+    mocks.topic.mockReturnValue({ name: 'Private chat', activeNodeId: 'node' })
+    mocks.messages.mockReturnValue([
+      { role: 'system', status: 'success', data: { parts: [{ type: 'text', text: 'system secret' }] } },
+      {
+        role: 'user',
+        status: 'success',
+        data: {
+          parts: [
+            { type: 'text', text: 'visible text' },
+            { type: 'file', url: 'secret attachment' }
+          ]
+        }
+      },
+      {
+        role: 'assistant',
+        status: 'success',
+        data: {
+          parts: [
+            { type: 'reasoning', text: 'private reasoning' },
+            { type: 'text', text: 'visible answer' }
+          ]
+        }
+      }
+    ])
+    mocks.confirm.mockResolvedValue({ response: 1 })
+    mocks.importCopy.mockReturnValue('imported')
+    let cloud: Record<string, string> | undefined
+    let encrypted = ''
+    let uploadCount = 0
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' })
+      if (String(url).includes('upload/drive')) {
+        uploadCount++
+        const multipart = String(init?.body)
+        expect(multipart).not.toMatch(
+          /Private chat|visible text|visible answer|system secret|secret attachment|private reasoning/
+        )
+        const sections = multipart.split('\r\n\r\n')
+        const meta = JSON.parse(sections[1].split('\r\n')[0])
+        encrypted = sections[2].split('\r\n')[0]
+        cloud = {
+          id: 'cloud-1',
+          name: meta.name,
+          description: meta.description,
+          createdTime: '2026-12-25T00:00:00Z',
+          size: String(Buffer.byteLength(encrypted)),
+          md5Checksum: createHash('md5').update(encrypted).digest('hex')
+        }
+        expect(openChat(key, meta.name, encrypted).messages).toEqual([
+          { role: 'user', text: 'visible text' },
+          { role: 'assistant', text: 'visible answer' }
+        ])
+        return Response.json(cloud)
+      }
+      if (String(url).includes('alt=media')) return new Response(encrypted)
+      return Response.json({ files: cloud ? [cloud] : [] })
+    })
+    expect(await googleChatPush(topicId)).toBe('uploaded')
+    expect(await googleChatPush(topicId)).toBe('existing')
+    expect(uploadCount).toBe(1)
+    expect(await googleChatList()).toMatchObject([{ id: 'cloud-1', title: 'Private chat' }])
+    expect(await googleChatPull('cloud-1')).toBe('imported')
+    expect(mocks.importCopy).toHaveBeenCalledWith(expect.any(String), 'Private chat', [
+      { role: 'user', text: 'visible text' },
+      { role: 'assistant', text: 'visible answer' }
+    ])
+    encrypted += 'x'
+    await expect(googleChatPull('cloud-1')).rejects.toThrow('expected size')
+    expect(mocks.importCopy).toHaveBeenCalledTimes(1)
+    await googleChatLock()
+    expect((await googleStatus()).chatUnlocked).toBe(false)
+    await expect(googleChatUnlock('wrong passphrase for this chat')).rejects.toThrow('Incorrect sync passphrase')
+    expect((await googleStatus()).chatUnlocked).toBe(false)
   })
 })

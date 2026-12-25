@@ -317,13 +317,14 @@ export class TopicService {
     return rowToTopic(row)
   }
 
-  private createTx(tx: DbOrTx, dto: CreateTopicDto): TopicRow {
+  private createTx(tx: DbOrTx, dto: CreateTopicDto, id?: string): TopicRow {
     if (dto.groupId !== undefined) validateTopicGroupTx(tx, dto.groupId)
     const createdAt = dto.createdAt ? Date.parse(dto.createdAt) : Date.now()
     const topicRow = insertWithOrderKey(
       tx,
       topicTable,
       {
+        ...(id ? { id } : {}),
         name: dto.name,
         assistantId: dto.assistantId,
         groupId: dto.groupId ?? null,
@@ -340,6 +341,38 @@ export class TopicService {
     ) as TopicRow
     getDataService('MessageService').createRootMessageTx(tx, topicRow.id)
     return topicRow
+  }
+
+  /** Import an immutable text copy without replacing any local conversation, including trash. */
+  importDenarTextCopy(
+    id: string,
+    title: string,
+    messages: { role: 'user' | 'assistant'; text: string }[]
+  ): 'imported' | 'existing' {
+    const imported = application.get('DbService').withWriteTx((tx) => {
+      if (tx.select({ id: topicTable.id }).from(topicTable).where(eq(topicTable.id, id)).get()) return false
+      if (!messages.length) throw new Error('Nothing to import.')
+      this.createTx(tx, { name: title.slice(0, 241) + ' (Google copy)' }, id)
+      let parentId = getDataService('MessageService').getRootMessageIdTx(tx, id)
+      for (const message of messages) {
+        const row = tx
+          .insert(messageTable)
+          .values({
+            topicId: id,
+            parentId,
+            role: message.role,
+            status: 'success',
+            data: { parts: [{ type: 'text', text: message.text }] }
+          })
+          .returning({ id: messageTable.id })
+          .get()
+        parentId = row.id
+      }
+      this.setActiveNodeTx(tx, id, parentId)
+      return true
+    })
+    if (imported) this.notifyReadModelChange([id], 'membership')
+    return imported ? 'imported' : 'existing'
   }
 
   duplicate(sourceTopicId: string, dto: DuplicateTopicDto): Topic {
