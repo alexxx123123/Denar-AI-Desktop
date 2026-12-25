@@ -507,7 +507,7 @@ describe('previewAgentSystemPrompt', () => {
 
     const preview = await previewAgentSystemPrompt(draft({ agentId: id, instructions: '' }))
 
-    expect(preview.builtinInstructions).toContain('Cherry')
+    expect(preview.builtinInstructions).toContain('Denar Assistant')
   })
 
   it('supplies the private diagnostic procedure only to Doctor, even with general file reads disabled', async () => {

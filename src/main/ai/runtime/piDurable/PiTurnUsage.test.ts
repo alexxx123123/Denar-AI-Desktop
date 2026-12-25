@@ -22,7 +22,13 @@ describe('PiTurnUsage', () => {
 
     expect(turn.record(usage({ input: 4, output: 6, reasoning: 0, totalTokens: 10 }))).toEqual({
       totalTokens: 35,
-      stats: { inputTokens: 21, outputTokens: 14, totalTokens: 35, outputTokenDetails: { reasoningTokens: 3 } }
+      stats: {
+        inputTokens: 21,
+        inputTokenDetails: { noCacheTokens: 14, cacheReadTokens: 5, cacheWriteTokens: 2 },
+        outputTokens: 14,
+        totalTokens: 35,
+        outputTokenDetails: { reasoningTokens: 3 }
+      }
     })
   })
 
@@ -31,6 +37,7 @@ describe('PiTurnUsage', () => {
 
     expect(turn.record(usage({ input: 1, output: 2, totalTokens: 3 })).stats).toEqual({
       inputTokens: 1,
+      inputTokenDetails: { noCacheTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
       outputTokens: 2,
       totalTokens: 3
     })
@@ -50,7 +57,12 @@ describe('PiTurnUsage', () => {
 
     expect(turn.record(usage({ input: 1, output: 1, totalTokens: 2 }))).toEqual({
       totalTokens: 2,
-      stats: { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
+      stats: {
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+        inputTokenDetails: { noCacheTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }
+      }
     })
   })
 })

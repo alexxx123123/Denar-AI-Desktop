@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 
+import { DenarConversationMode } from '@renderer/components/chat/DenarConversationMode'
 import { NavbarHeader } from '@renderer/components/Navbar'
 import { cn } from '@renderer/utils/style'
 import type { AgentEntity } from '@shared/data/types/agent'
@@ -36,6 +37,7 @@ const AgentChatNavbar = ({
           sidebarOpen={sidebarOpen}
           onSidebarToggle={onSidebarToggle}
         />
+        <DenarConversationMode mode="work" />
       </div>
     </NavbarHeader>
   )

@@ -3,6 +3,7 @@ import type { AgentChange } from '@earendil-works/pi-durable'
 import { application } from '@application'
 import { isGenUiToolName } from '@cherrystudio/gen-ui-protocol'
 import { providerService } from '@data/services/ProviderService'
+import { loggerService } from '@logger'
 import { ensureAgentDataDirectory } from '@main/ai/agents/agentDataDirectory'
 import { resolveAgentCapabilities } from '@main/ai/agents/builtin/builtinAgentCapabilities'
 import { formatShellTaskCompletionNotice, type ShellClaimToken } from '@main/ai/agentSession/shellCompletion'
@@ -12,8 +13,10 @@ import { terminalConversationId } from '@main/services/terminal/contracts'
 import { autoDiscoverGitBash } from '@main/utils/commandResolver'
 import { getPathFromEnvironment, getShellEnv } from '@main/utils/shellEnv'
 import { buildAgentSessionTopicId } from '@shared/ai/agentSessionTopic'
+import { BUILTIN_AGENT_ROLE } from '@shared/ai/builtinAgent'
 import { normalizePiDisabledToolId } from '@shared/ai/piBuiltinTools'
 import { getSessionWorkingDirectory } from '@shared/data/api/schemas/agentSessions'
+import { AGENT_WORKSPACE_TYPE } from '@shared/data/api/schemas/agentWorkspaces'
 import { isUniqueModelId } from '@shared/data/types/model'
 import { formatGatewayModelId } from '@shared/utils/apiGateway'
 import { getRawModelId } from '@shared/utils/model'
@@ -22,6 +25,7 @@ import { buildAgentMcpServers } from '../agentMcpServers'
 import { prepareAgentSessionWorkspaceDirectory } from '../agentSessionWorkspace'
 import { TerminalTools, terminalToolSchemas } from '../terminal/TerminalTools'
 import type { AgentRuntimeConnectInput } from '../types'
+import { omitGreetingTools } from './denarLeanGreeting'
 import { createDurableMcp } from './durableMcp'
 import { createDurableMediaExtension, resolvePiDurableMediaPolicy } from './durableMediaExtension'
 import { buildDurablePrompt } from './durablePrompt'
@@ -33,6 +37,8 @@ import { loadPiSdk } from './piSdk'
 import { buildPiLoginPathPrefix, mergePiShellExecutionEnv } from './piShell'
 import { PI_SHELL_TIMEOUT_SECONDS } from './piShellTimeout'
 import { taskRunResultHooks } from './taskRunResultHooks'
+
+const leanLogger = loggerService.withContext('DenarGreeting')
 
 export async function prepareDurableDesktop(
   input: AgentRuntimeConnectInput,
@@ -196,6 +202,39 @@ export async function prepareDurableDesktop(
     registry.install(createCodemodeExtension({ sandbox: new CodemodeSandbox(), models: false }))
     registry.install(createToolSearchExtension())
     registry.install(mcp.extension)
+    const leanGreetingName = 'denar.lean-greeting'
+    if (
+      agent.configuration?.builtin_role === BUILTIN_AGENT_ROLE.ASSISTANT &&
+      !agent.instructions?.trim() &&
+      !Object.keys(agent.configuration?.prompt_overrides ?? {}).length &&
+      session.workspace?.type === AGENT_WORKSPACE_TYPE.SYSTEM &&
+      !input.headless &&
+      !snapshot.linkedChannel &&
+      !snapshot.taskRunResult &&
+      !agent.mcps?.length &&
+      !resolveKnowledgeBaseScope(agent.knowledgeBaseIds, input.knowledgeBaseIds).length
+    ) {
+      registry.install(
+        native.defineExtension({
+          name: leanGreetingName,
+          hooks: [
+            native.hook(native.GenerationTask, {
+              beforeProviderRequest(request) {
+                const payload = omitGreetingTools(request.model.api, request.payload)
+                if (payload) {
+                  leanLogger.info('Omitted tool schemas for standalone greeting', {
+                    beforeBytes: Buffer.byteLength(JSON.stringify(request.payload)),
+                    afterBytes: Buffer.byteLength(JSON.stringify(payload))
+                  })
+                  return { payload }
+                }
+                return undefined
+              }
+            })
+          ]
+        })
+      )
+    }
     const desktopExtensionName = 'cherry.desktop'
     const childDesktopExtensionName = 'cherry.desktop-child'
     let activeProvider = snapshot.provider
@@ -304,6 +343,7 @@ export async function prepareDurableDesktop(
     const installed = registry.snapshot().installed()
     const rootDesktopName = namespace ? `${namespace}/${desktopExtensionName}` : desktopExtensionName
     const childDesktopName = namespace ? `${namespace}/${childDesktopExtensionName}` : childDesktopExtensionName
+    const leanName = namespace ? `${namespace}/${leanGreetingName}` : leanGreetingName
     const taskResultName = namespace ? `${namespace}/${taskResultExtensionName}` : taskResultExtensionName
     const disabledTools = installed
       .flatMap((extension) => extension.tools ?? [])
@@ -324,7 +364,7 @@ export async function prepareDurableDesktop(
     // A child that inherits the parent's context answers its parent, not the task run.
     const inheritAgentConfig: AgentChange = {
       ...agentConfig,
-      extensions: rootExtensions.filter((extension) => extension.name !== taskResultName)
+      extensions: rootExtensions.filter((extension) => extension.name !== taskResultName && extension.name !== leanName)
     }
     const isGenUiTool = (name: string) => {
       const tool = mcp.metadata.get(name)
@@ -334,7 +374,8 @@ export async function prepareDurableDesktop(
     // the parent's config keeps the tool, and Main denies its call instead.
     const childAgentConfig: AgentChange = {
       extensions: installed.filter(
-        (extension) => extension.name !== rootDesktopName && extension.name !== taskResultName
+        (extension) =>
+          extension.name !== rootDesktopName && extension.name !== taskResultName && extension.name !== leanName
       ),
       tools: {
         remove: installed

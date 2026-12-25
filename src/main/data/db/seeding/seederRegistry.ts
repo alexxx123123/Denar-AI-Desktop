@@ -10,6 +10,7 @@ import { CherrySupportSeeder } from './seeders/cherrySupportSeeder'
 import { ConversationListSortSeeder } from './seeders/conversationListSortSeeder'
 import { DefaultAssistantSeeder } from './seeders/defaultAssistantSeeder'
 import { DefaultAvatarUpgradeSeeder } from './seeders/DefaultAvatarUpgradeSeeder'
+import { DenarBuiltinBrandingSeeder } from './seeders/DenarBuiltinBrandingSeeder'
 import { ExtensionsShortcutSeeder } from './seeders/extensionsShortcutSeeder'
 import { KnowledgeBaseOrderSeeder } from './seeders/knowledgeBaseOrderSeeder'
 import { LegacyFileCleanupPolicySeeder } from './seeders/legacyFileCleanupPolicySeeder'
@@ -51,6 +52,7 @@ export const seeders: ISeeder[] = [
   new CherrySupportSeeder(),
   new DefaultAssistantSeeder(),
   new DefaultAvatarUpgradeSeeder(),
+  new DenarBuiltinBrandingSeeder(),
   new LongTextPastePreferenceUpgradeSeeder(),
   new WebSearchPreferenceUpgradeSeeder(),
   new SidebarShortcutMigrationSeeder(),

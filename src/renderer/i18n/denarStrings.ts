@@ -1,5 +1,12 @@
 // Denar-specific UI additions use English fallback independently of upstream locale catalogs.
 export const denarStrings = {
+  'denar.mode.label': 'Conversation mode',
+  'denar.mode.chat': 'Chat',
+  'denar.mode.work': 'Work',
+  'denar.mode.chat_hint': 'Normal chat — lower context overhead. Opens your chat history separately.',
+  'denar.mode.work_hint': 'Agent work — tools and multi-step tasks. Opens your agent history separately.',
+  'denar.context.explanation':
+    'Context size includes instructions, tools, skills and conversation history. It is not your billed total. Open a reply’s token details for actual provider-reported input, cached and output tokens.',
   'denar.diagnostics.local': 'Saved on your device. Review the file before sharing it with anyone.',
   'denar.memory.title': 'Shared memory',
   'denar.memory.description':

@@ -1,6 +1,7 @@
 import type { FC, ReactNode } from 'react'
 
 import { usePreference } from '@data/hooks/usePreference'
+import { DenarConversationMode } from '@renderer/components/chat/DenarConversationMode'
 import { ConversationSidebarToggleButton } from '@renderer/components/chat/shell/ConversationSidebarToggleButton'
 import { ConversationTopBarPortalHost } from '@renderer/components/chat/shell/ConversationTopBarPortal'
 import { NavbarHeader } from '@renderer/components/Navbar'
@@ -34,6 +35,7 @@ const HeaderNavbar: FC<HeaderNavbarProps> = ({
           )}
           <ConversationTopBarPortalHost>{conversationControls}</ConversationTopBarPortalHost>
         </div>
+        <DenarConversationMode mode="chat" />
       </div>
     </NavbarHeader>
   )

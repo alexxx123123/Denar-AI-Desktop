@@ -179,6 +179,7 @@ export function AgentContextUsageSummary({
       disclosure={showCategories ? disclosure : undefined}
       tokenFormat={tokenFormat}
       description={[
+        !showCategories && t('denar.context.explanation'),
         usage?.breakdown?.coverage === 'partial' && t('agent.right_pane.info.context_details.partial'),
         usage?.basis === 'last-request' && t('agent.right_pane.info.context_details.last_request')
       ]
