@@ -65,7 +65,7 @@ export const denarStrings = {
   'denar.billing.rate_hint':
     'Estimated costs use these model rates, not your provider invoice. Enter the rates from your actual API provider and check its dashboard. Old records retain the original rate snapshot.',
   'denar.billing.apiko_hint':
-    'APIKO: inherited model catalog rates are not used. Enter your APIKO input, output and cache rates below to enable local estimates. Check the provider’s current pricing and context tiers first.',
+    'APIKO: known published rates are automatically estimated for GPT-6.2 Sol (checked 26 Dec 2026), including long-context tiers. Other models require your own rates. Override these values if your account differs; check the provider dashboard. Old records keep their original pricing.',
   'denar.mode.label': 'Conversation mode',
   'denar.mode.chat': 'Chats',
   'denar.mode.work': 'Agents',

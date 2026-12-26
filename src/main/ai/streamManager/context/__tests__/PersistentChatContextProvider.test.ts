@@ -15,7 +15,7 @@ import { topicService } from '@data/services/TopicService'
 import { generateOrderKeySequence } from '@data/services/utils/orderKey'
 import { aiStreamAdmissionReasons } from '@shared/ai/transport'
 import type { FileEntryId } from '@shared/data/types/file'
-import { createUniqueModelId } from '@shared/data/types/model'
+import { createUniqueModelId, MODEL_CAPABILITY, type Model } from '@shared/data/types/model'
 import { getKnowledgeBaseIdsFromParts } from '@shared/data/types/uiParts'
 
 import { startAiChildTurnSpan } from '../../../observability'
@@ -157,6 +157,102 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
         request.messages!.at(-1)!.id
       ])
       expect(messageService.getById('a1').data.parts).toEqual([{ type: 'text', text: PARTIAL }])
+    })
+
+    it('projects independent code generation and keeps medium reasoning without tools', async () => {
+      vi.mocked(resolveModels).mockReturnValueOnce([
+        {
+          id: MODEL_ID,
+          name: 'GPT-4o',
+          providerId: 'openai',
+          apiModelId: 'gpt-4o',
+          capabilities: [MODEL_CAPABILITY.REASONING],
+          reasoning: { selectableEfforts: ['low', 'medium', 'high'] }
+        } as Model
+      ])
+      const prompt = 'Write a Python function that removes duplicates from a list. Include type hints and tests.'
+      const prepared = await provider.prepareDispatch(
+        makeSubscriber(),
+        {
+          trigger: 'submit-message',
+          topicId: 'topic-1',
+          parentAnchorId: 'a1',
+          mentionedModelIds: [MODEL_ID],
+          reasoningEffort: 'default',
+          userMessageParts: [{ type: 'text', text: prompt }]
+        },
+        { hasLiveStream: false }
+      )
+      const request = prepared.models[0].request
+      expect(flatten(request.messages!)).toEqual([{ role: 'user', text: prompt }])
+      expect(request.reasoningEffort).toBe('medium')
+      expect(request.disableTools).toBe(true)
+      expect(messageService.getById('a1').data.parts).toEqual([{ type: 'text', text: PARTIAL }])
+    })
+
+    it('keeps full previous code and high reasoning while omitting unrelated tool schemas', async () => {
+      vi.mocked(resolveModels).mockReturnValueOnce([
+        {
+          id: MODEL_ID,
+          name: 'GPT-4o',
+          providerId: 'openai',
+          apiModelId: 'gpt-4o',
+          capabilities: [MODEL_CAPABILITY.REASONING],
+          reasoning: { selectableEfforts: ['low', 'medium', 'high'] }
+        } as Model
+      ])
+      const original = 'Write a Python function that removes duplicates from a list. Include tests.'
+      const implementation =
+        '\x60\x60\x60python\ndef deduplicate(items):\n    return list(dict.fromkeys(items))\n\x60\x60\x60'
+      dbh.db
+        .update(messageTable)
+        .set({ data: { parts: [{ type: 'text', text: original }] } })
+        .where(eq(messageTable.id, 'u1'))
+        .run()
+      dbh.db
+        .update(messageTable)
+        .set({ data: { parts: [{ type: 'text', text: implementation }] } })
+        .where(eq(messageTable.id, 'a1'))
+        .run()
+      const prompt = 'Critically review your previous Python implementation. Identify hidden bugs and improve it.'
+      const prepared = await provider.prepareDispatch(
+        makeSubscriber(),
+        {
+          trigger: 'submit-message',
+          topicId: 'topic-1',
+          parentAnchorId: 'a1',
+          mentionedModelIds: [MODEL_ID],
+          reasoningEffort: 'default',
+          userMessageParts: [{ type: 'text', text: prompt }]
+        },
+        { hasLiveStream: false }
+      )
+      const request = prepared.models[0].request
+      expect(flatten(request.messages!)).toEqual([
+        { role: 'user', text: original },
+        { role: 'assistant', text: implementation },
+        { role: 'user', text: prompt }
+      ])
+      expect(request.reasoningEffort).toBe('high')
+      expect(request.disableTools).toBe(true)
+    })
+
+    it('falls back with normal tools when the historical source is not safely identifiable', async () => {
+      const prompt = 'Critically review your previous Python implementation.'
+      const prepared = await provider.prepareDispatch(
+        makeSubscriber(),
+        {
+          trigger: 'submit-message',
+          topicId: 'topic-1',
+          parentAnchorId: 'a1',
+          mentionedModelIds: [MODEL_ID],
+          reasoningEffort: 'default',
+          userMessageParts: [{ type: 'text', text: prompt }]
+        },
+        { hasLiveStream: false }
+      )
+      expect(prepared.models[0].request.messages).toHaveLength(3)
+      expect(prepared.models[0].request.disableTools).not.toBe(true)
     })
 
     it('respects manual reasoning and retains ordinary history', async () => {

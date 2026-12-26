@@ -1455,6 +1455,31 @@ describe('ModelService.list — registry enrichment', () => {
     expect(modelService.getByKey('apiko-test', 'future-model')).toMatchObject({ pricing, hasCustomPricing: true })
   })
 
+  it('uses documented APIKO Sol prices for existing unpriced models, including the long context tier', async () => {
+    await dbh.db.insert(userProviderTable).values({
+      ...providerRow('apiko-sol', 'APIKO'),
+      defaultChatEndpoint: 'openai-responses',
+      endpointConfigs: { 'openai-responses': { baseUrl: 'https://api.apiko.app/v1' } }
+    })
+    modelService.create([{ dto: { providerId: 'apiko-sol', modelId: 'gpt-6.2-sol', name: 'Sol' } }])
+    const model = modelService.getByKey('apiko-sol', 'gpt-6.2-sol')
+    expect(model.pricing).toMatchObject({
+      input: { perMillionTokens: 0.1125, currency: 'USD' },
+      output: { perMillionTokens: 0.5625, currency: 'USD' },
+      cacheRead: { perMillionTokens: 0.005625, currency: 'USD' },
+      inputTokenTiers: [{ minInputTokens: 272001, input: { perMillionTokens: 0.198, currency: 'USD' } }]
+    })
+    const override = {
+      input: { perMillionTokens: 0.2, currency: 'USD' as const },
+      output: { perMillionTokens: 1, currency: 'USD' as const }
+    }
+    modelService.update('apiko-sol', 'gpt-6.2-sol', { pricing: override })
+    expect(modelService.getByKey('apiko-sol', 'gpt-6.2-sol')).toMatchObject({
+      pricing: override,
+      hasCustomPricing: true
+    })
+  })
+
   it('preserves explicit custom description and modalities during registry enrichment', async () => {
     await dbh.db.insert(userProviderTable).values(providerRow('openai', 'OpenAI'))
     modelService.create([

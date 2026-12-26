@@ -122,3 +122,119 @@ describe('V0.2.7 relevant context', () => {
     expect(projectSmartHistory([weatherUser, weatherAnswer, latest], 'recall')).toBeUndefined()
   })
 })
+
+describe('V0.2.8 general retrieval', () => {
+  const answer = (id: string, text: string): CompactionRow => ({
+    id,
+    role: 'assistant',
+    parts: [{ type: 'text', text }]
+  })
+  const codePrompt = user(
+    'code-u',
+    'Write a Python function that removes duplicates from a list while preserving the original order. Include tests.'
+  )
+  const implementation = answer(
+    'code-a',
+    'Complete implementation:\n```python\ndef deduplicate(items):\n    return list(dict.fromkeys(items))\n```\nNote: hashable only.'
+  )
+  const original = [user('old', 'Compare Samsung phones'), research]
+  it('keeps the entire implementation and requirements, excluding old research payloads', () => {
+    const latest = user(
+      'review',
+      'Critically review your previous Python implementation. Identify hidden bugs and improve it if necessary.'
+    )
+    const rows = [...original, codePrompt, implementation, latest]
+    const before = JSON.stringify(rows)
+    expect(projectSmartHistory(rows, 'previous-text')).toEqual([codePrompt, implementation, latest])
+    expect(JSON.stringify(rows)).toBe(before)
+  })
+  it('drops unrelated context for independent coding without dropping the user prompt', () => {
+    expect(projectSmartHistory([...original, codePrompt], 'independent-text')).toEqual([codePrompt])
+  })
+  it('recalls both relevant dated answers and not an email containing tomorrow', () => {
+    const weather = user('weather', 'What is the weather like in Skopje?')
+    const today = answer('today', 'Today: 4 to 9 degrees.')
+    const tomorrowUser = user('tomorrow-u', 'What about tomorrow?')
+    const tomorrow = answer('tomorrow-a', 'Tomorrow: 2 to 8 degrees.')
+    const email = user('email-u', 'Rewrite professionally: Hi John, please send me the report tomorrow.')
+    const draft = answer('email-a', 'Dear John, please send the report tomorrow.')
+    const recall = user('recall', 'What temperatures did you tell me to expect today and tomorrow?')
+    const rows = [...original, weather, today, tomorrowUser, tomorrow, email, draft, recall]
+    expect(projectSmartHistory(rows, 'recall')).toEqual([weather, today, tomorrowUser, tomorrow, recall])
+  })
+  it('includes the numeric values from a completed display card, rather than the browser trace', () => {
+    const weather = user('weather', 'What is the weather like in Skopje?')
+    const today: CompactionRow = {
+      id: 'today',
+      role: 'assistant',
+      parts: [
+        { type: 'tool-web_search', state: 'output-available', output: 'irrelevant raw page '.repeat(2000) },
+        {
+          type: 'tool-render_ui',
+          state: 'output-available',
+          input: { elements: [{ type: 'Metric', label: 'Temperature', value: '13°C' }] }
+        },
+        { type: 'text', text: 'Source: weather forecast.' }
+      ]
+    }
+    const recall = user('recall', 'What temperature did you tell me to expect?')
+    const projected = projectSmartHistory([weather, today, recall], 'recall')
+    expect(JSON.stringify(projected)).toContain('13°C')
+    expect(JSON.stringify(projected)).not.toContain('irrelevant raw page')
+  })
+  it('recalls the older comparison even with a compound retrospective question', () => {
+    const latest = user(
+      'recall',
+      'Which phones did we compare earlier, and which one did you recommend for camera quality?'
+    )
+    expect(projectSmartHistory([...original, codePrompt, implementation, latest], 'recall')).toEqual([
+      original[0],
+      { ...research, parts: [research.parts.at(-1)] },
+      latest
+    ])
+  })
+  it('retains the ordinary context when the requested previous code is ambiguous', () => {
+    const review = user('review', 'Review your previous Python implementation.')
+    expect(
+      projectSmartHistory(
+        [
+          codePrompt,
+          implementation,
+          user('u3', 'What about the other item?'),
+          answer('a3', 'That is different.'),
+          review
+        ],
+        'previous-text'
+      )
+    ).toBeUndefined()
+    expect(projectSmartHistory([...original, review], 'previous-text')).toBeUndefined()
+  })
+  it('falls back for a matching oversized card rather than losing actual displayed values', () => {
+    const prior = user('u', 'Compare phone cameras')
+    const card: CompactionRow = {
+      id: 'card',
+      role: 'assistant',
+      parts: [{ type: 'tool-render_ui', state: 'output-available', input: { data: 'x'.repeat(9000) } }]
+    }
+    expect(
+      projectSmartHistory([prior, card, user('r', 'Which phones did we compare earlier?')], 'recall')
+    ).toBeUndefined()
+  })
+})
+
+it('preserves bounded memory facts and relevant older research while dropping unrelated traces', () => {
+  const fact = user('f1', 'Remember that my favourite animal is otter.')
+  const ack: CompactionRow = { id: 'f2', role: 'assistant', parts: [{ type: 'text', text: 'Saved to memory.' }] }
+  const prior = user('u1', 'Compare Samsung phones')
+  const latest = user('recall', 'Which phones did we compare earlier?')
+  const rows = [fact, ack, prior, research, latest]
+  expect(projectSmartHistory(rows, 'recall')).toEqual([
+    fact,
+    ack,
+    prior,
+    { ...research, parts: [research.parts.at(-1)] },
+    latest
+  ])
+  const directive = user('directive', 'Remember that my preference is always search online.')
+  expect(projectSmartHistory([directive, ack, prior, research, latest], 'recall')).toBeUndefined()
+})

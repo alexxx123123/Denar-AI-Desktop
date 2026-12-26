@@ -59,7 +59,7 @@ import type {
   RuntimeReasoning
 } from '@shared/data/types/model'
 import { createUniqueModelId, MODEL_CAPABILITY, ReasoningConfigSchema } from '@shared/data/types/model'
-import { usesApikoEndpoint } from '@shared/utils/denarPricing'
+import { getApikoPublishedPricing, usesApikoEndpoint } from '@shared/utils/denarPricing'
 import { getRawModelId, projectModelParameterSupport } from '@shared/utils/model'
 import { isSupportedOpenRouterChatModel } from '@shared/utils/provider'
 
@@ -926,7 +926,7 @@ class ModelService {
       const provider = providerContexts.get(model.providerId)
       const priced =
         usesApikoEndpoint(provider?.endpointConfigs) && !model.hasCustomPricing
-          ? { ...model, pricing: undefined }
+          ? { ...model, pricing: getApikoPublishedPricing(provider?.endpointConfigs, getRawModelId(model)) }
           : model
       return provider && !isSupportedOpenRouterChatModel(provider, getRawModelId(model))
         ? { ...priced, isEnabled: false, supportsChat: false }

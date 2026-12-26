@@ -21,6 +21,7 @@ import {
   streamText
 } from '@cherrystudio/ai-core'
 import { providerRegistryService } from '@data/services/ProviderRegistryService'
+import { topicService } from '@data/services/TopicService'
 import { materializeNativeFilePart } from '@main/ai/messages/fileProcessor'
 import { modelService } from '@main/data/services/ModelService'
 import { providerService } from '@main/data/services/ProviderService'
@@ -3711,6 +3712,43 @@ describe('buildAgentParams — Responses instructions delivery', () => {
       instructions: system,
       systemMessageMode: 'remove'
     })
+  })
+
+  it('keeps relevant profile memory in the relay instructions when system input is removed', async () => {
+    resolveProviderAiSdkConfigMock.mockResolvedValue({
+      config: { providerId: 'open-responses', providerSettings: {} },
+      credentialReceipt: { attribution: 'unknown' }
+    })
+    const assistant = makeAssistant({ prompt: 'STABLE BASE' })
+    const topic = vi
+      .spyOn(topicService, 'getById')
+      .mockReturnValue({ assistantId: assistant.id } as ReturnType<typeof topicService.getById>)
+    preferenceGetMock.mockImplementation((key: string) =>
+      key === 'chat.shared_memory.enabled' ? true : key === 'chat.shared_memory.text' ? 'My name is Alex.' : null
+    )
+    try {
+      const { system, options, sdkConfig } = await buildAgentParams({
+        request: { conversation: CONVERSATION, disableTools: true },
+        signal: undefined,
+        provider: makeProvider({
+          id: 'relay',
+          defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+          endpointConfigs: {
+            [ENDPOINT_TYPE.OPENAI_RESPONSES]: { adapterFamily: 'open-responses', baseUrl: 'https://relay.example/v1' }
+          }
+        }),
+        model: makeModel({ id: 'relay::gpt-6.2-sol', providerId: 'relay', apiModelId: 'gpt-6.2-sol' }),
+        assistant
+      })
+      expect(system).toContain('STABLE BASE')
+      expect(system).toContain('My name is Alex.')
+      expect(options.providerOptions?.[sdkConfig.providerOptionsKey]).toMatchObject({
+        instructions: system,
+        systemMessageMode: 'remove'
+      })
+    } finally {
+      topic.mockRestore()
+    }
   })
 
   const reasoningDefaults = { store: false, include: ['reasoning.encrypted_content'] }

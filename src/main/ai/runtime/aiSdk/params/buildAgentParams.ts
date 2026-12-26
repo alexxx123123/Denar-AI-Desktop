@@ -485,8 +485,12 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     requestedMaxOutputTokens,
     input.getRepairUsagePlugins
   )
+  // Use the same assembled system text on every Responses dialect. Legacy
+  // adapters remove the system input after copying instructions; copying only
+  // the base prompt would otherwise silently omit profile memory.
+  const completeSystem = sharedMemory ? [system, sharedMemory].filter(Boolean).join('\n\n') : system
   if (request.contextOwner !== 'caller') {
-    applyResponsesInstructions(options, system, endpointType, sdkConfig.providerOptionsKey, {
+    applyResponsesInstructions(options, completeSystem, endpointType, sdkConfig.providerOptionsKey, {
       providerId: sdkConfig.providerId,
       actualProviderId: provider.id,
       modelId: sdkConfig.modelId,
@@ -542,7 +546,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       ...(endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS ? [observeChatBodyPlugin] : []),
       providerErrorBoundaryPlugin
     ],
-    system: sharedMemory ? [system, sharedMemory].filter(Boolean).join('\n\n') : system,
+    system: completeSystem,
     options,
     hookParts,
     nativeFileSupport,

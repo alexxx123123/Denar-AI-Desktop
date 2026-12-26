@@ -68,7 +68,7 @@ import { contextualSmartMode, projectSmartHistory } from './denarContextProjecti
 import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
 import {
   isStandaloneArithmetic,
-  isStandaloneDraft,
+  isTextOnlyContextMode,
   isStandaloneWeather,
   selectSmartContextMode,
   type SmartContextMode
@@ -610,8 +610,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
             clearContextMarkerId,
             leanGreeting ||
               plainArithmetic ||
-              (smartProjected === true &&
-                (isStandaloneDraft(req.userMessageParts ?? []) || projectionMode === 'recall')),
+              (smartProjected === true && isTextOnlyContextMode(projectionMode, req.userMessageParts ?? [])),
             omitInlineUi,
             compactUi,
             draftPresentation,
@@ -1153,6 +1152,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           smartProjected: true
         }
       }
+    }
+    if (projectionMode) {
+      logger.info('Denar context projection fell back to ordinary history', { mode: projectionMode })
     }
     if (!on) return serve(effective)
     if (!compressionModel) return serve(effective)

@@ -76,14 +76,65 @@ export function isTextComparisonFollowup(parts: readonly { type: string; text?: 
   )
 }
 
-/** Locally recognized retrospective questions; no external fact retrieval is required. */
+// Deliberately exclude requests for external facts, execution, fresh evidence,
+// attachments or visuals. The selected text-only route must not remove a needed capability.
+const externalOrArtifact =
+  /\b(?:online|browse|search|look up|website|url|latest|current|verify online|check online|run (?:the |this |these )?(?:code|tests?|script|command)|execute|deploy|install|download|upload|attach(?:ed|ment)?|file|spreadsheet|repository|repo|tool|skill|image|picture|chart|graph|diagram|screenshot|visuali[sz]e)\b/i
+
+function boundedText(parts: readonly { type: string; text?: string }[]): string | undefined {
+  if (parts.length !== 1 || parts[0].type !== 'text') return undefined
+  const text = (parts[0].text ?? '').trim()
+  return text && text.length <= 1600 ? text : undefined
+}
+
+/** Retrospective factual questions, including questions with a second explicitly retrospective clause. */
 export function isConversationRecall(parts: readonly { type: string; text?: string }[]): boolean {
+  const text = boundedText(parts)
+  if (!text || text.length > 450 || externalOrArtifact.test(text)) return false
   return (
-    parts.length === 1 &&
-    parts[0].type === 'text' &&
-    /^what [\p{L}\d -]{2,56} did we (?:compare|discuss|mention|review|choose|talk about) (?:earlier|before|previously|in this chat)[?.!]?$/iu.test(
-      (parts[0].text ?? '').trim()
+    /^(?:what|which|who|when|where|how (?:many|much|long))\b/i.test(text) &&
+    /\b(?:did (?:we|you|i) (?:compare|discuss|mention|review|choose|talk about|say|tell|recommend|decide|agree|suggest|select|describe|explain|give|report)|(?:we|you|i) (?:previously|earlier) (?:discussed|mentioned|compared|said|recommended|decided|chose))\b/i.test(
+      text
+    ) &&
+    !/\b(?:and (?:then |also )?(?:check|find|research|calculate|work out|compare|update|review|write|make|build|recommend)|should (?:i|we)|right now|today's price)\b/i.test(
+      text
     )
+  )
+}
+
+/** Self-contained prose or code generation: the task contains its own subject,
+ * and does not request execution. Ambiguous references retain ordinary history. */
+export function isIndependentTextTask(parts: readonly { type: string; text?: string }[]): boolean {
+  const text = boundedText(parts)
+  if (
+    !text ||
+    externalOrArtifact.test(text) ||
+    /\b(?:previous|earlier|above|below|following|attached|as discussed|same as|based on|this (?:code|function|implementation|answer|message|document|project)|that (?:code|function|implementation|answer|message|document|project)|our (?:code|project|conversation)|the other|the (?:data|document|report|attachment|previous result)|again|continue|update it|fix it|my|our|your)\b/i.test(
+      text
+    )
+  )
+    return false
+  return (
+    /^(?:write|create|implement|design|give me|generate|provide) (?:a |an |the )?(?:(?:[\w+#.-]+ )?)(?:function|class|algorithm|regular expression|code example)\b.{12,}/is.test(
+      text
+    ) ||
+    (/^(?:explain|define|describe) (?:the )?[\p{L}\d][\p{L}\d /+.#'-]{2,100}(?:[,.?!]|$)/iu.test(text) &&
+      !/\b(?:it|them|this|that|these|those|my|our|your)\b/i.test(text))
+  )
+}
+
+/** Explicit transformation/review of a prior answer. High reasoning is compatible with this bounded context. */
+export function isPreviousTextTask(parts: readonly { type: string; text?: string }[]): boolean {
+  const text = boundedText(parts)
+  if (!text || externalOrArtifact.test(text)) return false
+  return (
+    /^(?:(?:critically|carefully|thoroughly|please)\s+)*(?:review|critique|improve|refactor|explain|summari[sz]e|shorten|rewrite|rephrase|simplify)\b/i.test(
+      text
+    ) &&
+    /\b(?:your|the|my) (?:previous|prior|last) (?:[\w+#.-]+ )?(?:function|implementation|code|solution|answer|response|explanation|draft|message)\b/i.test(
+      text
+    ) &&
+    !/\b(?:entire|all|every) (?:chat|conversation|history|messages|responses)\b/i.test(text)
   )
 }
 
@@ -98,7 +149,27 @@ export function isTemporalFollowup(parts: readonly { type: string; text?: string
   )
 }
 
-export type SmartContextMode = 'standalone' | 'text-followup' | 'recall' | 'temporal-followup'
+export type SmartContextMode =
+  | 'standalone'
+  | 'text-followup'
+  | 'recall'
+  | 'temporal-followup'
+  | 'independent-text'
+  | 'previous-text'
+
+/** A pure-text route is independent of the model's chosen reasoning effort.
+ * The caller must confirm the history projection before disabling tools. */
+export function isTextOnlyContextMode(
+  mode: SmartContextMode | undefined,
+  parts: readonly { type: string; text?: string }[]
+): boolean {
+  return (
+    mode === 'independent-text' ||
+    mode === 'previous-text' ||
+    mode === 'recall' ||
+    (mode === 'standalone' && (isStandaloneArithmetic(parts) || isStandaloneDraft(parts)))
+  )
+}
 
 export function selectSmartContextMode(
   parts: readonly { type: string; text?: string }[]
@@ -106,6 +177,8 @@ export function selectSmartContextMode(
   if (isStandaloneArithmetic(parts) || isStandaloneDraft(parts) || isStandaloneWeather(parts)) return 'standalone'
   if (isTextComparisonFollowup(parts)) return 'text-followup'
   if (isConversationRecall(parts)) return 'recall'
+  if (isPreviousTextTask(parts)) return 'previous-text'
+  if (isIndependentTextTask(parts)) return 'independent-text'
   return undefined
 }
 
@@ -183,6 +256,8 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
     isStandaloneWeather(parts) ||
     isTextComparisonFollowup(parts) ||
     isConversationRecall(parts) ||
+    isPreviousTextTask(parts) ||
+    isIndependentTextTask(parts) ||
     isProfileMemoryQuestion(text) ||
     isStandaloneMemoryCommand(text) ||
     useDraftPresentation(parts) ||

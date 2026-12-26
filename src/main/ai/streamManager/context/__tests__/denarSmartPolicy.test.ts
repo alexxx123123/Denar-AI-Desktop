@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Model } from '@shared/data/types/model'
-import { usesApikoEndpoint } from '@shared/utils/denarPricing'
+import { getApikoPublishedPricing, usesApikoEndpoint } from '@shared/utils/denarPricing'
+import { computeLanguageCost, createAiUsagePricingSnapshot } from '@shared/utils/usagePricing'
 
 import {
   classifySmartTask,
+  isTextOnlyContextMode,
   isExplicitVisualOnly,
   selectSmartContextMode,
   selectSmartEffort,
@@ -140,4 +142,79 @@ describe('Denar V0.2.6 benchmark routing', () => {
   ])('retains ordinary context for %s', (prompt) => {
     expect(selectSmartContextMode(text(prompt))).toBeUndefined()
   })
+})
+
+describe('Denar V0.2.8 independent context and reasoning', () => {
+  it.each([
+    ['What temperatures did you tell me to expect today and tomorrow?', 'recall', 'simple'],
+    ['Which phones did we compare earlier, and which one did you recommend for camera quality?', 'recall', 'simple'],
+    ['What books did you mention earlier?', 'recall', 'simple'],
+    [
+      'Write a Python function that removes duplicates from a list while preserving the original order. Support both hashable and unhashable items, include type hints, explain the time complexity and provide tests.',
+      'independent-text',
+      'complex'
+    ],
+    [
+      'Critically review your previous Python implementation. Identify hidden bugs and improve it if necessary, but do not change its intended behaviour.',
+      'previous-text',
+      'recovery'
+    ],
+    ['Explain the difference between RAM and VRAM in simple terms.', 'independent-text', 'simple']
+  ] as const)('separates context and effort for %s', (prompt, mode, task) => {
+    expect(selectSmartContextMode(text(prompt))).toBe(mode)
+    expect(classifySmartTask(text(prompt))).toBe(task)
+    expect(isTextOnlyContextMode(mode, text(prompt))).toBe(true)
+    expect(shouldOmitInlineUi(text(prompt))).toBe(true)
+  })
+  it.each([
+    'What did we compare earlier and check the prices online?',
+    'Write a Python function using the attached file.',
+    'Write a function based on our previous discussion.',
+    'Write a function to process the data.',
+    'Critically review your previous Python function and run the tests.',
+    'Explain this again.',
+    'Which one is better now?'
+  ])('keeps uncertain or tool-dependent tasks on the normal path: %s', (prompt) => {
+    expect(selectSmartContextMode(text(prompt))).toBeUndefined()
+  })
+  it('uses only published rates for the actual APIKO model and preserves uncertainty elsewhere', () => {
+    const configs = { responses: { baseUrl: 'https://api.apiko.app/v1' } }
+    expect(getApikoPublishedPricing(configs, 'gpt-6.2-sol')).toEqual({
+      input: { perMillionTokens: 0.1125, currency: 'USD' },
+      output: { perMillionTokens: 0.5625, currency: 'USD' },
+      cacheRead: { perMillionTokens: 0.005625, currency: 'USD' },
+      inputTokenTiers: [
+        {
+          minInputTokens: 272001,
+          input: { perMillionTokens: 0.198, currency: 'USD' },
+          output: { perMillionTokens: 0.7425, currency: 'USD' },
+          cacheRead: { perMillionTokens: 0.0099, currency: 'USD' }
+        }
+      ]
+    })
+    expect(getApikoPublishedPricing(configs, 'gpt-6.2-astra')).toBeUndefined()
+    expect(
+      getApikoPublishedPricing({ responses: { baseUrl: 'https://api.apiko.app.example.com' } }, 'gpt-6.2-sol')
+    ).toBeUndefined()
+    expect(
+      getApikoPublishedPricing({ ...configs, chat: { baseUrl: 'https://other.example' } }, 'gpt-6.2-sol')
+    ).toBeUndefined()
+  })
+})
+
+it('estimates APIKO cached and long-context prices per request without double-counting reasoning', () => {
+  const pricing = createAiUsagePricingSnapshot(
+    getApikoPublishedPricing({ responses: { baseUrl: 'https://api.apiko.app/v1' } }, 'gpt-6.2-sol')
+  )!
+  expect(pricing.currency).toBe('USD')
+  const short = computeLanguageCost(
+    { inputTokens: 2000, inputTokenDetails: { cacheReadTokens: 1000 }, outputTokens: 100 },
+    pricing
+  )
+  expect(short?.cost).toBeCloseTo((1000 * 0.1125 + 1000 * 0.005625 + 100 * 0.5625) / 1e6, 12)
+  const long = computeLanguageCost(
+    { inputTokens: 272001, inputTokenDetails: { cacheReadTokens: 1000 }, outputTokens: 100 },
+    pricing
+  )
+  expect(long?.cost).toBeCloseTo((271001 * 0.198 + 1000 * 0.0099 + 100 * 0.7425) / 1e6, 12)
 })
