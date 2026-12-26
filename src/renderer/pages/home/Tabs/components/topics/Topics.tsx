@@ -483,6 +483,7 @@ export function Topics({
       icon: renderAssistantEntityIcon(
         assistantIconType,
         {
+          name: assistant.name,
           emoji: assistant.emoji,
           avatarSrc: assistant.avatarSrc,
           modelId: assistant.modelId,
@@ -1518,6 +1519,7 @@ export function Topics({
       if (!assistant) return undefined
 
       return renderAssistantEntityIcon(assistantIconType, {
+        name: assistant.name,
         emoji: assistant.emoji,
         avatarSrc: assistant.avatarSrc,
         modelId: assistant.modelId ?? defaultModelId,

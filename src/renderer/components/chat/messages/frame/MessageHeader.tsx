@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Checkbox, Tooltip } from '@cherrystudio/ui'
 import { useIcon } from '@cherrystudio/ui/icons'
+import { denarAvatar } from '@renderer/components/Avatar/denarAvatar'
 import { deriveCherryIpStateFromMessage } from '@renderer/components/Avatar/deriveCherryIpState'
 import ModelAvatar from '@renderer/components/Avatar/ModelAvatar'
 import { useTheme } from '@renderer/hooks/useTheme'
@@ -194,7 +195,8 @@ const MessageHeader: FC<Props> = memo(
       : assistantProfile?.avatar
     const [failedAvatarKey, setFailedAvatarKey] = useState<string>()
     const avatarKey = `${message.id}:${avatarSource}`
-    const authorAvatar = failedAvatarKey === avatarKey ? authorSnapshot?.emoji : avatarSource
+    const authorAvatar =
+      denarAvatar(authorName, failedAvatarKey === avatarKey ? authorSnapshot?.emoji : avatarSource) ?? undefined
     const getUserName = useCallback(() => {
       if (message.role === 'system') return t('chat.message.system')
       if (message.role === 'assistant') {

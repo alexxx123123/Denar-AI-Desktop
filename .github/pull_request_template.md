@@ -1,6 +1,6 @@
 <!-- Template from https://github.com/kubevirt/kubevirt/blob/main/.github/PULL_REQUEST_TEMPLATE.md?-->
 <!--  Thanks for sending a pull request!  Here are some tips for you:
-1. Consider creating this PR as draft: https://github.com/CherryHQ/cherry-studio/blob/main/CONTRIBUTING.md
+1. Consider creating this PR as draft: https://github.com/alexxx123123/Denar-AI-Desktop/blob/denar-dev/CONTRIBUTING.md
 -->
 
 ### What this PR does
@@ -60,12 +60,12 @@ If this PR introduces breaking changes, please describe the changes and the impa
 This checklist is not enforcing, but it's a reminder of items that could be relevant to every PR.
 Approvers are expected to review this list.
 
-- [ ] Branch: This PR targets `main`
+- [ ] Branch: This PR targets `denar-dev`
 - [ ] PR: The PR description is expressive enough and will help future contributors
 - [ ] Code: [Write code that humans can understand](https://en.wikiquote.org/wiki/Martin_Fowler#code-for-humans) and [Keep it simple](https://en.wikipedia.org/wiki/KISS_principle)
 - [ ] Refactor: You have [left the code cleaner than you found it (Boy Scout Rule)](https://learning.oreilly.com/library/view/97-things-every/9780596809515/ch08.html)
 - [ ] Upgrade: Impact of this change on upgrade flows was considered and addressed if required
-- [ ] Documentation: A [user-guide update](https://cherryai.com/docs) was considered and is present (link) or not required. Check this only when the PR introduces or changes a user-facing feature or behavior.
+- [ ] Documentation: A [user-guide update](https://github.com/alexxx123123/Denar-AI-Desktop/tree/denar-dev/docs/denar) was considered and is present (link) or not required. Check this only when the PR introduces or changes a user-facing feature or behavior.
 - [ ] Self-review: I have reviewed my own code (e.g., via [`/gh-pr-review`](/.claude/skills/gh-pr-review/SKILL.md), `gh pr diff`, or GitHub UI) before requesting review from others
 
 ### Release note

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button, EmojiIcon, Tooltip } from '@cherrystudio/ui'
 import { AssistantAvatarImage } from '@renderer/components/Avatar/AssistantAvatarImage'
+import { denarAvatar } from '@renderer/components/Avatar/denarAvatar'
 import { useChatBottomOverlayInset } from '@renderer/components/chat/layout/ChatViewportInsetContext'
 import { isEmoji } from '@renderer/utils/naming'
 
@@ -37,14 +38,15 @@ export function ConversationGreeting({
   const inset = useChatBottomOverlayInset()
   const profile = useProfilePaneToggle()
   const profileLabel = profileName ? t('chat.profile_pane.open', { name: profileName }) : undefined
+  const displayAvatar = denarAvatar(profileName, avatar)
   const avatarContent =
     avatarIcon ??
-    (avatar &&
-      (isEmoji(avatar) ? (
-        <EmojiIcon emoji={avatar} size={48} />
+    (displayAvatar &&
+      (isEmoji(displayAvatar) ? (
+        <EmojiIcon emoji={displayAvatar} size={48} />
       ) : (
         <AssistantAvatarImage
-          src={avatar}
+          src={displayAvatar}
           alt=""
           size={48}
           className="rounded-full object-cover"

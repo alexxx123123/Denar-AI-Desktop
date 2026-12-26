@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { cacheService } from '@data/CacheService'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
+import { denarAvatar } from '@renderer/components/Avatar/denarAvatar'
 import type { ResourcePaneConfig, ResourcePaneCountButtonProps } from '@renderer/components/chat/panes/Shell'
 import { AssistantResourceList } from '@renderer/components/chat/resourceList/AssistantResourceList'
 import type { ResourceListRevealRequest } from '@renderer/components/chat/resourceList/base'
@@ -781,7 +782,12 @@ const HomePage: FC = () => {
       <HomeTabRuntime
         title={tabTitle}
         emoji={visibleAssistant?.emoji}
-        icon={visibleAssistant?.avatarSrc}
+        icon={
+          visibleAssistant?.avatarSrc ??
+          (denarAvatar(visibleAssistant?.name, visibleAssistant?.emoji) !== visibleAssistant?.emoji
+            ? (denarAvatar(visibleAssistant?.name, visibleAssistant?.emoji) ?? undefined)
+            : undefined)
+        }
         preserveVisuals={preserveTabVisuals}
         activeTopicId={activeTopic?.id}
         activeTopicSource={activeTopicSource}

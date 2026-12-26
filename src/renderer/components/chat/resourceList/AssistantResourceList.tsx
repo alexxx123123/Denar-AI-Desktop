@@ -237,6 +237,7 @@ export function AssistantResourceList({
         const icon = renderAssistantEntityIcon(
           assistantIconType,
           {
+            name: assistant.name,
             emoji: assistant.emoji,
             avatarSrc: assistant.avatarSrc,
             modelId: assistant.modelId,

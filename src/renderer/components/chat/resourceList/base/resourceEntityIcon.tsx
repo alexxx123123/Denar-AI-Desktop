@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 
 import { EmojiIcon } from '@cherrystudio/ui'
 import { AssistantAvatarImage } from '@renderer/components/Avatar/AssistantAvatarImage'
+import { denarAvatar } from '@renderer/components/Avatar/denarAvatar'
 import ModelAvatar from '@renderer/components/Avatar/ModelAvatar'
 import type { ActionDescriptor, ResolvedAction } from '@renderer/components/chat/actions/menuPresentation'
 import { LocalAgentIcon } from '@renderer/components/icons/LocalAgentIcon'
@@ -53,7 +54,13 @@ function renderFallbackAssistantIcon(emoji: string | null | undefined, size: num
  */
 export function renderAssistantEntityIcon(
   iconType: AssistantIconType,
-  assistant: { emoji?: string | null; avatarSrc?: string; modelId?: string | null; modelName?: string | null },
+  assistant: {
+    name?: string | null
+    emoji?: string | null
+    avatarSrc?: string
+    modelId?: string | null
+    modelName?: string | null
+  },
   fallbackModelId?: string | null,
   size: number = RESOURCE_ICON_SIZE,
   fallbackGlyphSize: number = RESOURCE_GLYPH_SIZE
@@ -65,9 +72,10 @@ export function renderAssistantEntityIcon(
     return <ModelAvatar model={modelAvatarModel} size={size} className="border border-border-subtle" />
   }
 
+  const displayAvatar = denarAvatar(assistant.name, assistant.emoji)
   return (
     <AssistantAvatarImage
-      src={assistant.avatarSrc}
+      src={assistant.avatarSrc ?? (displayAvatar !== assistant.emoji ? (displayAvatar ?? undefined) : undefined)}
       alt=""
       size={size}
       animated={false}
