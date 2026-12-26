@@ -329,6 +329,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let compactUi = false
     let draftPresentation = false
     let projectionMode: SmartContextMode | undefined
+    let localMemoryAllowed = false
     let smartRoute: AssistantTurnOptions['smartRoute']
     if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
       checkSmartBudget()
@@ -376,6 +377,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           // The composer sends a single visible-model snapshot on normal submits.
           // Equality with the profile default, not the absence of that snapshot, is the guard.
           projectionMode = requestedProjection
+          localMemoryAllowed = true
         }
       }
     }
@@ -496,7 +498,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       if (req.trigger === 'submit-message' && !reservedBranchId && topic && !topic.deletedAt) {
         const capture = await captureExplicitMemory(req.userMessageParts, topic.groupId)
         // Manual reasoning/models and custom assistants retain their normal provider request.
-        if (smartRoute?.automatic && omitInlineUi && !req.mentionedModelIds?.length) {
+        if (localMemoryAllowed) {
           localMemoryReply = capture
           if (
             !localMemoryReply &&
@@ -615,7 +617,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
             compactUi,
             draftPresentation,
             smartProjected === true &&
-              (projectionMode === 'temporal-followup' || isStandaloneWeather(req.userMessageParts ?? []))
+              (projectionMode === 'temporal-followup' ||
+                projectionMode === 'public-research' ||
+                isStandaloneWeather(req.userMessageParts ?? []))
           ),
           ...(localMemoryReply ? { localMemoryReply } : {})
         },

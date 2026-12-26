@@ -3107,7 +3107,36 @@
         }
       },
       "name": "Command Code"
+    },
+    {
+      "availableInEditions": ["global", "cn"],
+      "defaultChatEndpoint": "openai-responses",
+      "description": "APIKO - AI model provider",
+      "endpointConfigs": {
+        "openai-chat-completions": {
+          "adapterFamily": "openai-compatible",
+          "baseUrl": "https://api.apiko.app/v1",
+          "reasoningFormat": {
+            "type": "openai-chat"
+          }
+        },
+        "openai-responses": {
+          "adapterFamily": "openai",
+          "baseUrl": "https://api.apiko.app/v1",
+          "reasoningFormat": {
+            "type": "openai-responses"
+          }
+        }
+      },
+      "id": "apiko",
+      "metadata": {
+        "website": {
+          "official": "https://apiko.app/",
+          "models": "https://apiko.app/models/gpt-6.2-sol"
+        }
+      },
+      "name": "APIKO"
     }
   ],
-  "version": "cb03111d996b1479"
+  "version": "b934d40cf3010e96"
 }

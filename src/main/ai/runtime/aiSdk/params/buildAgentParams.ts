@@ -435,7 +435,8 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             webSearchEnabled: finalWebToolRoutes.webSearch !== 'none',
             mcpInstructions,
             draftPresentation: request.draftPresentation,
-            compactInlineUi: request.compactInlineUi
+            compactInlineUi: request.compactInlineUi,
+            smartPublicLookup: request.smartPublicLookup
           })
   // Only the application's own persistent chat receives profile memory; never probes or API callers.
   let sharedMemory = ''
@@ -796,7 +797,7 @@ async function resolveRequestWebToolRoutes(
     (explicitWeb || automaticPublicSearch) && isBuiltinEnabled(webPlugin.id)
       ? await Promise.all([
           isPluginToolEnabled(webPlugin, 'web_search') && resolveClientWebCapabilityAvailability('searchKeywords'),
-          explicitWeb &&
+          (explicitWeb || automaticPublicSearch) &&
             isPluginToolEnabled(webPlugin, 'web_fetch') &&
             resolveClientWebCapabilityAvailability('fetchUrls')
         ])

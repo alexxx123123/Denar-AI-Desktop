@@ -188,10 +188,6 @@ describe('AiUsageRecordService', () => {
           computedRequestCount: 1
         }
       ],
-      providerPerformance: {
-        measuredOutputTokens: 500_000,
-        generationDurationMs: 100
-      },
       timeFirstTokenMs: 300,
       timeCompletionMs: 900,
       timeThinkingMs: 200
@@ -847,8 +843,8 @@ describe('AiUsageRecordService', () => {
     expect(aiUsageRecordService.getMessageUsageProjection({ kind: 'chat', id: messageId })).toMatchObject({
       outputTokens: 60,
       providerPerformance: {
-        measuredOutputTokens: 30,
-        generationDurationMs: 3_000
+        measuredOutputTokens: 10,
+        generationDurationMs: 1_000
       }
     })
   })

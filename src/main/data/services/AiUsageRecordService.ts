@@ -2117,7 +2117,7 @@ function getMessageUsageProjectionTx(db: DbOrTx, ref: MessageRef): MessageUsageP
         row.timeFirstTokenMs !== null && row.timeFirstTokenMs < row.timeCompletionMs
           ? row.timeCompletionMs - row.timeFirstTokenMs
           : row.timeCompletionMs
-      if (duration > 0) {
+      if (row.timeFirstTokenMs !== null && row.timeFirstTokenMs < row.timeCompletionMs && duration >= 250) {
         measuredOutputTokens += row.outputTokens
         generationDurationMs += duration
         measuredInvocationCount += 1

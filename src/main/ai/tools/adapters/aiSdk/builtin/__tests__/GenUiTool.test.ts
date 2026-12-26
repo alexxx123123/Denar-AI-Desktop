@@ -66,10 +66,14 @@ describe('Denar compact visual tool', () => {
     console.info('Denar visual schema: full=%d compact=%d estimated tokens', fullTokens, compactTokens)
     expect(compactTokens).toBeLessThan(fullTokens * 0.8)
     const visual = { elements: [{ id: 'label', type: 'Text', props: { text: 'Result' } }] }
-    const advanced = {
+    const picture = {
       elements: [{ id: 'pic', type: 'Image', props: { src: 'https://example.com/chart.png', alt: 'Chart' } }]
     }
+    const advanced = {
+      elements: [{ id: 'action', type: 'Button', props: { label: 'Continue', message: 'Continue with the example' } }]
+    }
     await expect(compact.execute!(visual, options)).resolves.toBeDefined()
+    await expect(compact.execute!(picture, options)).resolves.toBeDefined()
     await expect(compact.execute!(advanced, options)).rejects.toThrow('compact visual components')
     await expect(full.execute!(advanced, options)).resolves.toBeDefined()
   })

@@ -77,7 +77,7 @@ export async function executeBrowserOperation(
   schemas[name as keyof typeof schemas].parse(args)
   if (name === 'listTabs') return { value: { tabs: await controller.listTabs() } }
   if (name === 'newTab')
-    return { value: await controller.open(schemas.newTab.parse(args).url, 10_000, false, true, true, signal) }
+    return { value: await controller.open(schemas.newTab.parse(args).url, 20_000, false, true, true, signal) }
   const target = await controller.getSession(false, tabId)
   const options = {
     deadline: Date.now() + 30_000,
@@ -93,7 +93,7 @@ export async function executeBrowserOperation(
       }
     }
   if (name === 'goto') {
-    const result = await controller.open(schemas.goto.parse(args).url, 10_000, false, false, true, signal, target.tabId)
+    const result = await controller.open(schemas.goto.parse(args).url, 20_000, false, false, true, signal, target.tabId)
     return {
       observation: result.tabId !== target.tabId,
       value: {

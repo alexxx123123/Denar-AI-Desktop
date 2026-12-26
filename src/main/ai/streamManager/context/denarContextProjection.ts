@@ -154,7 +154,14 @@ const genericWords = new Set([
   'for',
   'today',
   'tomorrow',
-  'tonight'
+  'tonight',
+  'beginning',
+  'start',
+  'conversation',
+  'discussion',
+  'predict',
+  'forecast',
+  'estimate'
 ])
 function terms(text: string): string[] {
   return [
@@ -223,7 +230,7 @@ export function projectSmartHistory(rows: CompactionRow[], mode: SmartContextMod
     const keep = new Map([...facts, ...selected].map((row) => [row.id, row]))
     return rows.flatMap((row) => (keep.has(row.id) ? [keep.get(row.id)!] : []))
   }
-  if (mode === 'standalone' || mode === 'independent-text') return withFacts([latest])
+  if (mode === 'standalone' || mode === 'independent-text' || mode === 'public-research') return withFacts([latest])
   if (mode === 'temporal-followup') {
     const previous = earlier.at(-2)!
     const answer = visibleAnswer(earlier.at(-1)!)

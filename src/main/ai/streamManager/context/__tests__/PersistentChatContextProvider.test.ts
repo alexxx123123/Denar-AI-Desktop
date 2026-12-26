@@ -159,6 +159,25 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
       expect(messageService.getById('a1').data.parts).toEqual([{ type: 'text', text: PARTIAL }])
     })
 
+    it('handles explicit shared-memory writes locally with the normal composer model snapshot', async () => {
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.enabled', true)
+      const prepared = await provider.prepareDispatch(
+        makeSubscriber(),
+        {
+          trigger: 'submit-message',
+          topicId: 'topic-1',
+          parentAnchorId: 'a1',
+          mentionedModelIds: [MODEL_ID],
+          reasoningEffort: 'default',
+          userMessageParts: [{ type: 'text', text: 'Remember that my favourite test animal is otter' }]
+        },
+        { hasLiveStream: false }
+      )
+      expect(prepared.models[0].request.localMemoryReply).toContain('Saved to your Denar memory')
+      expect(prepared.models[0].request.messages).toEqual([])
+      expect(MockMainPreferenceServiceUtils.getPreferenceValue('chat.shared_memory.items')).toContain('otter')
+    })
+
     it('projects independent code generation and keeps medium reasoning without tools', async () => {
       vi.mocked(resolveModels).mockReturnValueOnce([
         {

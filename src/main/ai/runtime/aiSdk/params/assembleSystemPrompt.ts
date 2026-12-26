@@ -29,6 +29,7 @@ export interface AssembleSystemPromptInput {
   mcpInstructions?: string
   draftPresentation?: boolean
   compactInlineUi?: boolean
+  smartPublicLookup?: boolean
   /** Injectable clock for deterministic tests. */
   now?: Date
 }
@@ -67,6 +68,10 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
   if (input.compactInlineUi && tools && GEN_UI_TOOL_NAME in tools)
     sections.push(
       'Use render_ui for the requested visual summary. Choose the available components; keep labels clear and never invent data.'
+    )
+  if (input.smartPublicLookup)
+    sections.push(
+      'For public research, batch independent search queries in one web_search call when offered; fetch useful source URLs together when offered. Prefer concise evidence from official sources. Use browser only for missing evidence, images, or unavailable lookup tools. In browser cells, reuse existing tabs, batch independent read-only observations when safe, and return concise relevant facts with source URLs instead of entire page trees. If opening a tab times out, inspect browser.listTabs and reuse a tab that already opened instead of blindly opening another. Stop researching once requested claims have adequate evidence; never invent missing images or facts.'
     )
   if (input.mcpInstructions) sections.push(input.mcpInstructions)
   if (input.draftPresentation)

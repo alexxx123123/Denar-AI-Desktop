@@ -91,9 +91,13 @@ function boundedText(parts: readonly { type: string; text?: string }[]): string 
 export function isConversationRecall(parts: readonly { type: string; text?: string }[]): boolean {
   const text = boundedText(parts)
   if (!text || text.length > 450 || externalOrArtifact.test(text)) return false
+  const question = text.replace(
+    /^(?:going back to|back to|returning to|thinking back to|earlier in) (?:the (?:beginning|start|earlier part) of )?(?:our |this |the )?(?:conversation|chat|discussion)[,.:]?\s*/i,
+    ''
+  )
   return (
-    /^(?:what|which|who|when|where|how (?:many|much|long))\b/i.test(text) &&
-    /\b(?:did (?:we|you|i) (?:compare|discuss|mention|review|choose|talk about|say|tell|recommend|decide|agree|suggest|select|describe|explain|give|report)|(?:we|you|i) (?:previously|earlier) (?:discussed|mentioned|compared|said|recommended|decided|chose))\b/i.test(
+    /^(?:what|which|who|when|where|how (?:many|much|long))\b/i.test(question) &&
+    /\b(?:did (?:we|you|i) (?:compare|discuss|mention|review|choose|talk about|say|tell|recommend|decide|agree|suggest|select|describe|explain|give|report|predict|forecast|estimate)|(?:we|you|i) (?:previously|earlier) (?:discussed|mentioned|compared|said|recommended|decided|chose))\b/i.test(
       text
     ) &&
     !/\b(?:and (?:then |also )?(?:check|find|research|calculate|work out|compare|update|review|write|make|build|recommend)|should (?:i|we)|right now|today's price)\b/i.test(
@@ -149,6 +153,29 @@ export function isTemporalFollowup(parts: readonly { type: string; text?: string
   )
 }
 
+// Narrow only clearly self-contained, named-subject research. Never infer a
+// subject from pronouns, private accounts, files or the previous conversation.
+export function isIndependentPublicResearch(parts: readonly { type: string; text?: string }[]): boolean {
+  const text = boundedText(parts)
+  if (
+    !text ||
+    text.length > 800 ||
+    /^(?:compare|research|find information about) (?:it|them|this|that|these|those|the (?:two|three|four|options|items|phones|models|products|ones|same|above))(?:\s|[,.?!]|$)/i.test(
+      text
+    ) ||
+    /\b(?:my|our|your|previous|earlier|above|attached|same as|that one|these|those|again|account|login|private|file|repository|install|download|send|buy)\b/i.test(
+      text
+    )
+  )
+    return false
+  return (
+    /^(?:compare|research|find information about) [\p{L}\d][^?!;]{10,}/iu.test(text) &&
+    /\b(?:specifications?|specs?|pictures?|photos?|images?|reviews?|sources?|citations?|prices?|current|latest|online|web)\b/i.test(
+      text
+    )
+  )
+}
+
 export type SmartContextMode =
   | 'standalone'
   | 'text-followup'
@@ -156,6 +183,7 @@ export type SmartContextMode =
   | 'temporal-followup'
   | 'independent-text'
   | 'previous-text'
+  | 'public-research'
 
 /** A pure-text route is independent of the model's chosen reasoning effort.
  * The caller must confirm the history projection before disabling tools. */
@@ -177,6 +205,7 @@ export function selectSmartContextMode(
   if (isStandaloneArithmetic(parts) || isStandaloneDraft(parts) || isStandaloneWeather(parts)) return 'standalone'
   if (isTextComparisonFollowup(parts)) return 'text-followup'
   if (isConversationRecall(parts)) return 'recall'
+  if (isIndependentPublicResearch(parts)) return 'public-research'
   if (isPreviousTextTask(parts)) return 'previous-text'
   if (isIndependentTextTask(parts)) return 'independent-text'
   return undefined
@@ -271,9 +300,11 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
 export function useCompactInlineUi(parts: readonly { type: string; text?: string }[]): boolean {
   if (parts.length !== 1 || parts[0].type !== 'text') return false
   const text = (parts[0].text ?? '').trim()
-  if (!text || text.length > 600) return false
+  if (!text || text.length > 800) return false
+  if (isIndependentPublicResearch(parts))
+    return /\b(?:pictures?|photos?|images?|table|comparison|compare)\b/i.test(text)
   if (
-    /\b(?:interactive|form|button|input|slider|select|checkbox|image|picture|photo|map|tabs|calculator|upload|attachment|file|link|previous|again)\b/i.test(
+    /\b(?:form|button|input|slider|select|checkbox|image|picture|photo|map|calculator|upload|attachment|file|link|previous|again)\b/i.test(
       text
     )
   )
@@ -293,7 +324,8 @@ export function useDraftPresentation(parts: readonly { type: string; text?: stri
 
 /** Opt-in terminal visuals: never suppress a requested explanation, tool action or interactive form. */
 export function isExplicitVisualOnly(parts: readonly { type: string; text?: string }[]): boolean {
-  if (!useCompactInlineUi(parts)) return false
+  if (!useCompactInlineUi(parts) || /\b(?:interactive|tabs|images?|pictures?)\b/i.test(parts[0]?.text ?? ''))
+    return false
   const text = parts[0].text ?? ''
   return (
     /\b(?:chart only|graph only|visual only|no (?:extra )?(?:text|explanation))\b/i.test(text) &&

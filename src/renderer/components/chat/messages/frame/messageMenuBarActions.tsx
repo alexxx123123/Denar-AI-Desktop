@@ -35,6 +35,7 @@ import { readMessageAloud } from '@renderer/services/voice'
 import type { MessageExportView } from '@renderer/types/messageExport'
 import { formatErrorMessageWithPrefix } from '@renderer/utils/error'
 import { removeSpecialCharactersForFileName } from '@renderer/utils/file'
+import { dataUrlToBlob } from '@renderer/utils/image'
 import { removeTrailingDoubleSpaces } from '@renderer/utils/markdownLight'
 import { createComposerRichClipboardContentFromParts } from '@renderer/utils/message/composerClipboard'
 import { getComposerTextFromParts } from '@renderer/utils/message/composerTokens'
@@ -377,6 +378,34 @@ const handlers: Record<string, (context: MessageMenuBarActionContext) => void | 
       )
     })
   },
+  'message.copyImageWithStats': async (context) => {
+    await withMessageCaptureLease(context, async () => {
+      const { exportService } = await import('@renderer/services/ExportService')
+      const { appendResponseStatistics, readResponseStatistics } = await import('./denarResponseImage')
+      const imageData = await exportService.captureScrollableAsDataUrl(
+        getMessageCaptureRef(context),
+        CHAT_CAPTURE_BACKDROP_VARIABLE
+      )
+      if (!imageData) throw new Error('Response image unavailable')
+      const result = await appendResponseStatistics(imageData, await readResponseStatistics(context.message))
+      await context.actions.copyImage?.(dataUrlToBlob(result))
+    })
+  },
+  'message.exportImageWithStats': async (context) => {
+    await withMessageCaptureLease(context, async () => {
+      const { exportService } = await import('@renderer/services/ExportService')
+      const { appendResponseStatistics, readResponseStatistics } = await import('./denarResponseImage')
+      const imageData = await exportService.captureScrollableAsDataUrl(
+        getMessageCaptureRef(context),
+        CHAT_CAPTURE_BACKDROP_VARIABLE
+      )
+      if (!imageData || !context.actions.saveImage) throw new Error('Response image unavailable')
+      const result = await appendResponseStatistics(imageData, await readResponseStatistics(context.message))
+      const title = removeSpecialCharactersForFileName(context.mainTextContent.trim().replace(/\s+/g, ' ').slice(0, 45))
+      if (await context.actions.saveImage((title || 'Denar response') + ' - statistics', result))
+        context.actions.notifySuccess?.(context.t('chat.topics.export.image_saved'))
+    })
+  },
   'message.exportImage': async (context) => {
     await withMessageCaptureLease(context, async () => {
       const { exportService, getMessageTitle } = await import('@renderer/services/ExportService')
@@ -655,10 +684,19 @@ const items: ActionDescriptor<MessageMenuState>[] = [
       {
         id: 'export.image',
         commandId: 'message.exportImage',
-        label: ({ t }) => t('chat.topics.export.image'),
+        label: ({ t }) => t('denar.export.response_png'),
         group: 'file',
         order: 10,
         availability: ({ has, menuConfig }) => menuConfig.exportMenuOptions.image && has('saveImage')
+      },
+      {
+        id: 'export.image-with-stats',
+        commandId: 'message.exportImageWithStats',
+        label: ({ t }) => t('denar.export.response_stats_png'),
+        group: 'file',
+        order: 11,
+        availability: ({ has, menuConfig, isAssistantMessage }) =>
+          isAssistantMessage && menuConfig.exportMenuOptions.image && has('saveImage')
       },
       ...messageExportTargets.map(({ target, commandId, labelKey, group, option, action }, index) => ({
         id: `export.${target}`,
@@ -679,10 +717,19 @@ const items: ActionDescriptor<MessageMenuState>[] = [
       {
         id: 'export.copy-image',
         commandId: 'message.copyImage',
-        label: ({ t }) => t('chat.topics.copy.image'),
+        label: ({ t }) => t('denar.export.copy_response_png'),
         group: 'copy',
         order: 110,
         availability: ({ has, menuConfig }) => menuConfig.exportMenuOptions.image && has('copyImage')
+      },
+      {
+        id: 'export.copy-image-with-stats',
+        commandId: 'message.copyImageWithStats',
+        label: ({ t }) => t('denar.export.copy_response_stats_png'),
+        group: 'copy',
+        order: 111,
+        availability: ({ has, menuConfig, isAssistantMessage }) =>
+          isAssistantMessage && menuConfig.exportMenuOptions.image && has('copyImage')
       }
     ]
   }

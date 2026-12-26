@@ -238,3 +238,11 @@ it('preserves bounded memory facts and relevant older research while dropping un
   const directive = user('directive', 'Remember that my preference is always search online.')
   expect(projectSmartHistory([directive, ack, prior, research, latest], 'recall')).toBeUndefined()
 })
+
+it('projects independent public research without losing saved older evidence', () => {
+  const latest = user('u2', 'Compare Samsung Galaxy S24 Ultra and S25 Ultra with specifications and photos')
+  const rows = [user('u1', 'Compare Samsung phones'), research, latest]
+  const before = JSON.stringify(rows)
+  expect(projectSmartHistory(rows, 'public-research')).toEqual([latest])
+  expect(JSON.stringify(rows)).toBe(before)
+})

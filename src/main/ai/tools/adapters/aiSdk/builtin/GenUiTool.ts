@@ -25,7 +25,10 @@ const compactTypes = new Set([
   'Table',
   'List',
   'Divider',
-  'Chart'
+  'Chart',
+  'Tabs',
+  'Tab',
+  'Image'
 ])
 // Reuse the canonical protocol branches; no new storage format or permissive schema.
 const compactElements = (genUiElementSchema as unknown as { options: readonly z.ZodObject[] }).options.filter(
@@ -43,7 +46,7 @@ function createTool(compact: boolean) {
   return tool({
     title: GEN_UI_TOOL_TITLE,
     description: compact
-      ? 'Render a concise visual summary using cards, metrics, progress, tables, lists and charts. Use text for conclusions, not repeated UI content.'
+      ? 'Render a concise visual summary using cards, metrics, tables, charts, tabs and source-backed images. Use text for conclusions, not repeated UI content.'
       : GEN_UI_TOOL_DESCRIPTION,
     inputSchema: compact ? compactSchema : genUiInputSchema,
     execute: async (input) => {

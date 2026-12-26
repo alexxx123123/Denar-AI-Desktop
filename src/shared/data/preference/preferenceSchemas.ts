@@ -1180,7 +1180,7 @@ export const DefaultPreferences: PreferenceSchemas = {
     'shortcut.topic.prev': { binding: ['CommandOrControl', 'Alt', 'Up'], enabled: true },
     'shortcut.topic.rename': { binding: ['CommandOrControl', 'T'], enabled: false },
     'shortcut.topic.sidebar.toggle': { binding: ['CommandOrControl', ']'], enabled: true },
-    'topic.naming.enabled': true,
+    'topic.naming.enabled': false,
     'topic.naming_prompt': '',
     'topic.tab.display_mode': 'assistant',
     'topic.tab.position': 'left',

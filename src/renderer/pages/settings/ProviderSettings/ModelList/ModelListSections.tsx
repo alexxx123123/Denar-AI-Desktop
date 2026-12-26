@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@cherrystudio/ui'
@@ -87,11 +87,13 @@ const ModelListSections: React.FC<ModelListSectionsProps> = ({
   const { apiKeyEntries, savingKeyId, toggleApiKey } = useModelListHealthRun()
   const [groupOpenOverrides, setGroupOpenOverrides] = useState<Record<string, boolean>>({})
 
+  const appliedExpansion = useRef<number | undefined>(undefined)
   useEffect(() => {
-    if (!expansionCommand) {
+    if (!expansionCommand || appliedExpansion.current === expansionCommand.version) {
       return
     }
 
+    appliedExpansion.current = expansionCommand.version
     setGroupOpenOverrides(
       Object.fromEntries(enabledSections.map(({ groupName }) => [groupName, expansionCommand.expanded]))
     )

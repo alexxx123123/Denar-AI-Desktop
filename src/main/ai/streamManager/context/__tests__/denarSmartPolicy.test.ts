@@ -218,3 +218,20 @@ it('estimates APIKO cached and long-context prices per request without double-co
   )
   expect(long?.cost).toBeCloseTo((271001 * 0.198 + 1000 * 0.0099 + 100 * 0.7425) / 1e6, 12)
 })
+
+it('routes retrospective weather and standalone public research separately', () => {
+  expect(
+    selectSmartContextMode(
+      text(
+        'Going back to the beginning of our conversation, what was the weather in Skopje, and what did you predict for tomorrow?'
+      )
+    )
+  ).toBe('recall')
+  expect(selectSmartContextMode(text('Compare Samsung Galaxy S24 Ultra and S25 Ultra with specs and pictures'))).toBe(
+    'public-research'
+  )
+  expect(selectSmartContextMode(text('Compare the two phones with specs and pictures'))).not.toBe('public-research')
+  expect(useCompactInlineUi(text('Create a chart with interactive tabs'))).toBe(true)
+  expect(useCompactInlineUi(text('Create a chart with interactive input controls'))).toBe(false)
+  expect(isExplicitVisualOnly(text('Show an interactive chart only with tabs'))).toBe(false)
+})
