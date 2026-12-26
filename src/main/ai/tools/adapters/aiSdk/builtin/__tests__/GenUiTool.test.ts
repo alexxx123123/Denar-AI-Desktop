@@ -1,4 +1,4 @@
-import type { ToolExecutionOptions } from 'ai'
+import { asSchema, type ToolExecutionOptions } from 'ai'
 import { describe, expect, it } from 'vitest'
 
 import { createGenUiToolEntry } from '../GenUiTool'
@@ -46,5 +46,31 @@ describe('render_ui (Assistant)', () => {
       type: 'text',
       value: expect.stringContaining('The UI is now visible to the user.')
     })
+  })
+})
+
+describe('Denar compact visual tool', () => {
+  it('reduces real schema cost and rejects advanced component writes while full mode remains intact', async () => {
+    const full = createGenUiToolEntry().tool
+    const compact = createGenUiToolEntry('compact').tool
+    const { countTokens } = await import('gpt-tokenizer/encoding/o200k_base')
+    const size = async (entry: typeof full) =>
+      countTokens(
+        JSON.stringify({
+          description: entry.description,
+          parameters: await asSchema(entry.inputSchema).jsonSchema
+        })
+      )
+    const fullTokens = await size(full)
+    const compactTokens = await size(compact)
+    console.info('Denar visual schema: full=%d compact=%d estimated tokens', fullTokens, compactTokens)
+    expect(compactTokens).toBeLessThan(fullTokens * 0.8)
+    const visual = { elements: [{ id: 'label', type: 'Text', props: { text: 'Result' } }] }
+    const advanced = {
+      elements: [{ id: 'pic', type: 'Image', props: { src: 'https://example.com/chart.png', alt: 'Chart' } }]
+    }
+    await expect(compact.execute!(visual, options)).resolves.toBeDefined()
+    await expect(compact.execute!(advanced, options)).rejects.toThrow('compact visual components')
+    await expect(full.execute!(advanced, options)).resolves.toBeDefined()
   })
 })

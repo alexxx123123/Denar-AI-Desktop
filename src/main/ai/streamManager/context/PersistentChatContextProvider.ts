@@ -317,6 +317,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let smartEffort = req.reasoningEffort
     let leanGreeting = false
     let omitInlineUi = false
+    let compactUi = false
+    let draftPresentation = false
     let smartRoute: AssistantTurnOptions['smartRoute']
     if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
       checkSmartBudget()
@@ -344,6 +346,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         smartEffort = route.effort
         leanGreeting = route.fullLean
         omitInlineUi = route.lean
+        compactUi = route.compactUi
+        draftPresentation = route.draftPresentation
         smartRoute = route.receipt
       }
     }
@@ -538,7 +542,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           retainedContext,
           clearContextMarkerId,
           leanGreeting,
-          omitInlineUi
+          omitInlineUi,
+          compactUi,
+          draftPresentation
         ),
         rootSpan
       }))
@@ -1190,7 +1196,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     retainedContext?: RetainedContext,
     clearContextMarkerId?: string,
     leanGreeting = false,
-    omitInlineUi = false
+    omitInlineUi = false,
+    compactUi = false,
+    draftPresentation = false
   ): AiStreamRequest {
     return {
       conversation: {
@@ -1209,6 +1217,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       fastMode,
       ...(leanGreeting ? { disableTools: true } : {}),
       ...(omitInlineUi ? { omitInlineUi: true } : {}),
+      ...(compactUi ? { compactInlineUi: true } : {}),
+      ...(draftPresentation ? { draftPresentation: true } : {}),
       ...(retainedContext ? { retainedContext } : {})
     }
   }

@@ -925,3 +925,22 @@
   position: absolute;
   display: none;
 }
+
+/* Denar reading mode: scoped to ordinary single-model assistant replies. */
+.denar-reading .message-content-container .markdown {
+  line-height: 1.75;
+}
+.denar-reading .message-content-container .markdown h2 {
+  border-inline-start: 2px solid var(--markdown-border-color);
+  padding-inline-start: 0.65em;
+  margin-top: 1.5em;
+}
+.denar-reading .message-content-container .markdown h2:first-child {
+  margin-top: 0;
+}
+.denar-reading .message-content-container .markdown p {
+  margin-bottom: 0.85em;
+}
+.denar-reading .message-content-container .markdown p:last-child {
+  margin-bottom: 0;
+}

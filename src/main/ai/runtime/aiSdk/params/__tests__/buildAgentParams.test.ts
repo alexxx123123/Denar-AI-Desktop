@@ -4685,6 +4685,21 @@ describe('assistant render_ui selection', () => {
     expect(tools?.client).toBeDefined()
     expect((await offered({ conversation: CONVERSATION })).inline).toContain('render_ui')
   })
+  it('materializes a compact schema for only the selected presentation tool', async () => {
+    const { tools: compact } = await resolveTools(
+      { conversation: CONVERSATION, compactInlineUi: true },
+      makeAssistant(),
+      makeModel(),
+      false,
+      []
+    )
+    const { tools: full } = await resolveTools({ conversation: CONVERSATION }, makeAssistant(), makeModel(), false, [])
+    expect(compact?.render_ui).toBeDefined()
+    expect(full?.render_ui).toBeDefined()
+    const schema = async (tools: NonNullable<typeof full>) =>
+      JSON.stringify(await asSchema(tools.render_ui.inputSchema).jsonSchema)
+    expect((await schema(compact!)).length).toBeLessThan((await schema(full!)).length)
+  })
   it('measures the real interactive schema using a local tokenizer, not provider billing', async () => {
     const entry = createGenUiToolEntry()
     const schema = await asSchema(entry.tool.inputSchema).jsonSchema

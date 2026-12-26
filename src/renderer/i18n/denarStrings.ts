@@ -1,5 +1,11 @@
 // Denar-specific UI additions use English fallback independently of upstream locale catalogs.
 export const denarStrings = {
+  'denar.draft.title': 'Writing draft',
+  'denar.draft.copy': 'Copy draft',
+  'denar.draft.reset': 'Reset',
+  'denar.draft.copied': 'Draft copied.',
+  'denar.draft.copy_error': 'Clipboard unavailable. Select and copy the text manually.',
+  'denar.draft.local': 'Edits are local to this view. Copy before leaving; the saved chat is unchanged.',
   'denar.project.new': 'New Project',
   'denar.smart.title': 'Smart Intelligence',
   'denar.smart.auto': 'Smart Auto',

@@ -27,6 +27,7 @@ import SiblingNavigator from '../list/SiblingNavigator'
 import {
   useMessageListActions,
   useMessageListEditingId,
+  useMessageListMeta,
   useMessageListItemActivityState,
   useMessageListSelection,
   useMessageListUiSelectors,
@@ -106,6 +107,9 @@ const MessageItemContent: FC<Omit<Props, 'messageParts'>> = ({
   const editPolicy = actions.canEditMessage?.(message)
   const hasEditCapability = editPolicy ?? !!actions.editMessage
   const isAssistantMessage = message.role === 'assistant'
+  const { aiUsageMessageKind } = useMessageListMeta()
+  const denarReading =
+    isAssistantMessage && aiUsageMessageKind !== 'agent-session' && !isHorizontalMultiModelLayout && !isGrouped
   const isUserMessage = message.role === 'user'
   const isTranslating = messageUi.isMessageTranslating?.(message.id) ?? false
   const canStartEditing =
@@ -148,7 +152,7 @@ const MessageItemContent: FC<Omit<Props, 'messageParts'>> = ({
     messageStyle === 'bubble' && isUserMessage && !isMultiSelectMode && !isDeliveredAgentMessage && !mcpWakeup
   const showAssistantFooterActions = showMenuBar && isAssistantMessage && message.isRunBoundary !== false
   const showUserFooterActions = showMenuBar && !isAssistantMessage && !isMultiSelectMode && !isUserBubbleMessage
-  const keepAssistantFooterVisible = isLatestAssistantMessage || isMessageMenuOpen
+  const keepAssistantFooterVisible = denarReading || isLatestAssistantMessage || isMessageMenuOpen
   const assistantFooterVisibilityClass = keepAssistantFooterVisible
     ? 'opacity-100'
     : 'opacity-0 transition-opacity duration-150 focus-within:opacity-100 has-[[data-slot=dropdown-menu-trigger][data-state=open]]:opacity-100 group-hover/message:opacity-100 no-hover:opacity-100'
@@ -353,6 +357,7 @@ const MessageItemContent: FC<Omit<Props, 'messageParts'>> = ({
         classNames({
           'message group/message transform-[translateZ(0)] relative flex w-full flex-col rounded-[10px] pt-2.5 pb-0 transition-colors duration-300 will-change-transform [&:hover_.menubar]:opacity-100 [&_.menubar.show]:opacity-100 [&_.menubar]:opacity-0 [&_.menubar]:transition-opacity [&_.menubar]:duration-200 [&_.menubar:focus-within]:opacity-100 no-hover:[&_.menubar]:opacity-100': true,
           'message-assistant': isAssistantMessage,
+          'denar-reading': denarReading,
           'message-user': isUserMessage && !isDeliveredAgentMessage,
           'message-delivered': isDeliveredAgentMessage,
           'message-system': message.role === 'system',

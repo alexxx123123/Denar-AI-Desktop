@@ -27,6 +27,8 @@ export interface AssembleSystemPromptInput {
   /** This request can execute web search: adds the picture guidance and a volatile local-date anchor. */
   webSearchEnabled?: boolean
   mcpInstructions?: string
+  draftPresentation?: boolean
+  compactInlineUi?: boolean
   /** Injectable clock for deterministic tests. */
   now?: Date
 }
@@ -56,13 +58,21 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
       {
         citableTools,
         webSearchEnabled,
-        genUiTool: tools && GEN_UI_TOOL_NAME in tools ? `\`${GEN_UI_TOOL_NAME}\`` : undefined
+        genUiTool: !input.compactInlineUi && tools && GEN_UI_TOOL_NAME in tools ? `\`${GEN_UI_TOOL_NAME}\`` : undefined
       },
       input.now
     )
   )
 
+  if (input.compactInlineUi && tools && GEN_UI_TOOL_NAME in tools)
+    sections.push(
+      'Use render_ui for the requested visual summary. Choose the available components; keep labels clear and never invent data.'
+    )
   if (input.mcpInstructions) sections.push(input.mcpInstructions)
+  if (input.draftPresentation)
+    sections.push(
+      'Put the finished standalone message in one fenced denar-draft block, as plain text. Do not include explanatory commentary inside the draft.'
+    )
 
   // Last, so a language named in the Assistant's own prompt above still wins.
   const replyLanguage = assistant ? getEffectiveAssistantLanguage(assistant) : null

@@ -86,8 +86,33 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
     classifySmartTask(parts) === 'greeting' ||
     isStandaloneArithmetic(parts) ||
     isProfileMemoryQuestion(text) ||
+    useDraftPresentation(parts) ||
     /^(?:explain|define|rewrite|rephrase|translate|compare|write (?:a |an )?(?:python|javascript|typescript) function|review your previous (?:python |javascript |typescript )?function)\b/i.test(
       text
     )
+  )
+}
+
+/** Rich display only: advanced interactive controls and unknown requests keep the complete catalog. */
+export function useCompactInlineUi(parts: readonly { type: string; text?: string }[]): boolean {
+  if (parts.length !== 1 || parts[0].type !== 'text') return false
+  const text = (parts[0].text ?? '').trim()
+  if (!text || text.length > 600) return false
+  if (
+    /\b(?:interactive|form|button|input|slider|select|checkbox|image|picture|photo|map|tabs|calculator|upload|attachment|file|link|previous|again)\b/i.test(
+      text
+    )
+  )
+    return false
+  return /\b(?:chart|graph|plot|visuali[sz]e|visual summary|progress bar|metrics dashboard|statistics card)\b/i.test(
+    text
+  )
+}
+
+/** The prompt opts into a local text editor only for clearly requested standalone writing. */
+export function useDraftPresentation(parts: readonly { type: string; text?: string }[]): boolean {
+  if (parts.length !== 1 || parts[0].type !== 'text') return false
+  return /^(?:rewrite professionally|rephrase professionally|(?:write|draft|compose) (?:a |an |the )?(?:professional )?(?:email|letter|message|memo|announcement))\b/i.test(
+    (parts[0].text ?? '').trim()
   )
 }

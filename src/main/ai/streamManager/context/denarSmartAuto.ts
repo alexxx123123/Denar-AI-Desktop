@@ -7,7 +7,14 @@ import { type Model, parseUniqueModelId, type UniqueModelId } from '@shared/data
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 import { isNonChatModel } from '@shared/utils/model'
 
-import { classifySmartTask, isStandaloneArithmetic, selectSmartEffort, shouldOmitInlineUi } from './denarSmartPolicy'
+import {
+  classifySmartTask,
+  isStandaloneArithmetic,
+  selectSmartEffort,
+  shouldOmitInlineUi,
+  useCompactInlineUi,
+  useDraftPresentation
+} from './denarSmartPolicy'
 
 const logger = loggerService.withContext('DenarSmartAuto')
 
@@ -67,6 +74,8 @@ export function routeSmartTurn(input: {
   const lean = automatic && input.allowLean && shouldOmitInlineUi(input.parts)
   const fullLean =
     lean && (input.allowFullLean ?? input.allowEconomy) && (task === 'greeting' || isStandaloneArithmetic(input.parts))
+  const compactUi = automatic && input.allowLean && !lean && useCompactInlineUi(input.parts)
+  const draftPresentation = automatic && input.allowLean && useDraftPresentation(input.parts)
   logger.info('Local routing decision', {
     task,
     changedModel: model.id !== input.model.id,
@@ -79,6 +88,8 @@ export function routeSmartTurn(input: {
     effort,
     lean,
     fullLean,
+    compactUi,
+    draftPresentation,
     receipt: { task, automatic, changedModel: model.id !== input.model.id, lean }
   }
 }

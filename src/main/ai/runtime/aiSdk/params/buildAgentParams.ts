@@ -69,6 +69,7 @@ import type { ServingCredentialReceipt } from '../../../provider/credential'
 import { resolveAiSdkProviderId, resolveEffectiveEndpoint } from '../../../provider/endpoint'
 import { resolveSdkConfig } from '../../../provider/sdkConfig'
 import { getReplayRouteId } from '../../../replay/routePolicy'
+import { createGenUiToolEntry } from '../../../tools/adapters/aiSdk/builtin/GenUiTool'
 import type { RequestContext } from '../../../tools/adapters/aiSdk/context'
 import { applyDeferExposition } from '../../../tools/adapters/aiSdk/exposition/applyDeferExposition'
 import { syncMcpToolsToRegistry } from '../../../tools/adapters/aiSdk/mcp/mcpTools'
@@ -425,7 +426,9 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             deferredEntries,
             citableTools,
             webSearchEnabled: finalWebToolRoutes.webSearch !== 'none',
-            mcpInstructions
+            mcpInstructions,
+            draftPresentation: request.draftPresentation,
+            compactInlineUi: request.compactInlineUi
           })
   // Only the application's own persistent chat receives profile memory; never probes or API callers.
   let sharedMemory = ''
@@ -667,21 +670,25 @@ export async function resolveTools(
   const paintingModel = isPluginToolEnabled(imagePlugin, 'generate_image')
     ? resolveConfiguredPaintingModel()
     : undefined
-  const selected = registry.selectActive({
-    assistant,
-    paintingModel: paintingModel ?? undefined,
-    browserEnabled,
-    computerUseEnabled,
-    genUiEnabled,
-    mcpToolIds,
-    mcpResourceServerIds,
-    hasFileAttachments,
-    hasPersistedOutputs,
-    canOffloadToolOutputs,
-    hasAnyKnowledgeBase,
-    knowledgeBaseIds,
-    webToolRoutes
-  })
+  const selected = registry
+    .selectActive({
+      assistant,
+      paintingModel: paintingModel ?? undefined,
+      browserEnabled,
+      computerUseEnabled,
+      genUiEnabled,
+      mcpToolIds,
+      mcpResourceServerIds,
+      hasFileAttachments,
+      hasPersistedOutputs,
+      canOffloadToolOutputs,
+      hasAnyKnowledgeBase,
+      knowledgeBaseIds,
+      webToolRoutes
+    })
+    .map((entry) =>
+      request.compactInlineUi && entry.name === GEN_UI_TOOL_NAME ? createGenUiToolEntry('compact') : entry
+    )
   // Client tools (no `execute`) from assistant-less callers; merged below so
   // they share the registry/defer-exposition path.
   const clientTools = request.callOverrides?.tools

@@ -10,6 +10,7 @@ import { isWin } from '@renderer/utils/platform'
 import { useChatMarkdownRenderContext } from './ChatMarkdownRenderContext'
 import CitationSup from './CitationSup'
 import CodeBlock from './CodeBlock'
+import { DenarDraftCard } from './DenarDraftCard'
 import Link from './Link'
 import { BARE_FILE_PATH_PROPERTY } from './plugins/rehypeBareFilePaths'
 
@@ -39,6 +40,8 @@ function ChatCodeRenderer(props: MarkdownRendererProps<'code'>) {
   const path = getCodeFilePath(code)
   if (path && isKnownNavigationPath(path)) return <NavigateToolInline input={{ path }} />
   if (path) return <ClickableFilePath path={code.text} />
+  if (code.language === 'denar-draft' && !isStreaming && !code.isIncomplete)
+    return <DenarDraftCard key={code.text} source={code.text} />
 
   return (
     <CodeBlock
@@ -56,7 +59,7 @@ function ChatPreRenderer({ node, children, ...props }: MarkdownRendererProps<'pr
   const className = codeChild?.properties.className
   const code = useMarkdownCode(children, Array.isArray(className) ? className.join(' ') : String(className ?? ''))
   // Ordinary code and raw HTML retain the pre surface's typography, whitespace and spacing.
-  if (codeChild && getCodeFilePath(code)) return <>{children}</>
+  if (codeChild && (getCodeFilePath(code) || code.language === 'denar-draft')) return <>{children}</>
   return (
     <pre style={{ overflow: 'visible' }} {...props}>
       {children}

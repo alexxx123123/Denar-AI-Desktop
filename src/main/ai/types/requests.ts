@@ -131,6 +131,10 @@ export interface AiChatRequest extends AiRequest {
   disableTools?: boolean
   /** Main-authored selective presentation policy, never a permission grant. */
   omitInlineUi?: boolean
+  /** Select the smaller visual-only schema for this main-authored turn. */
+  compactInlineUi?: boolean
+  /** Offer a native plain-text draft fence for explicit writing requests. */
+  draftPresentation?: boolean
 }
 
 /**

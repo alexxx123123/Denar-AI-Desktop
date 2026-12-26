@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest'
 import type { Model } from '@shared/data/types/model'
 import { usesApikoEndpoint } from '@shared/utils/denarPricing'
 
-import { classifySmartTask, selectSmartEffort, shouldOmitInlineUi } from '../denarSmartPolicy'
+import {
+  classifySmartTask,
+  selectSmartEffort,
+  shouldOmitInlineUi,
+  useCompactInlineUi,
+  useDraftPresentation
+} from '../denarSmartPolicy'
 
 const text = (text: string) => [{ type: 'text', text }]
 const model = {
@@ -71,5 +77,20 @@ describe('Denar local smart routing', () => {
     expect(usesApikoEndpoint({ responses: { baseUrl: 'https://api.apiko.app.example.com/v1' } })).toBe(false)
     expect(usesApikoEndpoint({ responses: { baseUrl: 'https://api.apiko.app@other.com/v1' } })).toBe(false)
     expect(usesApikoEndpoint(undefined)).toBe(false)
+  })
+})
+
+describe('Denar presentation routing', () => {
+  it('loads a compact visual catalog for a standalone chart, not normal text or interactive forms', () => {
+    expect(useCompactInlineUi(text('Show a chart of these statistics'))).toBe(true)
+    expect(useCompactInlineUi(text('Make a chart with interactive input controls'))).toBe(false)
+    expect(useCompactInlineUi(text('Show a chart of the attached file'))).toBe(false)
+    expect(useCompactInlineUi(text('Hi'))).toBe(false)
+  })
+  it('opts into editable drafts only for explicitly requested writing, not code', () => {
+    expect(useDraftPresentation(text('Rewrite professionally: Hi John'))).toBe(true)
+    expect(useDraftPresentation(text('Draft an email to John'))).toBe(true)
+    expect(useDraftPresentation(text('Rewrite this Python function'))).toBe(false)
+    expect(shouldOmitInlineUi(text('Draft an email to John'))).toBe(true)
   })
 })
