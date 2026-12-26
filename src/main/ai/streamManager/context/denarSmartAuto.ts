@@ -45,8 +45,9 @@ export function routeSmartTurn(input: {
   allowEconomy: boolean
   allowFullLean?: boolean
   allowLean: boolean
+  contextualSimple?: boolean
 }) {
-  const task = classifySmartTask(input.parts)
+  const task = input.contextualSimple ? 'simple' : classifySmartTask(input.parts)
   let model = input.model
   const automatic = input.selection === undefined || input.selection === 'default'
   // Same-provider only; never send a conversation to another provider or invalidate its cache.
@@ -71,7 +72,7 @@ export function routeSmartTurn(input: {
     }
   }
   const effort = selectSmartEffort(model, task, input.selection)
-  const lean = automatic && input.allowLean && shouldOmitInlineUi(input.parts)
+  const lean = automatic && input.allowLean && (input.contextualSimple || shouldOmitInlineUi(input.parts))
   const fullLean =
     lean && (input.allowFullLean ?? input.allowEconomy) && (task === 'greeting' || isStandaloneArithmetic(input.parts))
   const compactUi = automatic && input.allowLean && !lean && useCompactInlineUi(input.parts)

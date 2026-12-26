@@ -43,6 +43,20 @@ export default function AboutSettings() {
       setUpdating(false)
     }
   }
+  const [releaseStorage, setReleaseStorage] = useState<{ count: number; bytes: number }>()
+  const [storageBusy, setStorageBusy] = useState(false)
+  const [storageError, setStorageError] = useState('')
+  const refreshStorage = async (clean: boolean) => {
+    setStorageBusy(true)
+    setStorageError('')
+    try {
+      setReleaseStorage(await ipcApi.request('app.denar.storage', clean))
+    } catch {
+      setStorageError(t('denar.storage.error'))
+    } finally {
+      setStorageBusy(false)
+    }
+  }
   const { theme } = useTheme()
   const location = useLocation()
   const navigate = useNavigate()
@@ -92,6 +106,30 @@ export default function AboutSettings() {
             <span role="status" className="text-sm text-muted-foreground">
               {updateMessage}
             </span>
+          )}
+        </SettingRow>
+        <SettingRow className="flex-wrap gap-2">
+          <div className="flex-1">
+            <div className="font-medium">{t('denar.storage.title')}</div>
+            <div className="text-sm text-muted-foreground">
+              {releaseStorage
+                ? t('denar.storage.amount', {
+                    count: releaseStorage.count,
+                    size: (releaseStorage.bytes / 1073741824).toFixed(2)
+                  })
+                : t('denar.storage.note')}
+            </div>
+          </div>
+          <Button variant="outline" disabled={storageBusy} onClick={() => void refreshStorage(false)}>
+            {t('denar.storage.measure')}
+          </Button>
+          <Button variant="outline" disabled={storageBusy} onClick={() => void refreshStorage(true)}>
+            {t('denar.storage.clean')}
+          </Button>
+          {storageError && (
+            <p role="alert" className="text-sm text-destructive">
+              {storageError}
+            </p>
           )}
         </SettingRow>
         <SettingRow>

@@ -58,6 +58,7 @@ export function GoogleSyncSettings() {
     const next = await ipcApi.request('app.denar.google.status')
     setStatus(next)
     setLoaded(true)
+    window.dispatchEvent(new Event('denar-google-account-changed'))
   }
   useEffect(() => {
     void (async () => {

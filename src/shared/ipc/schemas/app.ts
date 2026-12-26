@@ -80,6 +80,10 @@ export const appRequestSchemas = {
   'app.denar.google.auto': defineRoute({ input: z.boolean(), output: z.void() }),
   'app.denar.google.restore': defineRoute({ input: z.string().regex(/^[A-Za-z0-9_-]+$/), output: z.void() }),
   'app.denar.update': defineRoute({ input: z.void(), output: z.string() }),
+  'app.denar.storage': defineRoute({
+    input: z.boolean(),
+    output: z.object({ count: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() })
+  }),
 
   'app.quit_confirmation.ack': defineRoute({
     input: z.object({ requestId: z.string().min(1) }),

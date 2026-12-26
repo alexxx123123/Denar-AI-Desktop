@@ -525,7 +525,13 @@ export class MainWindowService extends BaseService {
 
   public reportStartupState(windowId: string, phase: MainStartupState): void {
     const pending = this.pendingMainContent
-    if (pending && application.get('WindowManager').getWindow(windowId) === pending.window) pending.report(phase)
+    if (pending && application.get('WindowManager').getWindow(windowId) === pending.window) {
+      pending.report(phase)
+      if (phase === 'painted')
+        void import('@main/services/denar/prebuiltUpdate')
+          .then((module) => module.scheduleDenarReleaseCleanup())
+          .catch(() => undefined)
+    }
   }
 
   private setupWindowPresentation(main: BrowserWindow): void {

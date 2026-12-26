@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Popover, PopoverContent, PopoverTrigger } from '@cherrystudio/ui'
 import { useDataChange, useInfiniteFlatItems, useInfiniteQuery, useQuery } from '@renderer/data/hooks/useDataApi'
+import { openSettingsTab } from '@renderer/services/mainWindowNavigation'
 
 import { isHiddenPart } from '../blocks/messagePartPresentation'
 import { useMessageParts } from '../blocks/MessagePartsContext'
@@ -219,6 +220,14 @@ function AssistantTokenDetails({ message, showThroughput }: { message: MessageLi
           <dd>{formatTotals(loadedConversationCosts.totals, loadedConversationCosts.unpriced)}</dd>
         </div>
         <p className="text-muted-foreground">{t('denar.smart.cost_coverage')}</p>
+        {(dayUnpriced > 0 || monthUnpriced > 0 || loadedConversationCosts.unpriced > 0) && (
+          <button
+            type="button"
+            className="text-primary underline underline-offset-2"
+            onClick={() => openSettingsTab('/settings/provider')}>
+            {t('denar.smart.configure_pricing')}
+          </button>
+        )}
       </dl>
     </>
   )

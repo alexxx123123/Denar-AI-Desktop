@@ -309,3 +309,29 @@ describe('persistent automation kernel', () => {
     })
   })
 })
+
+it('converts a browser evaluate function to source text without changing the host validation boundary', async () => {
+  const calls: string[] = []
+  const host = context(async (domain, input) => {
+    const req = input as { name: string; args: { code?: string } }
+    if (domain !== 'browser') throw Error('Unexpected domain')
+    if (req.name === 'getTab') return { ok: true, value: { tabId: 'tab1' } }
+    if (req.name === 'evaluate') {
+      calls.push(req.args.code!)
+      return { ok: true, value: 'weather' }
+    }
+    throw Error('Unexpected operation')
+  })
+  const result = await createKernel().execute(
+    {
+      bootstrap: automationBootstrap(),
+      code: 'var tab = await browser.getTab(); await tab.evaluate(() => document.title); await tab.evaluate("document.title")'
+    },
+    host
+  )
+  expect(result.isError).not.toBe(true)
+  expect(calls).toHaveLength(2)
+  expect(calls[0]).toMatch(/document\.title/)
+  expect(calls[0]).toMatch(/\)\(\)$/)
+  expect(calls[1]).toBe('document.title')
+})

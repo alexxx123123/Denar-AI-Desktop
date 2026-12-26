@@ -41,6 +41,15 @@ export function isStandaloneWeather(parts: readonly { type: string; text?: strin
 export function isStandaloneDraft(parts: readonly { type: string; text?: string }[]): boolean {
   if (parts.length !== 1 || parts[0].type !== 'text') return false
   const text = (parts[0].text ?? '').trim()
+  // A literal inline draft is self-contained; references to outside content are not.
+  const inline = /^(?:rewrite|rephrase)(?: professionally| politely)?\s*:\s*(.+)$/is.exec(text)?.[1]
+  if (
+    inline &&
+    inline.length <= 1600 &&
+    /[\p{L}]/u.test(inline) &&
+    !/\b(?:previous|earlier|above|below|attached|as discussed|same as|based on|the following document)\b/i.test(inline)
+  )
+    return true
   return (
     text.length <= 240 &&
     /^(?:write|draft|compose) (?:a |an )?(?:professional |polite )?(?:email|message|letter) (?:asking|to) [\p{L}][\p{L} .'-]{0,50} to (?:send|provide|confirm|share|submit|finish|review) (?:me )?(?:the |a |my )?(?:report|document|update|feedback|information)(?: (?:by )?(?:today|tomorrow|this week|next week|as soon as possible))?[.!?]?$/iu.test(
@@ -67,13 +76,36 @@ export function isTextComparisonFollowup(parts: readonly { type: string; text?: 
   )
 }
 
-export type SmartContextMode = 'standalone' | 'text-followup'
+/** Locally recognized retrospective questions; no external fact retrieval is required. */
+export function isConversationRecall(parts: readonly { type: string; text?: string }[]): boolean {
+  return (
+    parts.length === 1 &&
+    parts[0].type === 'text' &&
+    /^what [\p{L}\d -]{2,56} did we (?:compare|discuss|mention|review|choose|talk about) (?:earlier|before|previously|in this chat)[?.!]?$/iu.test(
+      (parts[0].text ?? '').trim()
+    )
+  )
+}
+
+// A short date continuation is only classified as simple when its antecedent is identified.
+export function isTemporalFollowup(parts: readonly { type: string; text?: string }[]): boolean {
+  return (
+    parts.length === 1 &&
+    parts[0].type === 'text' &&
+    /^(?:what about|and|how about) (?:today|tomorrow|tonight|this (?:morning|afternoon|evening|weekend)|next week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)[?.!]?$/i.test(
+      (parts[0].text ?? '').trim()
+    )
+  )
+}
+
+export type SmartContextMode = 'standalone' | 'text-followup' | 'recall' | 'temporal-followup'
 
 export function selectSmartContextMode(
   parts: readonly { type: string; text?: string }[]
 ): SmartContextMode | undefined {
   if (isStandaloneArithmetic(parts) || isStandaloneDraft(parts) || isStandaloneWeather(parts)) return 'standalone'
   if (isTextComparisonFollowup(parts)) return 'text-followup'
+  if (isConversationRecall(parts)) return 'recall'
   return undefined
 }
 
@@ -89,6 +121,7 @@ export function classifySmartTask(parts: readonly { type: string; text?: string 
     return 'greeting'
   if (isProfileMemoryQuestion(text) || isStandaloneMemoryCommand(text)) return 'simple'
   if (isStandaloneArithmetic(parts) || isStandaloneWeather(parts) || isStandaloneDraft(parts)) return 'simple'
+  if (isConversationRecall(parts)) return 'simple'
   if (isTextComparisonFollowup(parts)) return 'complex'
   if (/\b(?:previous|again|still broken|regression|debug|fix (?:it|the error)|review.*(?:bug|function))\b/i.test(text))
     return 'recovery'
@@ -149,6 +182,7 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
     isStandaloneArithmetic(parts) ||
     isStandaloneWeather(parts) ||
     isTextComparisonFollowup(parts) ||
+    isConversationRecall(parts) ||
     isProfileMemoryQuestion(text) ||
     isStandaloneMemoryCommand(text) ||
     useDraftPresentation(parts) ||

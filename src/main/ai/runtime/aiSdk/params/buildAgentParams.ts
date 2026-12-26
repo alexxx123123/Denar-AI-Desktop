@@ -213,6 +213,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       ? NO_WEB_TOOL_ROUTES
       : await resolveRequestWebToolRoutes(model, provider, assistant, {
           endpointType: resolvedEndpoint.endpointType,
+          smartPublicLookup: request.smartPublicLookup === true && toolSignals?.browserEnabled === true,
           hasFunctionToolSignals: toolSignals
             ? toolSignals.browserEnabled === true ||
               toolSignals.computerUseEnabled === true ||
@@ -654,6 +655,7 @@ async function resolveRequestToolSignals(
       request.conversation.topicId &&
       assistant &&
       request.contextOwner !== 'caller' &&
+      !request.smartPublicLookup &&
       isAutomationSurfaceEnabled(computerUsePlugin)
     ),
     // Conversations only: a caller without a topic has no message list to draw the UI in, and a
@@ -774,23 +776,31 @@ async function resolveRequestWebToolRoutes(
     endpointType: EndpointType | undefined
     hasFunctionToolSignals: boolean
     reasoningEffort: string | undefined
+    smartPublicLookup?: boolean
   }
 ): Promise<WebToolRoutes> {
   if (!assistant) return NO_WEB_TOOL_ROUTES
 
   const preferenceService = application.get('PreferenceService')
-  const clientWebToolsEnabled = assistant.settings.enableWebSearch === true
+  const explicitWeb = assistant.settings.enableWebSearch === true
+  const configuredSearch = preferenceService.get('chat.web_search.default_search_keywords_provider')
+  const automaticPublicSearch =
+    requestContext.smartPublicLookup === true &&
+    (configuredSearch === 'exa-mcp' || configuredSearch === 'duckduckgo') &&
+    isBuiltinEnabled(webPlugin.id)
   const [clientSearchAvailable, clientFetchAvailable] =
-    clientWebToolsEnabled && isBuiltinEnabled(webPlugin.id)
+    (explicitWeb || automaticPublicSearch) && isBuiltinEnabled(webPlugin.id)
       ? await Promise.all([
           isPluginToolEnabled(webPlugin, 'web_search') && resolveClientWebCapabilityAvailability('searchKeywords'),
-          isPluginToolEnabled(webPlugin, 'web_fetch') && resolveClientWebCapabilityAvailability('fetchUrls')
+          explicitWeb &&
+            isPluginToolEnabled(webPlugin, 'web_fetch') &&
+            resolveClientWebCapabilityAvailability('fetchUrls')
         ])
       : [false, false]
-  const modelToolsPreferred = preferenceService.get('chat.web_search.model_tools_preferred')
+  const modelToolsPreferred = !automaticPublicSearch && preferenceService.get('chat.web_search.model_tools_preferred')
 
   return resolveWebToolRoutes(model, provider, {
-    webSearchEnabled: clientWebToolsEnabled,
+    webSearchEnabled: explicitWeb || (automaticPublicSearch && clientSearchAvailable),
     clientSearchAvailable,
     clientFetchAvailable,
     modelToolsPreferred,

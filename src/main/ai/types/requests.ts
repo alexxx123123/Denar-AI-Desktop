@@ -135,6 +135,8 @@ export interface AiChatRequest extends AiRequest {
   compactInlineUi?: boolean
   /** Offer a native plain-text draft fence for explicit writing requests. */
   draftPresentation?: boolean
+  /** Main-authored public-fact lookup; can reuse a keyless search surface when browser access is already enabled. */
+  smartPublicLookup?: boolean
 }
 
 /**

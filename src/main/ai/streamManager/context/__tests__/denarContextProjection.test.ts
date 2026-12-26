@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { CompactionRow } from '../compaction'
-import { projectSmartHistory } from '../denarContextProjection'
+import { contextualSmartMode, projectSmartHistory } from '../denarContextProjection'
 
 const user = (id: string, text: string): CompactionRow => ({ id, role: 'user', parts: [{ type: 'text', text }] })
 const research: CompactionRow = {
@@ -77,5 +77,48 @@ describe('Denar transient context projection', () => {
 
   it('never projects an ambiguous follow-up', () => {
     expect(projectSmartHistory([research, user('u2', 'What about the other one?')], 'standalone')).toBeUndefined()
+  })
+})
+
+describe('V0.2.7 relevant context', () => {
+  const weatherUser = user('w1', 'What is the weather like in Skopje?')
+  const weatherAnswer: CompactionRow = {
+    id: 'w2',
+    role: 'assistant',
+    parts: [
+      { type: 'tool-automation_repl', state: 'output-error', errorText: 'invalid argument' },
+      { type: 'tool-automation_repl', state: 'output-available', output: 'browser documentation '.repeat(7000) },
+      { type: 'text', text: 'Skopje is cloudy today, 6 degrees.' }
+    ]
+  }
+  it('rewrites a complete inline email without old web traces', () => {
+    const latest = user('new', 'Rewrite professionally: Hi John, please send me the report tomorrow.')
+    expect(
+      projectSmartHistory(
+        [user('u1', 'Compare Samsung phones'), research, weatherUser, weatherAnswer, latest],
+        'standalone'
+      )
+    ).toEqual([latest])
+  })
+  it('identifies a temporal follow-up and keeps only the recent weather exchange', () => {
+    const latest = user('new', 'What about tomorrow?')
+    const earlier = [user('u1', 'Compare Samsung phones'), research, weatherUser, weatherAnswer]
+    expect(contextualSmartMode(latest.parts, earlier)).toBe('temporal-followup')
+    expect(projectSmartHistory([...earlier, latest], 'temporal-followup')).toEqual([
+      weatherUser,
+      { ...weatherAnswer, parts: [weatherAnswer.parts[2]] },
+      latest
+    ])
+    expect(contextualSmartMode(latest.parts, earlier.slice(0, 2))).toBeUndefined()
+  })
+  it('recalls the relevant phone exchange without transmitting unrelated weather or writing', () => {
+    const latest = user('new', 'What phones did we compare earlier?')
+    const first = user('u1', 'Compare Samsung phones')
+    expect(projectSmartHistory([first, research, weatherUser, weatherAnswer, latest], 'recall')).toEqual([
+      first,
+      { ...research, parts: [research.parts.at(-1)] },
+      latest
+    ])
+    expect(projectSmartHistory([weatherUser, weatherAnswer, latest], 'recall')).toBeUndefined()
   })
 })

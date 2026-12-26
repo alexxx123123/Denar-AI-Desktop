@@ -97,8 +97,10 @@ jobs:
           "Runtime cache hit: ${{ steps.runtime-cache.outputs.cache-hit }}" >> $env:GITHUB_STEP_SUMMARY
       - name: Test Denar account isolation
         run: pnpm test:main src/main/ipc/handlers/__tests__/cherryCloud.test.ts src/main/ipc/handlers/__tests__/cherryin.test.ts src/main/services/denar/__tests__/googleDrive.test.ts src/main/services/denar/__tests__/chatSync.test.ts src/main/services/denar/__tests__/branding.test.ts src/main/data/services/__tests__/TopicService.test.ts src/main/ai/memory/__tests__/sharedProfileMemory.test.ts src/main/ai/runtime/piDurable/denarLeanGreeting.test.ts src/main/ai/runtime/piDurable/PiTurnUsage.test.ts src/main/ai/streamManager/context/__tests__/denarSmartPolicy.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/toolLoopTermination.test.ts src/main/ai/runtime/aiSdk/params/__tests__/buildAgentParams.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/GenUiTool.test.ts src/main/ai/streamManager/context/__tests__/PersistentChatContextProvider.test.ts src/main/ai/utils/__tests__/usageNormalize.test.ts src/main/data/services/__tests__/ModelService.test.ts src/main/ai/runtime/piDurable/durablePromptPreview.test.ts src/main/data/db/seeding/seeders/__tests__/DenarBuiltinBrandingSeeder.test.ts
+      - name: Test context budgets and browser compatibility
+        run: pnpm test:main src/main/ai/streamManager/context/__tests__/denarContextProjection.test.ts src/main/services/automation/__tests__/AutomationKernel.test.ts
       - name: Test conversation mode and context display
-        run: pnpm test:renderer src/renderer/components/chat/DenarConversationMode.test.tsx src/renderer/components/chat/agent/__tests__/AgentContextUsageSummary.test.tsx src/renderer/components/composer/variants/__tests__/ChatComposer.test.tsx src/renderer/pages/home/Tabs/components/topics/__tests__/Topics.test.tsx src/renderer/components/__tests__/ModelSpeedControl.ui.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokenDetailsCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokens.test.tsx src/renderer/components/chat/messages/frame/__tests__/messagePerformance.test.ts src/renderer/components/chat/messages/markdown/__tests__/DenarDraftCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageMenuBar.editAffordance.test.tsx
+        run: pnpm test:renderer src/renderer/hooks/__tests__/useDenarGoogleAccount.test.tsx src/renderer/components/chat/DenarConversationMode.test.tsx src/renderer/components/chat/agent/__tests__/AgentContextUsageSummary.test.tsx src/renderer/components/composer/variants/__tests__/ChatComposer.test.tsx src/renderer/pages/home/Tabs/components/topics/__tests__/Topics.test.tsx src/renderer/components/__tests__/ModelSpeedControl.ui.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokenDetailsCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokens.test.tsx src/renderer/components/chat/messages/frame/__tests__/messagePerformance.test.ts src/renderer/components/chat/messages/markdown/__tests__/DenarDraftCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageMenuBar.editAffordance.test.tsx
       - name: Test chart readability
         run: pnpm exec vitest run --project ui packages/ui/src/components/composites/chart/charts/__tests__/build-cartesian-option.test.ts
       - name: Test graceful update restart
@@ -188,7 +190,7 @@ jobs:
           $exe | Get-FileHash -Algorithm SHA256 | Format-Table | Out-String >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
-          name: denar-ai-v0.2.6-windows-test-x64
+          name: denar-ai-v0.2.7-windows-test-x64
           path: dist/win-unpacked/
           if-no-files-found: error
           retention-days: 7
@@ -241,7 +243,7 @@ jobs:
             Write-Warning "Incremental packaging unavailable; publishing complete build only."
             $assets = @()
           }
-          gh release create $tag $archive --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Denar AI V0.2.6 Windows test build ($env:GITHUB_RUN_ID)" --notes "Verified unpacked Windows x64 build from denar-dev. No installer. Incremental assets when beneficial." --prerelease
+          gh release create $tag $archive --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Denar AI V0.2.7 Windows test build ($env:GITHUB_RUN_ID)" --notes "Verified unpacked Windows x64 build from denar-dev. No installer. Incremental assets when beneficial." --prerelease
           if ($LASTEXITCODE -ne 0) { throw 'Portable release upload failed.' }
           if ($assets.Count -gt 0) {
             try {

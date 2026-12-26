@@ -1,4 +1,9 @@
-import { selectSmartContextMode, type SmartContextMode } from '@shared/ai/denarSmartPolicy'
+import {
+  isStandaloneWeather,
+  isTemporalFollowup,
+  selectSmartContextMode,
+  type SmartContextMode
+} from '@shared/ai/denarSmartPolicy'
 
 import type { CompactionRow } from './compaction'
 
@@ -22,9 +27,82 @@ function isResearchTool(part: CompactionRow['parts'][number]): boolean {
   return researchTools.has(part.type === 'dynamic-tool' ? 'tool-' + part.toolName : part.type)
 }
 
+function finalText(row: CompactionRow): CompactionRow | undefined {
+  const lastTool = row.parts.findLastIndex(isResearchTool)
+  const parts = row.parts.slice(lastTool + 1).filter((part) => part.type === 'text' && part.text?.trim())
+  return parts.length ? { ...row, parts } : undefined
+}
+
+function textOf(row: CompactionRow): string {
+  return row.parts
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text ?? '')
+    .join(' ')
+}
+
+const genericWords = new Set([
+  'what',
+  'which',
+  'did',
+  'we',
+  'the',
+  'are',
+  'was',
+  'were',
+  'earlier',
+  'before',
+  'previously',
+  'compare',
+  'discuss',
+  'mention',
+  'review',
+  'choose',
+  'talk',
+  'about',
+  'this',
+  'chat',
+  'going',
+  'back',
+  'returning',
+  'best',
+  'why',
+  'has',
+  'one',
+  'model',
+  'option',
+  'and',
+  'with',
+  'from'
+])
+function terms(text: string): string[] {
+  return [
+    ...new Set(
+      (text.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [])
+        .map((word) => word.replace(/s$/, ''))
+        .filter((word) => !genericWords.has(word))
+    )
+  ]
+}
+
+/** Only infer a short temporal follow-up when an immediately preceding weather turn is identifiable. */
+export function contextualSmartMode(
+  parts: CompactionRow['parts'],
+  earlier: CompactionRow[]
+): SmartContextMode | undefined {
+  const direct = selectSmartContextMode(parts)
+  if (direct) return direct
+  if (!isTemporalFollowup(parts)) return undefined
+  const prior = earlier.at(-2)
+  const answer = earlier.at(-1)
+  if (prior?.role === 'user' && answer?.role === 'assistant' && isStandaloneWeather(prior.parts) && finalText(answer))
+    return 'temporal-followup'
+  return undefined
+}
+
 export function projectSmartHistory(rows: CompactionRow[], mode: SmartContextMode): CompactionRow[] | undefined {
   const latest = rows.at(-1)
-  if (!latest || latest.role !== 'user' || selectSmartContextMode(latest.parts) !== mode) return undefined
+  if (!latest || latest.role !== 'user' || contextualSmartMode(latest.parts, rows.slice(0, -1)) !== mode)
+    return undefined
   const earlier = rows.slice(0, -1)
   if (
     earlier.some(
@@ -36,13 +114,36 @@ export function projectSmartHistory(rows: CompactionRow[], mode: SmartContextMod
         (row.role === 'assistant' &&
           row.parts.some((part) =>
             part.type.startsWith('tool-') || part.type === 'dynamic-tool'
-              ? !isResearchTool(part) || part.state !== 'output-available'
+              ? !isResearchTool(part) || !['output-available', 'output-error'].includes(String(part.state))
               : !['text', 'reasoning', 'step-start'].includes(part.type)
           ))
     )
   )
     return undefined
   if (mode === 'standalone') return [latest]
+  if (mode === 'temporal-followup') {
+    const previous = earlier.at(-2)!
+    const answer = finalText(earlier.at(-1)!)
+    return answer ? [previous, answer, latest] : undefined
+  }
+  if (mode === 'recall') {
+    const query = terms(textOf(latest))
+    const matches: CompactionRow[][] = []
+    for (let i = 0; i + 1 < earlier.length; i++) {
+      const user = earlier[i],
+        assistant = earlier[i + 1]
+      if (user.role !== 'user' || assistant.role !== 'assistant') continue
+      const answer = finalText(assistant)
+      if (!answer) continue
+      const evidence = new Set(terms(textOf(user) + ' ' + textOf(answer)))
+      if (query.some((word) => evidence.has(word))) matches.push([user, answer])
+    }
+    // Ambiguous or oversized recall falls back instead of silently excluding evidence.
+    if (!matches.length || matches.length > 3) return undefined
+    const selected = matches.flat()
+    if (selected.reduce((n, row) => n + textOf(row).length, 0) > 16000) return undefined
+    return [...selected, latest]
+  }
 
   // Keep all previous user questions and final assistant text. Do not forward
   // old calls/results, which would reintroduce unrelated browser page payloads.

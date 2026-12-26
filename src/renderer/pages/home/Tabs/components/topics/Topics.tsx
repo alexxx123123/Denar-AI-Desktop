@@ -223,6 +223,14 @@ export function Topics({
   const { t } = useTranslation()
   const clearTopicMessages = useClearTopicMessages()
   const isRightPanel = presentation === 'right-panel'
+  const [projectsOnly, setProjectsOnly] = useState(
+    () => !isRightPanel && sessionStorage.getItem('denar.projects') === '1'
+  )
+  useEffect(() => {
+    const update = () => setProjectsOnly(!isRightPanel && sessionStorage.getItem('denar.projects') === '1')
+    window.addEventListener('denar-projects-changed', update)
+    return () => window.removeEventListener('denar-projects-changed', update)
+  }, [isRightPanel])
   const tabs = useOptionalTabsContext()
   const conversationNav = useConversationNavigation('assistants')
   const isWindowFrame = useWindowFrame().mode === 'window'
@@ -264,7 +272,7 @@ export function Topics({
     rejectPendingActions: rejectPendingTopicImageActions
   })
   const exportMenuOptions = useConversationExportMenuOptions()
-  const displayMode = isRightPanel ? 'time' : (topicDisplayMode ?? 'time')
+  const displayMode = isRightPanel || projectsOnly ? 'time' : (topicDisplayMode ?? 'time')
   const defaultGroupVisibleCount = isRightPanel
     ? Number.POSITIVE_INFINITY
     : displayMode === 'time'
@@ -1033,8 +1041,13 @@ export function Topics({
       (isAssistantsLoading || (isGroupGrouping && isAssistantGroupsLoading) || isAssistantPinsLoading))
   const listLoading = historyLoading || metadataLoading
   const visibleFilteredTopics = useMemo(
-    () => (metadataLoading ? [] : filteredTopics),
-    [filteredTopics, metadataLoading]
+    () =>
+      metadataLoading
+        ? []
+        : projectsOnly
+          ? filteredTopics.filter((topic) => topic.groupId && topicGroupById.has(topic.groupId))
+          : filteredTopics,
+    [filteredTopics, metadataLoading, projectsOnly, topicGroupById]
   )
   const listStatus = listError
     ? 'error'
@@ -1974,7 +1987,7 @@ export function Topics({
         status={listStatus}
         selectedId={hasActiveCenterSurface ? null : activeTopic?.id}
         groupBy={topicGroupByForDisplay}
-        groupSeeds={topicGroupSeeds}
+        groupSeeds={projectsOnly ? topicGroupSeeds.filter((group) => isTopicCustomGroupId(group.id)) : topicGroupSeeds}
         sectionBy={topicSectionBy}
         collapsedState={collapsedTopicState}
         revealRequest={revealRequest}
@@ -2008,7 +2021,14 @@ export function Topics({
         onReorder={handleTopicReorder}
         onCollapsedStateChange={handleTopicCollapsedStateChange}>
         <ResourceList.Header>
-          {isRightPanel ? (
+          {projectsOnly ? (
+            <ResourceList.HeaderItem
+              type="button"
+              icon={<Plus />}
+              label={t('denar.project.new')}
+              onClick={() => handleOpenCreateGroupDialog()}
+            />
+          ) : isRightPanel ? (
             <ResourceList.Search
               aria-label={t('chat.topics.search.title')}
               placeholder={t('chat.topics.search.placeholder')}

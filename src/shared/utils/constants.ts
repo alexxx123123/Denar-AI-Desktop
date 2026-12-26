@@ -4,7 +4,7 @@ export const GB = 1024 * MB
 
 export const APP_NAME = 'Denar AI'
 // Keep the upstream compatibility version for backup and database checks.
-export const DENAR_RELEASE = '0.2.6'
+export const DENAR_RELEASE = '0.2.7'
 
 /** Rebrand app text while preserving explicit upstream references and third-party product names. */
 export function denarBrandText(key: string, value: string): string {

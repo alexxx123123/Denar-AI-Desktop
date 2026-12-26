@@ -13,7 +13,11 @@ export function automationBootstrap(): string {
       getAXState: (options = {}) => invoke('browser', 'getAXState', options, target),
       getScreenshot: (options = {}) => invoke('browser', 'getScreenshot', options, target),
       goto: url => invoke('browser', 'goto', {url}, target),
-      evaluate: code => invoke('browser', 'evaluate', {code}, target),
+      evaluate: code => {
+        const source = typeof code === 'function' ? '(' + Function.prototype.toString.call(code) + ')()' : code;
+        if (typeof source !== 'string' || !source.trim()) throw new TypeError('browser.evaluate expects JavaScript source text or a zero-argument function');
+        return invoke('browser', 'evaluate', {code: source}, target);
+      },
       goBack: () => invoke('browser', 'goBack', {}, target),
       goForward: () => invoke('browser', 'goForward', {}, target),
       waitFor: options => invoke('browser', 'waitFor', options, target),

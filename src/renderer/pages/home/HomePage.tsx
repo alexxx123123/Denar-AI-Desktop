@@ -86,6 +86,11 @@ const HomePage: FC = () => {
   const [topicDisplayMode, setTopicDisplayMode] = usePreference('topic.tab.display_mode')
   const [panePosition, setPanePosition] = usePreference('topic.tab.position')
   const isClassicTopicLayout = topicDisplayMode === 'assistant'
+  useEffect(() => {
+    if (localStorage.getItem('denar.navigation.v027')) return
+    localStorage.setItem('denar.navigation.v027', '1')
+    if (topicDisplayMode === 'assistant') void setTopicDisplayMode('time')
+  }, [topicDisplayMode, setTopicDisplayMode])
   const [assistantPickerOpen, setAssistantPickerOpen] = useState(false)
 
   const routeSearch = chatRouteApi.useSearch<AppRouter>()

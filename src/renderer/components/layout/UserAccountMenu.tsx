@@ -26,6 +26,7 @@ import { usePersistCache } from '@data/hooks/useCache'
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
 import useAvatar from '@renderer/hooks/useAvatar'
+import { useDenarGoogleAccount } from '@renderer/hooks/useDenarGoogleAccount'
 
 import { useNotificationCenter } from '../NotificationCenter'
 import { getSidebarLayout, normalizeSidebarWidth, type SidebarUser } from '../Sidebar'
@@ -38,12 +39,14 @@ const logger = loggerService.withContext('UserAccountMenu')
 export function useAccountTrigger(mode: 'sidebar' | 'tabs') {
   const { t } = useTranslation()
   const [userName] = usePreference('app.user.name')
-  const avatar = useAvatar()
+  const localAvatar = useAvatar()
+  const google = useDenarGoogleAccount()
+  const avatar = google?.avatar || localAvatar
   const hasUnread = useNotificationCenter()?.hasUnread
   const descriptionId = useId()
   const description = hasUnread ? t('notification.center.unread') : ''
   const user: SidebarUser = {
-    name: userName || t('chat.user', { defaultValue: t('export.user', { defaultValue: 'User' }) }),
+    name: google?.name || userName || t('chat.user', { defaultValue: t('export.user', { defaultValue: 'User' }) }),
     avatar,
     indicator: description ? (
       <span className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-destructive">

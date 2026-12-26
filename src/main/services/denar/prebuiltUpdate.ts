@@ -8,6 +8,29 @@ import { lstatSync, readFileSync, realpathSync } from 'original-fs'
 import { application } from '@application'
 
 let updateRunning = false
+let cleanupScheduled = false
+
+/** Startup-only cleanup uses the app's own runner, not a renderer-supplied path. */
+export function scheduleDenarReleaseCleanup(): void {
+  if (cleanupScheduled || process.platform !== 'win32' || process.arch !== 'x64' || !app.isPackaged) return
+  cleanupScheduled = true
+  const timer = setTimeout(() => {
+    const script = path.join(process.resourcesPath, 'denar-updater', 'launcher.mjs')
+    if (!existsSync(script)) return
+    const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    delete env.NODE_OPTIONS
+    const child = spawn(process.execPath, [script, '--prune-after-startup'], {
+      env,
+      cwd: path.dirname(process.execPath),
+      windowsHide: true,
+      detached: true,
+      stdio: 'ignore'
+    })
+    child.on('error', (error) => updateLog('Release cleanup unavailable: ' + error.message))
+    child.unref()
+  }, 15_000)
+  timer.unref()
+}
 
 function updateLog(message: string) {
   try {
@@ -19,6 +42,51 @@ function updateLog(message: string) {
   } catch {
     // Diagnostics must never block an update.
   }
+}
+
+export async function denarReleaseStorage(clean = false): Promise<{ count: number; bytes: number }> {
+  if (process.platform !== 'win32' || process.arch !== 'x64' || !app.isPackaged) return { count: 0, bytes: 0 }
+  const script = path.join(process.resourcesPath, 'denar-updater', 'launcher.mjs')
+  if (!existsSync(script)) throw new Error('Bundled Denar updater was not found.')
+  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+  delete env.NODE_OPTIONS
+  const run = (arg: string) =>
+    new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, [script, arg], {
+        env,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore']
+      })
+      let text = ''
+      child.stdout.on('data', (chunk: Buffer) => {
+        text = (text + chunk.toString()).slice(-8192)
+      })
+      const timer = setTimeout(() => {
+        child.kill()
+        reject(new Error('Storage operation timed out'))
+      }, 120_000)
+      child.once('error', (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+      child.once('close', (code) => {
+        clearTimeout(timer)
+        if (code === 0) resolve(text)
+        else reject(new Error('Storage operation failed'))
+      })
+    })
+  if (clean) await run('--prune-after-startup')
+  const result = (await run('--storage-status')).split(/\r?\n/).find((line) => line.startsWith('DENAR_STORAGE_RESULT:'))
+  if (!result) throw new Error('Storage status unavailable')
+  const status = JSON.parse(result.slice('DENAR_STORAGE_RESULT:'.length))
+  if (
+    !Number.isSafeInteger(status.count) ||
+    status.count < 0 ||
+    !Number.isSafeInteger(status.bytes) ||
+    status.bytes < 0
+  )
+    throw new Error('Invalid storage status')
+  return { count: status.count, bytes: status.bytes }
 }
 
 export async function checkDenarUpdate(): Promise<string> {

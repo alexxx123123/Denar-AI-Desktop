@@ -318,6 +318,83 @@ async function install(a, base) {
     return {dir:final,artifact:a}
   } finally { fs.rmSync(temp,{recursive:true,force:true}) }
 }
+// Prune only after a packaged app has reached its painted startup milestone.
+function runningReleaseDirs() {
+  const result=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+    "$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter \"Name = 'Denar AI.exe'\") | ForEach-Object { if (-not $_.ExecutablePath) { throw 'Unknown process path' }; $_.ExecutablePath } | ConvertTo-Json -Compress"],
+    { encoding:'utf8',windowsHide:true,timeout:15000,maxBuffer:1024*1024 })
+  if(result.status!==0 || !result.stdout.trim()) throw Error('Cannot verify running application paths')
+  const entries=JSON.parse(result.stdout)
+  const paths=Array.isArray(entries)?entries:[entries]
+  if(!paths.length || paths.some(p=>typeof p!=='string'||!path.isAbsolute(p))) throw Error('Incomplete running application paths')
+  return paths.map(p=>path.dirname(p))
+}
+const canonical=p=>path.resolve(p).toLowerCase()
+function pruneVerifiedReleases(root,currentDir,runningDirs,remove=dir=>fs.rmSync(dir,{recursive:true,force:false})) {
+  const caches=cacheList(root)
+  const current=caches.find(c=>canonical(c.dir)===canonical(currentDir))
+  if(!current||!runningDirs.some(dir=>canonical(dir)===canonical(currentDir))) return {removed:0,bytes:0,kept:caches.length}
+  const currentKey=canonical(current.dir)
+  // Keep the current version, one previous verified version, any staged newer build,
+  // and every running build. Prefer safety to a strict disk quota.
+  const previous=caches.find(c=>canonical(c.dir)!==currentKey&&!newer(c.artifact,current.artifact))
+  const protectedDirs=new Set([currentKey,...runningDirs.map(canonical),...(previous?[canonical(previous.dir)]:[])])
+  let removed=0,bytes=0
+  for(const c of caches) {
+    if(protectedDirs.has(canonical(c.dir))||newer(c.artifact,current.artifact)) continue
+    if(path.dirname(path.resolve(c.dir))!==path.resolve(root)||!readCache(c.dir)) continue
+    try {
+      const size=directoryBytes(c.dir)
+      remove(c.dir)
+      removed++;bytes+=size
+    } catch(e) { log('Release cleanup skipped '+path.basename(c.dir)+': '+e.message) }
+  }
+  return {removed,bytes,kept:caches.length-removed}
+}
+function directoryBytes(dir) {
+  let size=0
+  for(const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+    if(entry.isSymbolicLink()) continue
+    const file=path.join(dir,entry.name)
+    if(entry.isDirectory()) size+=directoryBytes(file)
+    else if(entry.isFile()) size+=fs.statSync(file).size
+  }
+  return size
+}
+function pruneAfterStartup() {
+  const l=lock()
+  if(!l) { log('Release cleanup postponed: update in progress.'); return }
+  try {
+    const current=path.dirname(process.execPath)
+    const result=pruneVerifiedReleases(RELEASES,current,runningReleaseDirs(),dir=>{
+      if(runningReleaseDirs().some(p=>canonical(p)===canonical(dir))) throw Error('Release is running')
+      // Rename atomically before removal so a concurrent launcher cannot start a partially deleted release.
+      const quarantine=path.join(RELEASES,'.prune-'+path.basename(dir))
+      if(fs.existsSync(quarantine)) throw Error('Existing quarantine')
+      fs.renameSync(dir,quarantine)
+      try {
+        if(runningReleaseDirs().some(p=>[canonical(dir),canonical(quarantine)].includes(canonical(p)))) {
+          fs.renameSync(quarantine,dir)
+          throw Error('Release became active')
+        }
+      } catch(e) {
+        if(fs.existsSync(quarantine)&&!fs.existsSync(dir)) fs.renameSync(quarantine,dir)
+        throw e
+      }
+      fs.rmSync(quarantine,{recursive:true,force:false})
+    })
+    // Normal installs already delete their staging directory. Only abandon stale staging dirs under the lock.
+    for(const entry of fs.readdirSync(RELEASES,{withFileTypes:true})) {
+      if(!entry.isDirectory()||entry.isSymbolicLink()||!/^\.stage-[a-z0-9]{6}$/i.test(entry.name)) continue
+      const stage=path.join(RELEASES,entry.name)
+      if(Date.now()-fs.lstatSync(stage).mtimeMs>24*60*60*1000) {
+        try { fs.rmSync(stage,{recursive:true,force:false}) } catch(e) { log('Staging cleanup skipped: '+e.message) }
+      }
+    }
+    log('Release cleanup: '+result.removed+' obsolete builds, '+Math.round(result.bytes/1048576)+' MiB reclaimed; '+result.kept+' kept.')
+  } catch(e) { log('Release cleanup postponed: '+e.message) }
+  finally { fs.rmSync(l,{force:true}) }
+}
 async function launchCached(c) {
   if(!readCache(c.dir)) throw Error('Cached build incomplete')
   const env={...process.env}
@@ -404,6 +481,12 @@ function startBackground() {
 async function main() {
   if(process.platform!=='win32'||process.arch!=='x64'||!process.env.LOCALAPPDATA||!path.isAbsolute(ROOT)) throw Error('64-bit Windows required.')
   safeDir(ROOT); safeDir(RELEASES)
+  if(process.argv.includes('--prune-after-startup')) { pruneAfterStartup(); return }
+  if(process.argv.includes('--storage-status')) {
+    const caches=cacheList()
+    console.log('DENAR_STORAGE_RESULT:'+JSON.stringify({count:caches.length,bytes:caches.reduce((sum,c)=>sum+directoryBytes(c.dir),0)}))
+    return
+  }
   if(process.argv.includes('--in-app')) {
     const installed=await update(false)
     if(!installed) throw Error('No successful verified Windows build available.')
@@ -491,6 +574,24 @@ if(process.argv.includes('--self-test')) {
     assert.equal(cacheList(builds)[0].artifact.id,1)
     assert.equal(newer({...a,created:'2026-12-23T00:00:00Z'},a),false)
     assert.equal(newer({...a,id:2},a),true)
-    console.log('PASS: digest/size verification, release provenance, pending/failed build handling, newest-cache selection, incomplete-cache fallback, rollback retention.')
+    const cleanRoot=path.join(dir,'cleanup'); fs.mkdirSync(cleanRoot)
+    const add=(id,date)=>{
+      const folder=path.join(cleanRoot,String(id));fs.mkdirSync(path.join(folder,'resources'),{recursive:true})
+      fs.writeFileSync(path.join(folder,'Denar AI.exe'),'exe');fs.writeFileSync(path.join(folder,'resources/app.asar'),'asar')
+      writeMarker(folder,{...a,id,created:'2026-12-'+String(date).padStart(2,'0')+'T00:00:00Z'})
+      return folder
+    }
+    const oldest=add(11,17), oldRunning=add(12,18), stale=add(13,19), previous=add(14,20), active=add(15,21), newerBuild=add(16,22)
+    const unverified=path.join(cleanRoot,'user-data');fs.mkdirSync(unverified);fs.writeFileSync(path.join(unverified,'chat.db'),'saved')
+    assert.equal(pruneVerifiedReleases(cleanRoot,active,[]).removed,0)
+    const clean=pruneVerifiedReleases(cleanRoot,active,[active,oldRunning])
+    assert.equal(clean.removed,2)
+    assert.ok(clean.bytes>0)
+    for(const keep of [oldRunning,previous,active,newerBuild,unverified]) assert.ok(fs.existsSync(keep))
+    for(const gone of [oldest,stale]) assert.ok(!fs.existsSync(gone))
+    assert.equal(pruneVerifiedReleases(cleanRoot,active,[active]).removed,1)
+    assert.ok(fs.existsSync(previous))
+    assert.ok(fs.existsSync(path.join(unverified,'chat.db')))
+    console.log('PASS: digest/size verification, release provenance, pending/failed build handling, newest-cache selection, incomplete-cache fallback, rollback retention, protected running/newer builds and obsolete release cleanup.')
   } finally { fs.rmSync(dir,{recursive:true,force:true}) }
 } else main().catch(e=>{log('ERROR: '+e.message);process.exitCode=1})

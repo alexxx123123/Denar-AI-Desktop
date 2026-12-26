@@ -64,11 +64,12 @@ import {
   planKeepBoundary,
   summaryRow
 } from './compaction'
-import { projectSmartHistory } from './denarContextProjection'
+import { contextualSmartMode, projectSmartHistory } from './denarContextProjection'
 import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
 import {
   isStandaloneArithmetic,
   isStandaloneDraft,
+  isStandaloneWeather,
   selectSmartContextMode,
   type SmartContextMode
 } from './denarSmartPolicy'
@@ -340,13 +341,25 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           assistant?.settings.enableGenerateImage
         )
         const configuredWeb = Boolean(assistant?.settings.enableWebSearch || assistant?.settings.enableBrowser)
-        const requestedProjection = selectSmartContextMode(req.userMessageParts)
+        let requestedProjection = selectSmartContextMode(req.userMessageParts)
+        if (!requestedProjection && req.parentAnchorId && !ctx.hasLiveStream && !customContext) {
+          const prior = messageService.getPathToNode(req.parentAnchorId)
+          const lastClear = prior.findLastIndex((message) => hasClearContextPart(message.data.parts))
+          const history = prior.slice(lastClear + 1)
+          if (history.every((message) => message.status === 'success')) {
+            requestedProjection = contextualSmartMode(
+              req.userMessageParts,
+              history.map((message) => this.toRow(message))
+            )
+          }
+        }
         const profileDefault = assistant?.modelId ?? application.get('PreferenceService').get('chat.default_model_id')
         const freshDefault = !req.parentAnchorId && models[0].id === profileDefault && !customContext && !configuredWeb
         const route = routeSmartTurn({
           model: models[0],
           parts: req.userMessageParts,
           selection: req.reasoningEffort ?? assistant?.settings.reasoning_effort,
+          contextualSimple: requestedProjection === 'temporal-followup' && !customContext,
           allowEconomy: freshDefault && !application.get('PreferenceService').get('chat.shared_memory.enabled'),
           allowFullLean: freshDefault,
           allowLean:
@@ -597,10 +610,13 @@ export class PersistentChatContextProvider implements ChatContextProvider {
             clearContextMarkerId,
             leanGreeting ||
               plainArithmetic ||
-              (smartProjected === true && isStandaloneDraft(req.userMessageParts ?? [])),
+              (smartProjected === true &&
+                (isStandaloneDraft(req.userMessageParts ?? []) || projectionMode === 'recall')),
             omitInlineUi,
             compactUi,
-            draftPresentation
+            draftPresentation,
+            smartProjected === true &&
+              (projectionMode === 'temporal-followup' || isStandaloneWeather(req.userMessageParts ?? []))
           ),
           ...(localMemoryReply ? { localMemoryReply } : {})
         },
@@ -1277,7 +1293,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     leanGreeting = false,
     omitInlineUi = false,
     compactUi = false,
-    draftPresentation = false
+    draftPresentation = false,
+    smartPublicLookup = false
   ): AiStreamRequest {
     return {
       conversation: {
@@ -1298,6 +1315,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       ...(omitInlineUi ? { omitInlineUi: true } : {}),
       ...(compactUi ? { compactInlineUi: true } : {}),
       ...(draftPresentation ? { draftPresentation: true } : {}),
+      ...(smartPublicLookup ? { smartPublicLookup: true } : {}),
       ...(retainedContext ? { retainedContext } : {})
     }
   }
