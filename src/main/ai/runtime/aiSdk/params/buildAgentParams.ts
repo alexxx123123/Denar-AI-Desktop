@@ -32,7 +32,7 @@ import { getProviderById, getProviderForCapability, isPermanentWebSearchConfigEr
 import { mergeHeaders } from '@main/utils/http'
 import { FS_READ_TOOL_NAME } from '@shared/ai/builtinTools'
 import type { CompactionSink } from '@shared/ai/compaction'
-import { isStandaloneArithmetic } from '@shared/ai/denarSmartPolicy'
+import { isStandaloneArithmetic, isExplicitVisualOnly } from '@shared/ai/denarSmartPolicy'
 import type { WebSearchCapability } from '@shared/data/preference/preferenceTypes'
 import { isCodexProviderId } from '@shared/data/presets/codex'
 import {
@@ -99,7 +99,7 @@ import {
 } from '../../../utils/options'
 import { getCustomParameters } from '../../../utils/reasoning'
 import { normalizeRequestedSelection, resolveReasoningInvocation } from '../../../utils/reasoningSerializers'
-import { createToolCallLimitStopCondition } from '../loop/toolLoopTermination'
+import { createToolCallLimitStopCondition, stopOnCompletedVisualOnly } from '../loop/toolLoopTermination'
 import type { AgentLoopHooks, AgentOptions } from '../loop/types'
 import { observeChatBodyPlugin } from '../retry/chatBodyRetry'
 import { withoutChatStreamUsage } from '../retry/chatStreamOptionsRetry'
@@ -441,12 +441,15 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     assistant
   ) {
     try {
-      if (topicService.getById(request.conversation.topicId).assistantId === assistant.id) {
+      const topic = topicService.getById(request.conversation.topicId)
+      if (topic.assistantId === assistant.id) {
         // Only known standalone arithmetic skips unrelated profile facts. Unknown prose,
         // numeric instructions, agent memory and ordinary chats retain the saved context.
         const lastUser = request.messages?.findLast((message) => message.role === 'user')
         sharedMemory = getSharedProfileMemory(
-          request.omitInlineUi === true && lastUser !== undefined && isStandaloneArithmetic(lastUser.parts)
+          request.omitInlineUi === true && lastUser !== undefined && isStandaloneArithmetic(lastUser.parts),
+          lastUser?.parts.length === 1 && lastUser.parts[0].type === 'text' ? lastUser.parts[0].text : '',
+          topic.groupId
         )
       }
     } catch {
@@ -458,7 +461,14 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       toolCount: Object.keys(tools ?? {}).length,
       inlineUiOffered: Boolean(tools && GEN_UI_TOOL_NAME in tools),
       systemCharacters: system?.length ?? 0,
-      memoryCharacters: sharedMemory.length
+      memoryCharacters: sharedMemory.length,
+      historyMessages: request.messages?.length ?? 0,
+      historyTextCharacters:
+        request.messages?.reduce(
+          (sum, message) =>
+            sum + message.parts.reduce((count, part) => count + (part.type === 'text' ? part.text.length : 0), 0),
+          0
+        ) ?? 0
     })
   }
   const options = buildAgentOptions(
@@ -475,6 +485,24 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       modelId: sdkConfig.modelId,
       utilityTask: request.utilityTask
     })
+  }
+
+  const lastUser = request.messages?.findLast((message) => message.role === 'user')
+  if (
+    request.compactInlineUi &&
+    request.contextOwner !== 'caller' &&
+    !request.utilityTask &&
+    tools &&
+    Object.keys(tools).length === 1 &&
+    GEN_UI_TOOL_NAME in tools &&
+    lastUser &&
+    isExplicitVisualOnly(lastUser.parts)
+  ) {
+    const existing = options.stopWhen
+    options.stopWhen = [
+      ...(Array.isArray(existing) ? existing : existing ? [existing] : [stepCountIs(SDK_DEFAULT_STEP_COUNT)]),
+      stopOnCompletedVisualOnly
+    ]
   }
 
   const hookParts = [...contributions.hookParts]

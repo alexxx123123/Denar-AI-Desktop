@@ -64,6 +64,15 @@ export const denarStrings = {
     'Optional profile-wide memory for chats and agents. Saved locally and included in profile backups. Enabled memory can be sent to the selected model, including agent tasks. For standalone arithmetic, Smart Auto can omit clearly unrelated profile facts while preserving instructions. Do not put passwords, API keys, or sensitive data here.',
   'denar.memory.placeholder': 'Add durable preferences, facts and instructions you want Denar to remember.',
   'denar.memory.save': 'Save memory',
+  'denar.memory.saved_items': 'Saved chat memories',
+  'denar.memory.capture_hint':
+    'Say “Remember that …” in chat to save a fact. In a folder, it stays in that folder; say “Remember globally that …” to share across folders. Delete saved facts here. Never save secrets. Recall uses local keyword matching.',
+  'denar.memory.project_scope': 'Project folder only',
+  'denar.memory.profile_scope': 'Shared profile',
+  'denar.memory.forget': 'Forget',
+  'denar.smart.today_cost': 'Today (recorded)',
+  'denar.smart.month_cost': 'This month (recorded)',
+  'denar.smart.conversation_cost': 'Loaded conversation (recorded)',
   'denar.google.title': 'Google account & Drive recovery',
   'denar.google.description':
     'Sign in with Google to keep versioned Denar profile snapshots in your Google Drive. Recover on another device by signing into the same account with the same Denar OAuth client. This is backup and restore, not live chat merging.',

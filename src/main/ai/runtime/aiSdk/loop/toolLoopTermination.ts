@@ -1,5 +1,7 @@
 import { type FinishReason, stepCountIs, type StepResult, type StopCondition, type ToolSet } from 'ai'
 
+import { GEN_UI_TOOL_NAME } from '@main/ai/tools/genUi'
+
 import { getTrustedLocalToolTerminalFailure, type TerminalToolFailure } from './localToolTerminalOutcome'
 
 export type { TerminalToolFailure } from './localToolTerminalOutcome'
@@ -79,6 +81,24 @@ export function getLastTerminalToolFailure(steps: Array<StepResult<ToolSet>>): T
 /** Stop at the step boundary immediately after a trusted local tool reports a terminal failure. */
 export const stopOnTerminalToolFailure: StopCondition<ToolSet> = ({ steps }) =>
   getLastTerminalToolFailure(steps) !== undefined
+
+/** A successful local visual is itself the final answer only for an explicit visual-only request. */
+export const stopOnCompletedVisualOnly: StopCondition<ToolSet> = ({ steps }) => {
+  const last = steps.at(-1)
+  if (!last || last.finishReason !== 'tool-calls' || last.toolCalls.length !== 1 || last.toolResults.length !== 1)
+    return false
+  const call = last.toolCalls[0]
+  const result = last.toolResults[0]
+  if (
+    call.toolName !== GEN_UI_TOOL_NAME ||
+    result.toolName !== GEN_UI_TOOL_NAME ||
+    result.providerExecuted ||
+    result.toolCallId !== call.toolCallId
+  )
+    return false
+  const output = result.output
+  return typeof output === 'object' && output !== null && 'rendered' in output && output.rendered === true
+}
 
 export class ToolLoopTerminalError extends Error {
   constructor(

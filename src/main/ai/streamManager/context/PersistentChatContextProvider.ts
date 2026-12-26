@@ -19,6 +19,7 @@ import {
   COMPACTION_MIN_INPUT_BUDGET,
   CONTEXT_COMPACT_KEEP_BUDGET_OF_TRIGGER
 } from '@main/ai/constants'
+import { captureExplicitMemory } from '@main/ai/memory/sharedProfileMemory'
 import { collectFileAttachments } from '@main/ai/messages/attachmentRouting'
 import { collectPersistedOutputPaths } from '@main/ai/messages/persistedOutputRendering'
 import { collectRetainedContext, type RetainedContext } from '@main/ai/messages/retainedContext'
@@ -64,6 +65,7 @@ import {
   summaryRow
 } from './compaction'
 import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
+import { isStandaloneArithmetic } from './denarSmartPolicy'
 import type { MainContinueConversationRequest, MainDispatchRequest, MainSteerContinuationRequest } from './dispatch'
 import { resolveAssistantModelId, resolveModels, resolvePersistentSiblingsGroupId } from './modelResolution'
 
@@ -464,6 +466,10 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         }))
       })
 
+      if (req.trigger === 'submit-message' && !reservedBranchId && topic && !topic.deletedAt) {
+        await captureExplicitMemory(req.userMessageParts, topic.groupId)
+      }
+
       const shouldAutoNameInitialTurn = !isRegenerate && !req.parentAnchorId
       if (shouldAutoNameInitialTurn) {
         topicNamingService.maybeRenameFromFirstUserMessage(req.topicId, userMessage.id)
@@ -526,6 +532,13 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         )
       )
       const knowledgeBaseIds = getKnowledgeBaseIdsFromParts(userMessage.data.parts ?? [])
+      const plainArithmetic =
+        req.trigger === 'submit-message' &&
+        omitInlineUi &&
+        isStandaloneArithmetic(req.userMessageParts) &&
+        !knowledgeBaseIds?.length &&
+        !retainedContext &&
+        history.every((message) => message.parts.every((part) => part.type === 'text'))
       const models_ = assistantPlaceholders.map(({ model, placeholder, rootSpan }) => ({
         modelId: model.id,
         compactionAnchors: compactionAnchors?.slice(),
@@ -541,7 +554,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           turnOptions.fastMode === true,
           retainedContext,
           clearContextMarkerId,
-          leanGreeting,
+          leanGreeting || plainArithmetic,
           omitInlineUi,
           compactUi,
           draftPresentation

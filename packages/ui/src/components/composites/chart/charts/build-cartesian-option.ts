@@ -71,7 +71,7 @@ export function buildCartesianOption({
       boundaryGap: categoryBoundaryGap,
       axisLine: { lineStyle: { color: theme.border } },
       axisTick: { show: false },
-      axisLabel: { color: theme.foregroundTertiary, hideOverlap: true, margin: 12 },
+      axisLabel: { color: theme.mutedForeground, hideOverlap: true, margin: 12 },
       axisPointer: {
         lineStyle: { color: theme.mutedForeground },
         shadowStyle: { color: theme.muted }
@@ -85,7 +85,7 @@ export function buildCartesianOption({
       type: 'value',
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: theme.foregroundTertiary },
+      axisLabel: { color: theme.mutedForeground },
       splitLine: { lineStyle: { color: theme.border, type: 'dashed' } }
     },
     toOptionObject(horizontal ? option.xAxis : option.yAxis)

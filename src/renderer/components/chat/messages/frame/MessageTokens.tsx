@@ -4,11 +4,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Popover, PopoverContent, PopoverTrigger } from '@cherrystudio/ui'
-import { useInfiniteFlatItems, useInfiniteQuery } from '@renderer/data/hooks/useDataApi'
+import { useInfiniteFlatItems, useInfiniteQuery, useQuery } from '@renderer/data/hooks/useDataApi'
 
 import { isHiddenPart } from '../blocks/messagePartPresentation'
 import { useMessageParts } from '../blocks/MessagePartsContext'
-import { useMessageListMeta } from '../MessageListProvider'
+import { useMessageListMeta, useMessageListMessages } from '../MessageListProvider'
 import type { MessageListItem } from '../types'
 import { getMessageEndToEndTokensPerSecond, getMessageTokenUsage } from './messagePerformance'
 import MessageTokenDetailsCard from './MessageTokenDetailsCard'
@@ -78,14 +78,14 @@ function TokenDetailsPopover({
       <PopoverContent
         ref={content}
         aria-label={t('chat.message.token_details.usage')}
-        side="top"
+        side={compact ? 'top' : 'right'}
         align="end"
         sideOffset={8}
         collisionPadding={12}
         className={
           compact
             ? 'w-fit p-3 text-xs tabular-nums'
-            : 'max-h-(--radix-popover-content-available-height) w-[28rem] max-w-(--radix-popover-content-available-width) overflow-y-auto p-0'
+            : 'max-h-(--radix-popover-content-available-height) w-[24rem] max-w-(--radix-popover-content-available-width) overflow-y-auto p-0'
         }
         onPointerEnter={clearPreviewTimer}
         onPointerLeave={() => schedulePreview(false)}
@@ -106,6 +106,48 @@ function TokenDetailsPopover({
 
 function AssistantTokenDetails({ message, showThroughput }: { message: MessageListItem; showThroughput: boolean }) {
   const [showMoreDetails, setShowMoreDetails] = useState(false)
+  const { t, i18n } = useTranslation()
+  const messages = useMessageListMessages()
+  const range = useMemo(() => {
+    const now = new Date()
+    return {
+      from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(),
+      to: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - 1,
+      day: [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0')
+      ].join('-')
+    }
+  }, [])
+  const { data: spending } = useQuery('/ai-usage-records/timeline', {
+    query: { metric: 'tokens', limit: 1, from: range.from, to: range.to },
+    swrOptions: { keepPreviousData: false }
+  })
+  const loadedConversationCosts = useMemo(() => {
+    const totals = new Map<string, number>()
+    const seen = new Set<string>()
+    for (const row of messages) {
+      if (row.role !== 'assistant' || seen.has(row.sourceMessageId ?? row.id)) continue
+      seen.add(row.sourceMessageId ?? row.id)
+      for (const cost of row.stats?.costs ?? []) {
+        totals.set(cost.currency, (totals.get(cost.currency) ?? 0) + cost.amount)
+      }
+    }
+    return [...totals].map(([currency, total]) => ({ currency, total }))
+  }, [messages])
+  const formatTotals = (costs: readonly { currency: string; total: number }[] | undefined) =>
+    costs?.length
+      ? costs
+          .map(({ currency, total }) =>
+            new Intl.NumberFormat(i18n.resolvedLanguage, {
+              style: 'currency',
+              currency,
+              maximumFractionDigits: 6
+            }).format(total)
+          )
+          .join(' · ')
+      : t('chat.message.token_details.unavailable')
   const messageKind = useMessageListMeta().aiUsageMessageKind ?? 'chat'
   const { pages, isLoading, isRefreshing, hasNext, loadNext } = useInfiniteQuery('/ai-usage-records', {
     enabled: message.stats?.runtimeTiming !== undefined,
@@ -132,14 +174,30 @@ function AssistantTokenDetails({ message, showThroughput }: { message: MessageLi
   }, [hasNext, isRefreshing, loadNext, pages.length, showMoreDetails])
 
   return (
-    <MessageTokenDetailsCard
-      message={message}
-      showThroughput={showThroughput}
-      records={records}
-      showMoreDetails={showMoreDetails}
-      isLoadingDetails={isLoading || isRefreshing}
-      onShowMoreDetailsChange={setShowMoreDetails}
-    />
+    <>
+      <MessageTokenDetailsCard
+        message={message}
+        showThroughput={showThroughput}
+        records={records}
+        showMoreDetails={showMoreDetails}
+        isLoadingDetails={isLoading || isRefreshing}
+        onShowMoreDetailsChange={setShowMoreDetails}
+      />
+      <dl className="space-y-1 border-border border-t px-3 py-2 text-xs tabular-nums">
+        <div className="flex items-center justify-between gap-2">
+          <dt>{t('denar.smart.today_cost')}</dt>
+          <dd>{formatTotals(spending?.dailyCosts.filter((cost) => cost.date === range.day))}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt>{t('denar.smart.month_cost')}</dt>
+          <dd>{formatTotals(spending?.costTotals)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <dt>{t('denar.smart.conversation_cost')}</dt>
+          <dd>{formatTotals(loadedConversationCosts)}</dd>
+        </div>
+      </dl>
+    </>
   )
 }
 

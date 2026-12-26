@@ -27,6 +27,13 @@
       "description": "Block new normal chat submits at recorded daily token threshold"
     },
     {
+      "targetKey": "chat.shared_memory.items",
+      "type": "string",
+      "defaultValue": "[]",
+      "status": "classified",
+      "description": "Explicitly saved scoped Denar memory records; separate from legacy text for rollback safety"
+    },
+    {
       "targetKey": "chat.shared_memory.enabled",
       "type": "boolean",
       "defaultValue": false,

@@ -5,6 +5,7 @@ import { usesApikoEndpoint } from '@shared/utils/denarPricing'
 
 import {
   classifySmartTask,
+  isExplicitVisualOnly,
   selectSmartEffort,
   shouldOmitInlineUi,
   useCompactInlineUi,
@@ -93,4 +94,11 @@ describe('Denar presentation routing', () => {
     expect(useDraftPresentation(text('Rewrite this Python function'))).toBe(false)
     expect(shouldOmitInlineUi(text('Draft an email to John'))).toBe(true)
   })
+})
+
+it('terminates presentation-only turns only when explicitly requested', () => {
+  expect(isExplicitVisualOnly(text('Show a bar chart only'))).toBe(true)
+  expect(isExplicitVisualOnly(text('Show a bar chart and explain why'))).toBe(false)
+  expect(isExplicitVisualOnly(text('Show an interactive chart only with buttons'))).toBe(false)
+  expect(isExplicitVisualOnly(text('Show a bar chart'))).toBe(false)
 })

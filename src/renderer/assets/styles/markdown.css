@@ -944,3 +944,11 @@
 .denar-reading .message-content-container .markdown p:last-child {
   margin-bottom: 0;
 }
+.denar-reading .message-content-container .markdown strong,
+.denar-reading .message-content-container .markdown [data-streamdown='strong'] {
+  font-weight: 600;
+}
+.denar-reading .message-content-container .markdown th,
+.denar-reading .message-content-container .markdown td {
+  padding: 0.75em 0.9em;
+}

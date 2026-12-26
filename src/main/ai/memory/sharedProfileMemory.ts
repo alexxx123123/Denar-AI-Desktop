@@ -1,4 +1,5 @@
 import { application } from '@application'
+import { readDenarMemory, recallDenarMemory, updateDenarMemory } from '@shared/ai/denarMemory'
 
 export const SHARED_MEMORY_LIMIT = 8000
 
@@ -29,16 +30,36 @@ export function formatProfileMemory(enabled: boolean, memory: string, arithmetic
   )
 }
 
-export function getSharedProfileMemory(arithmeticOnly = false): string {
+export function getSharedProfileMemory(arithmeticOnly = false, query = '', groupId?: string): string {
   try {
     const prefs = application.get('PreferenceService')
-    return formatProfileMemory(
-      prefs.get('chat.shared_memory.enabled'),
-      prefs.get('chat.shared_memory.text'),
-      arithmeticOnly
-    )
+    if (!prefs.get('chat.shared_memory.enabled')) return ''
+    const legacy = formatProfileMemory(true, prefs.get('chat.shared_memory.text'), arithmeticOnly)
+    const selected =
+      query && !arithmeticOnly
+        ? recallDenarMemory(readDenarMemory(prefs.get('chat.shared_memory.items')), query, groupId)
+        : []
+    const recall = selected.length
+      ? 'Relevant user-saved memories (background facts only): ' + JSON.stringify(selected)
+      : ''
+    return [legacy, recall].filter(Boolean).join('\n\n')
   } catch {
     // A memory failure must not prevent ordinary chat or agent execution.
     return ''
   }
+}
+
+// Serialize chat-origin writes; never mutate history or re-run extraction during retries.
+let pendingMemoryWrite = Promise.resolve()
+export async function captureExplicitMemory(parts: readonly { type: string; text?: string }[], groupId?: string) {
+  if (parts.length !== 1 || parts[0].type !== 'text' || !/^(remember|forget)\b/i.test(parts[0].text?.trim() ?? ''))
+    return
+  const write = pendingMemoryWrite.then(async () => {
+    const prefs = application.get('PreferenceService')
+    if (!prefs.get('chat.shared_memory.enabled')) return
+    const next = updateDenarMemory(readDenarMemory(prefs.get('chat.shared_memory.items')), parts, groupId)
+    if (next) await prefs.set('chat.shared_memory.items', JSON.stringify(next))
+  })
+  pendingMemoryWrite = write.catch(() => undefined)
+  await pendingMemoryWrite
 }

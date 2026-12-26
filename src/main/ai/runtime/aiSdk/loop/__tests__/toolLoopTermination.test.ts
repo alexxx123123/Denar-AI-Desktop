@@ -18,6 +18,7 @@ import {
   resolveOutputTokenLimitTerminalError,
   resolveToolLoopTerminalError,
   stopOnTerminalToolFailure,
+  stopOnCompletedVisualOnly,
   trackSteerYieldStopCondition
 } from '../toolLoopTermination'
 
@@ -231,5 +232,20 @@ describe('resolveContentFilterTerminalError', () => {
 
   it('ignores an earlier filtered step when the final step ended normally', () => {
     expect(resolveContentFilterTerminalError([step({}), step({ finishReason: 'stop' })])).toBeUndefined()
+  })
+})
+
+describe('terminal presentation-only completion', () => {
+  const step = (output: unknown, name = 'render_ui', providerExecuted = false) =>
+    ({
+      finishReason: 'tool-calls',
+      toolCalls: [{ toolName: name, toolCallId: 'visual-1' }],
+      toolResults: [{ toolName: name, toolCallId: 'visual-1', output, providerExecuted }]
+    }) as unknown as StepResult<ToolSet>
+  it('stops after a successful local render and not after failures or other calls', async () => {
+    expect(await stopOnCompletedVisualOnly({ steps: [step({ rendered: true })] })).toBe(true)
+    expect(await stopOnCompletedVisualOnly({ steps: [step({ rendered: false })] })).toBe(false)
+    expect(await stopOnCompletedVisualOnly({ steps: [step({ rendered: true }, 'other')] })).toBe(false)
+    expect(await stopOnCompletedVisualOnly({ steps: [step({ rendered: true }, 'render_ui', true)] })).toBe(false)
   })
 })

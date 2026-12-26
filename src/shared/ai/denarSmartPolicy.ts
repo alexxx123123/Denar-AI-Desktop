@@ -116,3 +116,13 @@ export function useDraftPresentation(parts: readonly { type: string; text?: stri
     (parts[0].text ?? '').trim()
   )
 }
+
+/** Opt-in terminal visuals: never suppress a requested explanation, tool action or interactive form. */
+export function isExplicitVisualOnly(parts: readonly { type: string; text?: string }[]): boolean {
+  if (!useCompactInlineUi(parts)) return false
+  const text = parts[0].text ?? ''
+  return (
+    /\b(?:chart only|graph only|visual only|no (?:extra )?(?:text|explanation))\b/i.test(text) &&
+    !/\b(?:then|explain|analyse|analyze|research|search|compare|calculate|and tell|why|how)\b/i.test(text)
+  )
+}

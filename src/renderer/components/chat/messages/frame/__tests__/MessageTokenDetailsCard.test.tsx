@@ -87,7 +87,9 @@ describe('MessageTokenDetailsCard cost', () => {
     expect(row).toHaveTextContent('Billed by provider')
     expect(row).not.toHaveTextContent('Estimated')
 
-    // Mixed-size source and amount text must share a visual center in the cost row.
+    expect(
+      row.compareDocumentPosition(screen.getByTestId('message-primary-metrics')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 
   it('renders the persisted currency instead of assuming USD', () => {
@@ -116,7 +118,7 @@ describe('MessageTokenDetailsCard cost', () => {
   it('keeps a sub-cent cost distinguishable from a free request', () => {
     render(<MessageTokenDetailsCard message={createMessage({ ...usage, costs: cost('USD', 0.000012, 'computed') })} />)
 
-    expect(screen.getByTestId('message-cost')).toHaveTextContent(`<${formatWith('USD', 0.0001)}`)
+    expect(screen.getByTestId('message-cost')).toHaveTextContent('$0.000012')
   })
 })
 

@@ -58,7 +58,7 @@ describe('buildCartesianOption', () => {
       yAxis: {
         type: 'value',
         minInterval: 1,
-        axisLabel: { color: THEME.foregroundTertiary, formatter: axisFormatter }
+        axisLabel: { color: THEME.mutedForeground, formatter: axisFormatter }
       }
     })
   })

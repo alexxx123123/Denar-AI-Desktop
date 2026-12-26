@@ -161,7 +161,7 @@ function PerformanceBreakdown({
  * Below this floor a real cost would render as an exact zero, which is
  * indistinguishable from an unpriced request — show it as a "less than" instead.
  */
-const COST_DISPLAY_FLOOR = 0.0001
+const COST_DISPLAY_FLOOR = 0.000001
 
 function formatCost(cost: number, currencyFormatter: Intl.NumberFormat): string {
   if (cost > 0 && cost < COST_DISPLAY_FLOOR) {
@@ -274,7 +274,7 @@ const MessageTokenDetailsCard = ({
         new Intl.NumberFormat(locale, {
           style: 'currency',
           currency: cost.currency,
-          maximumFractionDigits: 4
+          maximumFractionDigits: 6
         })
       )
     )
@@ -397,6 +397,19 @@ const MessageTokenDetailsCard = ({
       </header>
 
       <div className="space-y-3 border-border-subtle border-t p-3">
+        {costLabel ? (
+          <div
+            data-testid="message-cost"
+            className="flex min-w-0 items-center justify-between gap-3 border-border-subtle border-b pb-3 text-xs leading-5">
+            <span className="truncate text-foreground-tertiary">{t('chat.message.token_details.cost')}</span>
+            <span className="flex shrink-0 items-center gap-1.5 leading-5">
+              {costSourceLabel ? (
+                <span className="text-[11px] text-foreground-tertiary leading-5">{costSourceLabel}</span>
+              ) : null}
+              <span className="font-semibold text-base text-foreground tabular-nums leading-5">{costLabel}</span>
+            </span>
+          </div>
+        ) : null}
         <dl className="grid grid-cols-3 gap-2" data-testid="message-primary-metrics">
           <PrimaryMetric
             testId="message-metric-input"
@@ -422,20 +435,6 @@ const MessageTokenDetailsCard = ({
             />
           )}
         </dl>
-
-        {costLabel ? (
-          <div
-            data-testid="message-cost"
-            className="flex min-w-0 items-center justify-between gap-3 border-border-subtle border-y py-2 text-xs leading-5">
-            <span className="truncate text-foreground-tertiary">{t('chat.message.token_details.cost')}</span>
-            <span className="flex shrink-0 items-center gap-1.5 leading-5">
-              {costSourceLabel ? (
-                <span className="text-[11px] text-foreground-tertiary leading-5">{costSourceLabel}</span>
-              ) : null}
-              <span className="text-foreground tabular-nums leading-5">{costLabel}</span>
-            </span>
-          </div>
-        ) : null}
 
         {effort || route ? (
           <section className="space-y-2 rounded-md border border-border-subtle p-2" data-testid="denar-routing-receipt">
