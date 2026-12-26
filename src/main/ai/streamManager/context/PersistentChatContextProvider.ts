@@ -64,8 +64,14 @@ import {
   planKeepBoundary,
   summaryRow
 } from './compaction'
+import { projectSmartHistory } from './denarContextProjection'
 import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
-import { isStandaloneArithmetic } from './denarSmartPolicy'
+import {
+  isStandaloneArithmetic,
+  isStandaloneDraft,
+  selectSmartContextMode,
+  type SmartContextMode
+} from './denarSmartPolicy'
 import type { MainContinueConversationRequest, MainDispatchRequest, MainSteerContinuationRequest } from './dispatch'
 import { resolveAssistantModelId, resolveModels, resolvePersistentSiblingsGroupId } from './modelResolution'
 
@@ -321,6 +327,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let omitInlineUi = false
     let compactUi = false
     let draftPresentation = false
+    let projectionMode: SmartContextMode | undefined
     let smartRoute: AssistantTurnOptions['smartRoute']
     if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
       checkSmartBudget()
@@ -330,19 +337,20 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           assistant?.prompt?.trim() ||
           assistant?.knowledgeBaseIds?.length ||
           assistant?.mcpServerIds?.length ||
-          assistant?.settings.enableWebSearch ||
-          assistant?.settings.enableBrowser ||
           assistant?.settings.enableGenerateImage
         )
+        const configuredWeb = Boolean(assistant?.settings.enableWebSearch || assistant?.settings.enableBrowser)
+        const requestedProjection = selectSmartContextMode(req.userMessageParts)
         const profileDefault = assistant?.modelId ?? application.get('PreferenceService').get('chat.default_model_id')
-        const freshDefault = !req.parentAnchorId && models[0].id === profileDefault && !customContext
+        const freshDefault = !req.parentAnchorId && models[0].id === profileDefault && !customContext && !configuredWeb
         const route = routeSmartTurn({
           model: models[0],
           parts: req.userMessageParts,
           selection: req.reasoningEffort ?? assistant?.settings.reasoning_effort,
           allowEconomy: freshDefault && !application.get('PreferenceService').get('chat.shared_memory.enabled'),
           allowFullLean: freshDefault,
-          allowLean: !customContext && models[0].id === profileDefault
+          allowLean:
+            !customContext && models[0].id === profileDefault && (!configuredWeb || Boolean(requestedProjection))
         })
         models = [route.model]
         smartEffort = route.effort
@@ -351,6 +359,11 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         compactUi = route.compactUi
         draftPresentation = route.draftPresentation
         smartRoute = route.receipt
+        if (route.receipt.automatic && !customContext && models[0].id === profileDefault && !ctx.hasLiveStream) {
+          // The composer sends a single visible-model snapshot on normal submits.
+          // Equality with the profile default, not the absence of that snapshot, is the guard.
+          projectionMode = requestedProjection
+        }
       }
     }
     // Single-model submits also carry the composer's current model snapshot.
@@ -533,9 +546,16 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         messages: history,
         retainedContext,
         clearContextMarkerId,
-        compactionAnchors
+        compactionAnchors,
+        smartProjected
       } = localMemoryReply
-        ? { messages: [], retainedContext: undefined, clearContextMarkerId: undefined, compactionAnchors: undefined }
+        ? {
+            messages: [],
+            retainedContext: undefined,
+            clearContextMarkerId: undefined,
+            compactionAnchors: undefined,
+            smartProjected: false
+          }
         : await this.resolveCompactedHistory(
             userMessage.id,
             req.topicId,
@@ -545,7 +565,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
             toCompactionSink(
               assistantPlaceholders.map(({ placeholder }) => placeholder.id),
               subscriber
-            )
+            ),
+            projectionMode
           )
       const knowledgeBaseIds = getKnowledgeBaseIdsFromParts(userMessage.data.parts ?? [])
       const plainArithmetic =
@@ -574,7 +595,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
             turnOptions.fastMode === true,
             retainedContext,
             clearContextMarkerId,
-            leanGreeting || plainArithmetic,
+            leanGreeting ||
+              plainArithmetic ||
+              (smartProjected === true && isStandaloneDraft(req.userMessageParts ?? [])),
             omitInlineUi,
             compactUi,
             draftPresentation
@@ -1020,12 +1043,14 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     assistantId: string | undefined,
     assistantContextOverride?: ContextSettingsOverride | null,
     /** Reports the turn-start fold to the UI; absent when there is no subscriber. */
-    notify?: CompactionSink
+    notify?: CompactionSink,
+    projectionMode?: SmartContextMode
   ): Promise<{
     messages: CherryUIMessage[]
     retainedContext: RetainedContext
     clearContextMarkerId?: string
     compactionAnchors?: CompactionAnchor[]
+    smartProjected?: boolean
   }> {
     let compactionAnchors: CompactionAnchor[] | undefined
     const compactionSink: CompactionSink = (id, data) => {
@@ -1092,6 +1117,25 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         clearContextMarkerId,
         messages: windowed.map((r) => this.toServed(r)),
         retainedContext: retainedForWindow(windowed)
+      }
+    }
+    // Do not override an explicit window or persist a summary for a temporary projection.
+    if (projectionMode && rawMsgs.every((message) => message.status === 'success')) {
+      const projected = projectSmartHistory(rows, projectionMode)
+      if (projected) {
+        logger.info('Denar request-only context projection', {
+          mode: projectionMode,
+          historyMessagesBefore: rows.length,
+          historyMessagesAfter: projected.length,
+          historyPartsBefore: rows.reduce((sum, row) => sum + row.parts.length, 0),
+          historyPartsAfter: projected.reduce((sum, row) => sum + row.parts.length, 0)
+        })
+        return {
+          messages: projected.map((row) => this.toServed(row)),
+          retainedContext: collectRetainedContext(projected.map((row) => this.toServed(row))),
+          clearContextMarkerId,
+          smartProjected: true
+        }
       }
     }
     if (!on) return serve(effective)

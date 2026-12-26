@@ -367,6 +367,12 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     assistant,
     abortSignal: signal,
     automationRun: getAutomationRun,
+    browserLookupFallback: Boolean(
+      getAutomationRun &&
+      toolSignals?.browserEnabled &&
+      isPluginToolEnabled(browserPlugin, 'js') &&
+      (tools?.automation_repl || deferredEntries.some((entry) => entry.name === 'automation_repl'))
+    ),
     fileAttachments,
     knowledgeBaseIds,
     // fs_read's exact allow-list: blobs referenced by the conversation, plus

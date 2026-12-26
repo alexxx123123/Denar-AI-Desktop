@@ -6,6 +6,7 @@ import { usesApikoEndpoint } from '@shared/utils/denarPricing'
 import {
   classifySmartTask,
   isExplicitVisualOnly,
+  selectSmartContextMode,
   selectSmartEffort,
   shouldOmitInlineUi,
   useCompactInlineUi,
@@ -106,4 +107,37 @@ it('terminates presentation-only turns only when explicitly requested', () => {
   expect(isExplicitVisualOnly(text('Show a bar chart and explain why'))).toBe(false)
   expect(isExplicitVisualOnly(text('Show an interactive chart only with buttons'))).toBe(false)
   expect(isExplicitVisualOnly(text('Show a bar chart'))).toBe(false)
+})
+
+describe('Denar V0.2.6 benchmark routing', () => {
+  it.each([
+    'what shte weahter like in skopje',
+    'whats heawhthe rlike in skopje',
+    'What is the weather like in Skopje?',
+    'Write a professional email asking John to send me the report tomorrow',
+    'Calculate 350 × 0.15 + 5'
+  ])('uses low effort and a standalone projection: %s', (prompt) => {
+    expect(classifySmartTask(text(prompt))).toBe('simple')
+    expect(selectSmartContextMode(text(prompt))).toBe('standalone')
+    expect(shouldOmitInlineUi(text(prompt))).toBe(true)
+  })
+
+  it('uses medium effort and textual continuity for a named comparison', () => {
+    const prompt = text('Going back to the Samsung phones, which has the best camera and why?')
+    expect(classifySmartTask(prompt)).toBe('complex')
+    expect(selectSmartContextMode(prompt)).toBe('text-followup')
+    expect(shouldOmitInlineUi(prompt)).toBe(true)
+  })
+
+  it.each([
+    'What is the weather here?',
+    'What is the weather in Skopje and compare with yesterday?',
+    'What is the weather like there?',
+    'Draft an email based on the previous report',
+    'Write a professional email asking John to send me the attached report tomorrow',
+    'Going back to the Samsung phones, which has the best price today?',
+    'Calculate 2 + 3 and explain the previous answer'
+  ])('retains ordinary context for %s', (prompt) => {
+    expect(selectSmartContextMode(text(prompt))).toBeUndefined()
+  })
 })

@@ -125,6 +125,59 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
     )
   })
 
+  describe('Smart Auto request-only history', () => {
+    beforeEach(() => {
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.smart_auto.enabled', true)
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.default_model_id', MODEL_ID)
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.context_settings.max_messages', null)
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.context_settings.compress.enabled', false)
+      dbh.db.update(messageTable).set({ status: 'success' }).where(eq(messageTable.id, 'a1')).run()
+      return () => MockMainPreferenceServiceUtils.resetMocks()
+    })
+
+    it('projects a normal visible-model snapshot to only the independent prompt, while saving all earlier history', async () => {
+      const prepared = await provider.prepareDispatch(
+        makeSubscriber(),
+        {
+          trigger: 'submit-message',
+          topicId: 'topic-1',
+          parentAnchorId: 'a1',
+          mentionedModelIds: [MODEL_ID],
+          reasoningEffort: 'default',
+          userMessageParts: [{ type: 'text', text: 'Calculate 2 + 3' }]
+        },
+        { hasLiveStream: false }
+      )
+      const request = prepared.models[0].request
+      expect(flatten(request.messages!)).toEqual([{ role: 'user', text: 'Calculate 2 + 3' }])
+      expect(request.disableTools).toBe(true)
+      expect(messageService.getPathToNode(request.messages!.at(-1)!.id).map((row) => row.id)).toEqual([
+        'u1',
+        'a1',
+        request.messages!.at(-1)!.id
+      ])
+      expect(messageService.getById('a1').data.parts).toEqual([{ type: 'text', text: PARTIAL }])
+    })
+
+    it('respects manual reasoning and retains ordinary history', async () => {
+      const prepared = await provider.prepareDispatch(
+        makeSubscriber(),
+        {
+          trigger: 'submit-message',
+          topicId: 'topic-1',
+          parentAnchorId: 'a1',
+          mentionedModelIds: [MODEL_ID],
+          reasoningEffort: 'high',
+          userMessageParts: [{ type: 'text', text: 'Calculate 2 + 3' }]
+        },
+        { hasLiveStream: false }
+      )
+      expect(prepared.models[0].request.messages).toHaveLength(3)
+      expect(prepared.models[0].request.reasoningEffort).toBe('high')
+      expect(prepared.models[0].request.disableTools).not.toBe(true)
+    })
+  })
+
   it('rebuilds a prompt that carries the paused partial when the new turn anchors on the paused row', async () => {
     // Steering: renderer's `activeNodeId` (the streaming/paused assistant row) is sent as
     // `parentAnchorId`, so the new user message is parented on the paused row.

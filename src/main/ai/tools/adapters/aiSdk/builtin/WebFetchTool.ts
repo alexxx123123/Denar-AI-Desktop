@@ -19,6 +19,7 @@ import {
   WEB_FETCH_TITLE,
   WEB_FETCH_DESCRIPTION,
   webLookupErrorSchema,
+  allowBrowserLookupFallback,
   webLookupModelOutput
 } from '../../../webLookup'
 import { getToolCallContext } from '../context'
@@ -31,8 +32,12 @@ const webFetchTool = tool({
   description: WEB_FETCH_DESCRIPTION,
   inputSchema: webFetchInputSchema,
   outputSchema: webFetchResultSchema,
-  execute: async ({ urls }, options) =>
-    markTrustedLocalToolTerminalFailure(await fetchWeb(urls, getToolCallContext(options).request.abortSignal)),
+  execute: async ({ urls }, options) => {
+    const { request } = getToolCallContext(options)
+    return markTrustedLocalToolTerminalFailure(
+      allowBrowserLookupFallback(await fetchWeb(urls, request.abortSignal), request.browserLookupFallback)
+    )
+  },
   toModelOutput: ({ output }) => webLookupModelOutput(output)
 })
 

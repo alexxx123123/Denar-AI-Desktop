@@ -43,6 +43,7 @@ export const webLookupErrorSchema = z.object({
   error: z.string(),
   retryable: z.boolean().optional(),
   terminal: z.literal(true).optional(),
+  browserFallback: z.literal(true).optional(),
   userMessage: z.string().optional(),
   i18nKey: z.string().optional()
 })
@@ -137,8 +138,27 @@ function classifyWebLookupError(error: unknown): WebLookupError {
   return { error: message, retryable: true }
 }
 
+/** Only configuration failures can use an already-enabled browser alternative.
+ * Never turn network/private-address safety failures into a browser bypass.
+ */
+export function allowBrowserLookupFallback(output: WebLookupResult, browserAvailable = false): WebLookupResult {
+  if (
+    browserAvailable &&
+    !Array.isArray(output) &&
+    output.terminal === true &&
+    output.i18nKey?.startsWith('web_search_')
+  ) {
+    const { terminal: _terminal, ...error } = output
+    return { ...error, browserFallback: true }
+  }
+  return output
+}
+
 /** Branch the model-facing note: permanent failures must not trigger a retry loop. */
 function webLookupNote(error: WebLookupError): string {
+  if (error.browserFallback) {
+    return 'The configured search/fetch provider is unavailable. Do not retry that provider. If current facts are required, use the already-enabled browser for a reputable public source with targeted reads. Do not accept optional tracking cookies or guess missing facts. If that also fails, explain the limitation.'
+  }
   if (error.i18nKey === 'web_lookup_network_error' || isProxyFakeIpError(error.error)) {
     return WEB_NETWORK_ERROR_NOTE
   }

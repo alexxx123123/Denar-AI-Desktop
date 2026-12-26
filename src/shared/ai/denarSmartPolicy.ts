@@ -18,6 +18,65 @@ export function isStandaloneArithmetic(parts: readonly { type: string; text?: st
   )
 }
 
+/** A bounded, independently answerable named-place current-weather question. No location guessing. */
+export function isStandaloneWeather(parts: readonly { type: string; text?: string }[]): boolean {
+  if (parts.length !== 1 || parts[0].type !== 'text') return false
+  const text = (parts[0].text ?? '')
+    .trim()
+    .replace(/\b(?:weahter|waether|wether|heawhthe|hea whthe)\b/gi, 'weather')
+    .replace(/\bwhat shte\b/gi, 'whats the')
+    .replace(/\bweather rlike\b/gi, 'weather like')
+  return (
+    text.length <= 140 &&
+    /^(?:(?:what(?:'s| is|s)?|how(?:'s| is|s)?) (?:the )?(?:current )?)?(?:weather|temperature)(?: (?:like|right now|today|now))? (?:in|for|at) [\p{L}][\p{L} .,'-]{1,64}(?: today| now| right now)?[?.!]?$/iu.test(
+      text
+    ) &&
+    !/\b(?:here|there|near me|my|our|and|also|then|versus|previous|again|forecast|tomorrow|next|yesterday)\b/i.test(
+      text
+    )
+  )
+}
+
+/** Only complete, narrowly specified drafts whose content does not rely on earlier chat. */
+export function isStandaloneDraft(parts: readonly { type: string; text?: string }[]): boolean {
+  if (parts.length !== 1 || parts[0].type !== 'text') return false
+  const text = (parts[0].text ?? '').trim()
+  return (
+    text.length <= 240 &&
+    /^(?:write|draft|compose) (?:a |an )?(?:professional |polite )?(?:email|message|letter) (?:asking|to) [\p{L}][\p{L} .'-]{0,50} to (?:send|provide|confirm|share|submit|finish|review) (?:me )?(?:the |a |my )?(?:report|document|update|feedback|information)(?: (?:by )?(?:today|tomorrow|this week|next week|as soon as possible))?[.!?]?$/iu.test(
+      text
+    ) &&
+    !/\b(?:previous|again|same|earlier|above|attached|following|that|this report|discussed|mentioned|and|then|based on)\b/i.test(
+      text
+    )
+  )
+}
+
+/** Explicit topic recall: use previous final answers, not bulky old research traces, when safe. */
+export function isTextComparisonFollowup(parts: readonly { type: string; text?: string }[]): boolean {
+  if (parts.length !== 1 || parts[0].type !== 'text') return false
+  const text = (parts[0].text ?? '').trim()
+  return (
+    text.length <= 200 &&
+    /^(?:going back to|back to|returning to) (?:the )?[\p{L}\d][\p{L}\d .'-]{2,64},? (?:which|what) (?:one |model |phone |option )?(?:has|is|offers) (?:the )?best [\p{L} -]{2,45}(?: and why)?[?.!]?$/iu.test(
+      text
+    ) &&
+    !/\b(?:current|latest|today|price|source|citation|search|online|file|attachment|screenshot|chart|image|link|update)\b/i.test(
+      text
+    )
+  )
+}
+
+export type SmartContextMode = 'standalone' | 'text-followup'
+
+export function selectSmartContextMode(
+  parts: readonly { type: string; text?: string }[]
+): SmartContextMode | undefined {
+  if (isStandaloneArithmetic(parts) || isStandaloneDraft(parts) || isStandaloneWeather(parts)) return 'standalone'
+  if (isTextComparisonFollowup(parts)) return 'text-followup'
+  return undefined
+}
+
 /** Local-only classification. Unknown, mixed, or non-text requests never take a cheap shortcut. */
 export function classifySmartTask(parts: readonly { type: string; text?: string }[]): SmartTask {
   if (parts.length !== 1 || parts[0].type !== 'text') return 'complex'
@@ -29,7 +88,8 @@ export function classifySmartTask(parts: readonly { type: string; text?: string 
   )
     return 'greeting'
   if (isProfileMemoryQuestion(text) || isStandaloneMemoryCommand(text)) return 'simple'
-  if (isStandaloneArithmetic(parts)) return 'simple'
+  if (isStandaloneArithmetic(parts) || isStandaloneWeather(parts) || isStandaloneDraft(parts)) return 'simple'
+  if (isTextComparisonFollowup(parts)) return 'complex'
   if (/\b(?:previous|again|still broken|regression|debug|fix (?:it|the error)|review.*(?:bug|function))\b/i.test(text))
     return 'recovery'
   if (
@@ -87,6 +147,8 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
   return (
     classifySmartTask(parts) === 'greeting' ||
     isStandaloneArithmetic(parts) ||
+    isStandaloneWeather(parts) ||
+    isTextComparisonFollowup(parts) ||
     isProfileMemoryQuestion(text) ||
     isStandaloneMemoryCommand(text) ||
     useDraftPresentation(parts) ||

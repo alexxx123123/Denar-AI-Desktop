@@ -24,6 +24,7 @@ import {
   WEB_SEARCH_TITLE,
   WEB_SEARCH_DESCRIPTION,
   webLookupErrorSchema,
+  allowBrowserLookupFallback,
   compactSearchModelOutput
 } from '../../../webLookup'
 import { getToolCallContext } from '../context'
@@ -42,8 +43,12 @@ const webSearchTool = tool({
     if (typeof query !== 'string' || !query.trim()) {
       return []
     }
+    const { request } = getToolCallContext(options)
     return markTrustedLocalToolTerminalFailure(
-      await searchWeb([query.trim(), ...(additionalQueries ?? [])], getToolCallContext(options).request.abortSignal)
+      allowBrowserLookupFallback(
+        await searchWeb([query.trim(), ...(additionalQueries ?? [])], request.abortSignal),
+        request.browserLookupFallback
+      )
     )
   },
   toModelOutput: ({ output }) => compactSearchModelOutput(output)

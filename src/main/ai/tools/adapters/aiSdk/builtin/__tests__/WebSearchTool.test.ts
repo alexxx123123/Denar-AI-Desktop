@@ -383,3 +383,26 @@ describe('web_fetch', () => {
     })
   })
 })
+
+describe('already-enabled browser fallback', () => {
+  it('does not terminate the loop on an unavailable search provider when an authorized browser is offered', async () => {
+    searchKeywords.mockRejectedValue(new WebSearchConfigError('provider_not_configured', 'no search provider'))
+    const options = makeOptions()
+    options.experimental_context = { ...(options.experimental_context as object), browserLookupFallback: true }
+    const out = await searchEntry.tool.execute!({ query: 'weather in Skopje' }, options)
+    expect(out).toMatchObject({ retryable: false, browserFallback: true })
+    expect(out).not.toHaveProperty('terminal')
+    expect(getLastTerminalToolFailure(makeToolResultSteps(out))).toBeUndefined()
+  })
+
+  it('does not bypass a network safety failure even when the browser is offered', async () => {
+    searchKeywords.mockRejectedValue(
+      new Error('Unsafe remote url: DNS resolved to local or private address 198.18.0.1')
+    )
+    const options = makeOptions()
+    options.experimental_context = { ...(options.experimental_context as object), browserLookupFallback: true }
+    const out = await searchEntry.tool.execute!({ query: 'weather in Skopje' }, options)
+    expect(out).toMatchObject({ terminal: true, retryable: false })
+    expect(getLastTerminalToolFailure(makeToolResultSteps(out))).toBeDefined()
+  })
+})

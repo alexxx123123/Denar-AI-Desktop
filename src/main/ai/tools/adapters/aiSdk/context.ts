@@ -28,6 +28,8 @@ export interface RequestContext {
 
   readonly abortSignal?: AbortSignal
   readonly automationRun?: () => Promise<AutomationRun>
+  /** True only when this request actually offers the already-authorized browser surface. */
+  readonly browserLookupFallback?: boolean
 
   /** Attachments the `read_file` tool may read this request (filename → entry allow-list). */
   readonly fileAttachments?: ReadonlyArray<FileAttachmentRef>
