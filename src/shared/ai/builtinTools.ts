@@ -477,6 +477,13 @@ export const webSearchInputSchema = z.object({
       'Self-contained web search query. MUST NOT use pronouns ("it", "their") or context-dependent ' +
         'references; expand the topic from earlier messages when the user asks a follow-up. ' +
         'Examples: ✓ "Anthropic Claude 4.5 release date", ✗ "when did it ship".'
+    ),
+  additionalQueries: z
+    .array(z.string().trim().min(2).max(200))
+    .max(3)
+    .optional()
+    .describe(
+      'Up to three independent related searches in the same call. Batch comparisons rather than making repeated separate calls.'
     )
 })
 

@@ -29,7 +29,7 @@ import type { WebSearchResponse } from '@shared/data/types/webSearch'
 const logger = loggerService.withContext('WebLookup')
 
 export const WEB_SEARCH_TITLE = 'Search the web'
-export const WEB_SEARCH_DESCRIPTION = `Search the web for current or uncertain facts. Retry in the likely source language; cite with [cite:id].`
+export const WEB_SEARCH_DESCRIPTION = `Search the web for current or uncertain facts. Batch independent queries in additionalQueries; use existing evidence before repeating a search. Cite with [cite:id].`
 
 export const WEB_FETCH_TITLE = 'Fetch web pages'
 export const WEB_FETCH_DESCRIPTION = `Fetch readable text from known URLs. Use after web_search when snippets are insufficient; cite with [cite:id].`
@@ -190,15 +190,64 @@ function mapResponse(response: WebSearchResponse): WebSearchOutput {
   })
 }
 
-export async function searchWeb(query: string, signal?: AbortSignal): Promise<WebLookupResult> {
+/** Keep only concise excerpts in the model-facing search result, preserving every citation and image hint. */
+export function compactSearchModelOutput(output: WebLookupResult): ReturnType<typeof webLookupModelOutput> {
+  if (isWebLookupError(output) || !output.length) return webLookupModelOutput(output)
+  const perResult = Math.min(1800, Math.max(100, Math.floor(12_000 / output.length)))
+  return webLookupModelOutput(
+    output.map((item) => {
+      if (item.content.length <= perResult) return item
+      const marker = '\n[Excerpt shortened. Fetch this URL for more detail.]'
+      const imageSection =
+        item.content.match(/\n\nPage image candidates \(unverified\):[^\n]*(?:\n[^\n]+){0,3}$/)?.[0] ?? ''
+      const imageHint = imageSection.length <= Math.min(1000, perResult - marker.length) ? imageSection : ''
+      return {
+        ...item,
+        content: item.content.slice(0, Math.max(0, perResult - marker.length - imageHint.length)) + marker + imageHint
+      }
+    })
+  )
+}
+
+// Cache exact successful lookups only within the same request signal. No cross-chat or account cache.
+const searchCache = new WeakMap<AbortSignal, Map<string, Promise<WebLookupResult>>>()
+
+export async function searchWeb(query: string | readonly string[], signal?: AbortSignal): Promise<WebLookupResult> {
+  const keywords = [
+    ...new Set((typeof query === 'string' ? [query] : query).map((value) => value.trim()).filter(Boolean))
+  ]
+  signal?.throwIfAborted()
+  if (!signal) return runSearchWeb(keywords, signal)
+  let cache = searchCache.get(signal)
+  if (!cache) {
+    cache = new Map()
+    searchCache.set(signal, cache)
+  }
+  const key = JSON.stringify(keywords)
+  const existing = cache.get(key)
+  if (existing) return existing
+  if (cache.size >= 24) return runSearchWeb(keywords, signal)
+  const pending = runSearchWeb(keywords, signal)
+  cache.set(key, pending)
   try {
-    const response = await webSearchService.searchKeywords({ keywords: [query] }, { signal })
+    const result = await pending
+    if (isWebLookupError(result) || result.length === 0) cache.delete(key)
+    return result
+  } catch (error) {
+    cache.delete(key)
+    throw error
+  }
+}
+
+async function runSearchWeb(keywords: string[], signal?: AbortSignal): Promise<WebLookupResult> {
+  try {
+    const response = await webSearchService.searchKeywords({ keywords }, { signal })
     return mapResponse(response)
   } catch (error) {
     // A cancellation isn't a provider failure — rethrow so it propagates instead of looking like a
     // retryable error that keeps the tool loop running after the request was already aborted.
     if (signal?.aborted || isAbortError(error)) throw error
-    logger.error('webSearchService.searchKeywords failed', error as Error, { query })
+    logger.error('webSearchService.searchKeywords failed', error as Error, { keywords })
     return classifyWebLookupError(error)
   }
 }

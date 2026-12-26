@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server'
 
 import { modelOutputToMcpResult } from '@main/ai/mcp/toolResult'
 import {
+  compactSearchModelOutput,
   fetchWeb,
   searchWeb,
   WEB_FETCH_TITLE,
@@ -21,8 +22,10 @@ export function registerWebTools(server: McpServer): void {
   server.registerTool(
     WEB_SEARCH_TOOL_NAME,
     { title: WEB_SEARCH_TITLE, description: WEB_SEARCH_DESCRIPTION, inputSchema: webSearchInputSchema },
-    async ({ query }, ctx) => {
-      return modelOutputToMcpResult(webLookupModelOutput(await searchWeb(query, ctx.mcpReq.signal)))
+    async ({ query, additionalQueries }, ctx) => {
+      return modelOutputToMcpResult(
+        compactSearchModelOutput(await searchWeb([query, ...(additionalQueries ?? [])], ctx.mcpReq.signal))
+      )
     }
   )
   server.registerTool(

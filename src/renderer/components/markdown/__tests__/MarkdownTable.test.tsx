@@ -111,3 +111,14 @@ it('preserves alignment and escaped pipes in later rows when streaming finishes'
   expect(screen.getAllByRole('row').at(-1)).toBe(row)
   expect(screen.getAllByRole('columnheader')).toHaveLength(2)
 })
+
+it('keeps image comparison tables within the existing bounded scroll viewport', () => {
+  render(
+    <AppMarkdown>
+      {'| Picture | Model |\n| --- | --- |\n| ![Phone](https://example.com/phone.jpg) | Phone |'}
+    </AppMarkdown>
+  )
+  const table = screen.getByRole('table')
+  expect(table.className).toContain('max-w-[min(100%,160px)]!')
+  expect(screen.getByRole('img', { name: 'Phone' })).toBeInTheDocument()
+})

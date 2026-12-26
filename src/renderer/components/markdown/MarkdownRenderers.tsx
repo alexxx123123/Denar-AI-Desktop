@@ -31,7 +31,7 @@ import { useBlockTail, useMarkdownStreaming } from './useMarkdownStreaming'
 
 type MarkdownRendererProps<Tag extends keyof JSX.IntrinsicElements> = JSX.IntrinsicElements[Tag] & ExtraProps
 
-const IMAGE_STYLE: CSSProperties = { maxWidth: 500, maxHeight: 500 }
+const IMAGE_STYLE: CSSProperties = { maxWidth: 'min(100%, 500px)', maxHeight: 500, objectFit: 'contain' }
 const PRE_STYLE: CSSProperties = { overflow: 'visible' }
 
 const IMAGE_URL_PATTERN = /^https?:\/\/[^\s?#]+\.(?:avif|bmp|gif|jpe?g|png|svg|webp)(?:[?#]\S*)?$/i
@@ -333,9 +333,26 @@ function MarkdownPreRenderer({ node: _node, ...props }: MarkdownRendererProps<'p
 function MarkdownParagraphRenderer({ node, children, ...props }: MarkdownRendererProps<'p'>) {
   const hasImage = node?.children.some((child) => child.type === 'element' && child.tagName === 'img')
   const { text } = useBlockTail()
+  const gallery =
+    hasImage &&
+    (node?.children.filter((child) => child.type === 'element' && child.tagName === 'img').length ?? 0) > 1 &&
+    node?.children.every(
+      (child) => (child.type === 'element' && child.tagName === 'img') || (child.type === 'text' && !child.value.trim())
+    )
   const Tag = hasImage ? 'div' : 'p'
   return (
-    <Tag {...props}>
+    <Tag
+      {...props}
+      className={
+        gallery
+          ? [
+              props.className,
+              'denar-image-gallery grid grid-cols-[repeat(auto-fit,minmax(min(100%,140px),1fr))] items-center gap-3 [&_img]:max-h-56! [&_img]:w-full [&_img]:object-contain'
+            ]
+              .filter(Boolean)
+              .join(' ')
+          : props.className
+      }>
       {children}
       {text}
     </Tag>

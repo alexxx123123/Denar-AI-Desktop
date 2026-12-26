@@ -91,3 +91,16 @@ describe('fetchWebSearchContent', () => {
     await expect(fetchWebSearchContent('https://example.com/article')).rejects.toBe(abortError)
   })
 })
+
+it('returns compact public page image candidates without a second network call', async () => {
+  fetchRemoteTextMock.mockClear()
+  fetchRemoteTextMock.mockResolvedValue(
+    '<html><head><meta property="og:image" content="https://cdn.example.com/phone.jpg"><meta name="twitter:image" content="https://cdn.example.com/phone.jpg"><meta property="og:image" content="https://127.0.0.1/private.png"><meta property="og:image" content="data:image/png;base64,fake"></head></html>'
+  )
+  extractReadableMarkdownMock.mockResolvedValue({ title: 'Phone', content: 'Specifications' })
+  const result = await fetchWebSearchContent('https://example.com/product')
+  expect(result.content).toBe(
+    'Specifications\n\nPage image candidates (unverified):\nhttps://cdn.example.com/phone.jpg'
+  )
+  expect(fetchRemoteTextMock).toHaveBeenCalledTimes(1)
+})

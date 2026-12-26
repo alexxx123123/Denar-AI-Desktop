@@ -17,7 +17,7 @@ vi.mock('@main/services/webSearch', async (importOriginal) => {
   }
 })
 
-import { searchWeb } from '../webLookup'
+import { compactSearchModelOutput, searchWeb } from '../webLookup'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -34,4 +34,46 @@ describe('searchWeb', () => {
     searchKeywordsMock.mockRejectedValueOnce(new Error('provider down'))
     expect(await searchWeb('query')).toEqual({ error: 'provider down', retryable: true })
   })
+})
+
+it('batches independent queries, coalesces exact repeated searches within a turn, and isolates other turns', async () => {
+  searchKeywordsMock.mockClear()
+  searchKeywordsMock.mockResolvedValue({ results: [{ title: 'A', url: 'https://a.com', content: 'A' }] })
+  const signal = new AbortController().signal
+  const [a, b] = await Promise.all([
+    searchWeb(['phone A', 'phone B'], signal),
+    searchWeb(['phone A', 'phone B'], signal)
+  ])
+  expect(a).toEqual(b)
+  expect(searchKeywordsMock).toHaveBeenCalledTimes(1)
+  expect(searchKeywordsMock).toHaveBeenCalledWith({ keywords: ['phone A', 'phone B'] }, { signal })
+  await searchWeb(['phone A', 'phone B'], new AbortController().signal)
+  expect(searchKeywordsMock).toHaveBeenCalledTimes(2)
+})
+
+it('preserves citation identity and image hints while bounding large search excerpts', () => {
+  const original = Array.from({ length: 8 }, (_, i) => ({
+    id: 'source-' + i,
+    title: 'Result ' + i,
+    url: 'https://example.com/' + i,
+    content: 'x'.repeat(20_000) + '\n\nPage image candidates (unverified):\nhttps://example.com/photo.jpg'
+  }))
+  const projected = compactSearchModelOutput(original)
+  expect(projected.type).toBe('json')
+  if (projected.type !== 'json') throw new Error('expected json')
+  expect(projected.value.map((item) => item.id)).toEqual(original.map((item) => item.id))
+  expect(projected.value.reduce((n, item) => n + item.content.length, 0)).toBeLessThanOrEqual(12_000)
+  expect(projected.value[0].content).toContain('https://example.com/photo.jpg')
+  expect(projected.value[0].content).toContain('Excerpt shortened')
+  expect(original[0].content.length).toBeGreaterThan(20_000)
+})
+
+it('does not cache errors or reuse cached evidence after cancellation', async () => {
+  const controller = new AbortController()
+  searchKeywordsMock.mockRejectedValueOnce(new Error('offline'))
+  searchKeywordsMock.mockResolvedValueOnce({ results: [{ title: 'A', url: 'https://a.com', content: 'A' }] })
+  expect(await searchWeb('retry me', controller.signal)).toMatchObject({ retryable: true })
+  expect(await searchWeb('retry me', controller.signal)).toBeInstanceOf(Array)
+  controller.abort()
+  await expect(searchWeb('retry me', controller.signal)).rejects.toThrow()
 })

@@ -24,7 +24,7 @@ import {
   WEB_SEARCH_TITLE,
   WEB_SEARCH_DESCRIPTION,
   webLookupErrorSchema,
-  webLookupModelOutput
+  compactSearchModelOutput
 } from '../../../webLookup'
 import { getToolCallContext } from '../context'
 import type { ToolEntry } from '../types'
@@ -38,15 +38,15 @@ const webSearchTool = tool({
   description: WEB_SEARCH_DESCRIPTION,
   inputSchema: webSearchInputSchema,
   outputSchema: webSearchResultSchema,
-  execute: async ({ query }, options) => {
+  execute: async ({ query, additionalQueries }, options) => {
     if (typeof query !== 'string' || !query.trim()) {
       return []
     }
     return markTrustedLocalToolTerminalFailure(
-      await searchWeb(query.trim(), getToolCallContext(options).request.abortSignal)
+      await searchWeb([query.trim(), ...(additionalQueries ?? [])], getToolCallContext(options).request.abortSignal)
     )
   },
-  toModelOutput: ({ output }) => webLookupModelOutput(output)
+  toModelOutput: ({ output }) => compactSearchModelOutput(output)
 })
 
 export function createWebSearchToolEntry(): ToolEntry {

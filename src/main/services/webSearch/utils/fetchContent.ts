@@ -2,6 +2,7 @@ import { loggerService } from '@logger'
 import { readableContentService } from '@main/services/readableContent'
 import { isAbortError } from '@main/utils/error'
 import { fetchRemoteText } from '@main/utils/remoteFetch'
+import { sanitizeRemoteUrl } from '@main/utils/remoteUrlSafety'
 import type { WebSearchResult } from '@shared/data/types/webSearch'
 
 const logger = loggerService.withContext('MainWebSearchContentFetcher')
@@ -19,6 +20,28 @@ function buildHeaders(headers?: HeadersInit) {
   return resolvedHeaders
 }
 
+/** Use page-declared image candidates without downloading images or launching a browser. */
+export async function extractPageImageCandidates(html: string): Promise<string[]> {
+  if (!/og:image|twitter:image/i.test(html)) return []
+  const { load } = await import('cheerio')
+  const $ = load(html)
+  const urls = new Set<string>()
+  $(
+    'meta[property="og:image"], meta[property="og:image:secure_url"], meta[name="twitter:image"], meta[name="twitter:image:src"]'
+  ).each((_, tag) => {
+    if (urls.size >= 3) return
+    const raw = $(tag).attr('content')?.trim()
+    if (!raw || !/^https:\/\//i.test(raw) || raw.length > 800) return
+    try {
+      sanitizeRemoteUrl(raw)
+      urls.add(raw)
+    } catch {
+      /* Ignore local or invalid image candidates. */
+    }
+  })
+  return [...urls]
+}
+
 export async function fetchWebSearchContent(url: string, httpOptions: RequestInit = {}): Promise<WebSearchResult> {
   try {
     // web_fetch is reachable from untrusted channel input and auto-allowed, so
@@ -33,10 +56,12 @@ export async function fetchWebSearchContent(url: string, httpOptions: RequestIni
       signal: httpOptions.signal ?? undefined
     })
 
+    const images = await extractPageImageCandidates(html)
+    httpOptions.signal?.throwIfAborted()
     return {
       title: article.title || url,
       url,
-      content: article.content,
+      content: article.content + (images.length ? '\n\nPage image candidates (unverified):\n' + images.join('\n') : ''),
       sourceInput: url
     }
   } catch (error) {

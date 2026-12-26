@@ -8,7 +8,7 @@ export function buildAutomationReplDescription(access: { browser: boolean; compu
     `Execute standard JavaScript with persistent top-level await and bindings. Independent of Code Mode. Only the automation capabilities enabled for this request and standard JS are available; no Node modules, filesystem, subprocesses, fetch or timers.`,
     ...(access.browser
       ? [
-          'Use cherry-browser for browser workflows when that skill is available. Bind a target first: var tab = await browser.getTab();. This emits the common REPL rules, relevant API reference and initial state. Read that result before acting. Only enabled capabilities are usable. Reuse handles; restore documentation with browser.documentation().'
+          'For ordinary public fact and picture research, prefer available web search/fetch tools before opening the visible browser. When using browser research, extract a few relevant facts and image URLs with targeted read-only evaluate rather than whole-page HTML, repeated full snapshots or screenshots. Group independent known reads when safe. Use cherry-browser for browser workflows when that skill is available. Bind a target first: var tab = await browser.getTab();. This emits the common REPL rules, relevant API reference and initial state. Read that result before acting. Only enabled capabilities are usable. Reuse handles; restore documentation with browser.documentation().'
         ]
       : []),
     ...(access.computer
