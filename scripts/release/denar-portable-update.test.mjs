@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import {
   createManifest,
+  copyCompleteBuild,
   validateManifest,
   stageReusableFiles,
   finishIncremental,
@@ -168,3 +169,23 @@ test(
     await finishIncremental(extracted, dest, manifest, newSha)
   }
 )
+
+test('adopts only manifest-listed direct-download files and preserves the source', async (t) => {
+  const { target, dest, manifest } = await fixture(t)
+  write(target, 'personal-notes.txt', 'do not copy or delete')
+  assert.equal(await copyCompleteBuild(target, dest, manifest, newSha), manifest.files.length)
+  assert.equal(fs.readFileSync(path.join(target, 'personal-notes.txt'), 'utf8'), 'do not copy or delete')
+  assert.ok(!fs.existsSync(path.join(dest, 'personal-notes.txt')))
+  assert.deepEqual(
+    listFiles(dest),
+    manifest.files.map((f) => f.path)
+  )
+  assert.ok(fs.statSync(path.join(dest, 'resources/new-empty/nested')).isDirectory())
+})
+test('refuses direct-download adoption with same-size corrupt files', async (t) => {
+  const { target, dest, manifest } = await fixture(t)
+  const file = path.join(target, 'resources/app.asar')
+  fs.writeFileSync(file, 'x'.repeat(fs.statSync(file).size))
+  await assert.rejects(copyCompleteBuild(target, dest, manifest, newSha), /checksum mismatch/)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'x'.repeat(fs.statSync(file).size))
+})

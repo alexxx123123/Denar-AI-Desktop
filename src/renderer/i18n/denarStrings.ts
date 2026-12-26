@@ -16,7 +16,7 @@ export const denarStrings = {
   'denar.google.synced_short': 'Synced',
   'denar.google.disconnected_short': 'Not signed in',
   'denar.storage.title': 'Verified Windows releases',
-  'denar.storage.note': 'Current build and one rollback are protected. Running and newer builds are retained.',
+  'denar.storage.note': 'Old versions are removed after successful startup. Current, running and newer builds are protected.',
   'denar.storage.amount': '{{count}} verified releases · {{size}} GiB',
   'denar.storage.measure': 'Check storage',
   'denar.storage.clean': 'Clean old builds',

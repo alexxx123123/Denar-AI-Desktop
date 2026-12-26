@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 
 import { app } from 'electron'
-import { lstatSync, readFileSync, realpathSync } from 'original-fs'
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'original-fs'
 
 import { application } from '@application'
 
@@ -17,7 +17,11 @@ export function scheduleDenarReleaseCleanup(): void {
   const timer = setTimeout(() => {
     const script = path.join(process.resourcesPath, 'denar-updater', 'launcher.mjs')
     if (!existsSync(script)) return
-    const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      DENAR_ACTIVE_PROFILE: app.getPath('userData')
+    }
     delete env.NODE_OPTIONS
     const child = spawn(process.execPath, [script, '--prune-after-startup'], {
       env,
@@ -48,7 +52,11 @@ export async function denarReleaseStorage(clean = false): Promise<{ count: numbe
   if (process.platform !== 'win32' || process.arch !== 'x64' || !app.isPackaged) return { count: 0, bytes: 0 }
   const script = path.join(process.resourcesPath, 'denar-updater', 'launcher.mjs')
   if (!existsSync(script)) throw new Error('Bundled Denar updater was not found.')
-  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: '1',
+    DENAR_ACTIVE_PROFILE: app.getPath('userData')
+  }
   delete env.NODE_OPTIONS
   const run = (arg: string) =>
     new Promise<string>((resolve, reject) => {
@@ -102,7 +110,11 @@ export async function checkDenarUpdate(): Promise<string> {
   try {
     const result = await new Promise<{ dir: string }>((resolve, reject) => {
       // Electron's embedded Node runtime runs only this bundled, verified-source helper.
-      const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: '1',
+        DENAR_ACTIVE_PROFILE: app.getPath('userData')
+      }
       delete env.NODE_OPTIONS
       const proc = spawn(process.execPath, [script, '--in-app'], {
         env,
@@ -199,4 +211,82 @@ export function verifiedRestartTarget(dir: string, localAppData: string | undefi
     }
   }
   return path.join(folder, 'Denar AI.exe')
+}
+
+type BuildIdentity = { commit: string; runId: number; runNumber: number; runAttempt: number }
+
+function readBuildIdentity(dir: string): BuildIdentity | undefined {
+  try {
+    const file = path.join(dir, 'resources', 'denar-build.json')
+    const stat = lstatSync(file)
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4096) return
+    const id = JSON.parse(readFileSync(file, 'utf8'))
+    if (
+      id.schema === 1 &&
+      /^[a-f0-9]{40}$/.test(id.commit) &&
+      [id.runId, id.runNumber, id.runAttempt].every((n) => Number.isSafeInteger(n) && n > 0)
+    )
+      return id
+  } catch {
+    // Older builds lack ordering metadata; do not guess and potentially downgrade.
+  }
+  return undefined
+}
+
+/** Resolve an ordinary launch to the same or a newer verified managed release, never an older one. */
+export function newerManagedExecutable(current: string, local: string | undefined): string | undefined {
+  const identity = readBuildIdentity(current)
+  if (!identity || !local || !path.isAbsolute(local)) return
+  const root = path.join(local, 'DenarAI-Prebuilt', 'releases')
+  const candidates: { exe: string; identity: BuildIdentity }[] = []
+  try {
+    const active = realpathSync(current).toLowerCase()
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.isSymbolicLink() || entry.name.startsWith('.')) continue
+      const dir = path.join(root, entry.name)
+      try {
+        const exe = verifiedRestartTarget(dir, local)
+        if (realpathSync(dir).toLowerCase() === active) continue
+        const id = readBuildIdentity(dir)
+        if (!id) continue
+        const marker = JSON.parse(readFileSync(path.join(dir, 'denar-verified.json'), 'utf8'))
+        if (id.commit !== marker.artifact.sha || id.runId !== marker.artifact.runId) continue
+        if (
+          id.runNumber > identity.runNumber ||
+          (id.runNumber === identity.runNumber &&
+            id.runId === identity.runId &&
+            (id.runAttempt > identity.runAttempt ||
+              (id.runAttempt === identity.runAttempt &&
+                id.commit === identity.commit &&
+                path.dirname(active) !== realpathSync(root).toLowerCase())))
+        )
+          candidates.push({ exe, identity: id })
+      } catch {
+        // An incomplete or unverified candidate must not redirect startup.
+      }
+    }
+  } catch {
+    return
+  }
+  return candidates.sort(
+    (a, b) => b.identity.runNumber - a.identity.runNumber || b.identity.runAttempt - a.identity.runAttempt
+  )[0]?.exe
+}
+
+/** Called before the single-instance lock; special-purpose launches stay on their requested executable. */
+export function redirectDenarStartup(): boolean {
+  if (process.platform !== 'win32' || process.arch !== 'x64' || !app.isPackaged || process.argv.length !== 1)
+    return false
+  const target = newerManagedExecutable(path.dirname(process.execPath), process.env.LOCALAPPDATA)
+  if (!target) return false
+  try {
+    const child = spawn(target, [], { cwd: path.dirname(target), detached: true, stdio: 'ignore' })
+    child.on('error', (error) => updateLog('Startup redirect unavailable: ' + error.message))
+    if (!child.pid) return false
+    child.unref()
+    updateLog('Redirected stale executable to verified managed release.')
+    return true
+  } catch {
+    return false
+  }
 }

@@ -187,3 +187,13 @@ export async function finishIncremental(patchRoot, dest, manifest, expectedSha) 
   }
   return { files: files.size, bytes: [...files.values()].reduce((sum, f) => sum + f.size, 0) }
 }
+
+/** Adopt a directly downloaded build without copying anything not in the trusted manifest. */
+export async function copyCompleteBuild(source, dest, manifest, expectedSha) {
+  const { files, empty } = validateManifest(manifest, expectedSha)
+  assertDirectory(dest)
+  if (fs.readdirSync(dest).length) throw Error('Adoption destination must be empty')
+  for (const f of files.values()) await copyVerified(source, dest, f)
+  for (const dir of empty) fs.mkdirSync(path.join(dest, ...dir.split('/')), { recursive: true })
+  return files.size
+}

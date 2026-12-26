@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('original-fs', async () => await import('node:fs'))
 
-import { verifiedRestartTarget } from '../prebuiltUpdate'
+import { newerManagedExecutable, verifiedRestartTarget } from '../prebuiltUpdate'
 
 describe('verified portable restart target', () => {
   let local: string
@@ -59,5 +59,31 @@ describe('verified portable restart target', () => {
     const link = path.join(cache, 'redirect')
     symlinkSync(target, link, 'junction')
     expect(() => verifiedRestartTarget(link, local)).toThrow()
+  })
+  it('redirects direct downloads only to the same or a newer verified build', () => {
+    const raw = path.join(local, 'Downloads')
+    mkdirSync(path.join(raw, 'resources'), { recursive: true })
+    const identity = { schema: 1, commit: 'a'.repeat(40), runId: 123, runNumber: 5, runAttempt: 1 }
+    const writeIdentity = (dir: string, id = identity) =>
+      writeFileSync(path.join(dir, 'resources', 'denar-build.json'), JSON.stringify(id))
+    writeIdentity(target)
+    writeIdentity(raw)
+    writeFileSync(
+      path.join(target, 'denar-verified.json'),
+      JSON.stringify({
+        verified: true,
+        artifact: { sha: identity.commit, runId: identity.runId },
+        files: { 'Denar AI.exe': 3, 'resources/app.asar': 4 }
+      })
+    )
+    expect(newerManagedExecutable(raw, local)).toBe(path.join(target, 'Denar AI.exe'))
+    expect(newerManagedExecutable(target, local)).toBeUndefined()
+    writeIdentity(raw, { ...identity, runNumber: 4, runId: 100 })
+    expect(newerManagedExecutable(raw, local)).toBe(path.join(target, 'Denar AI.exe'))
+    writeIdentity(raw, { ...identity, runNumber: 6, runId: 456 })
+    expect(newerManagedExecutable(raw, local)).toBeUndefined()
+    writeIdentity(raw)
+    rmSync(path.join(target, 'resources/app.asar'))
+    expect(newerManagedExecutable(raw, local)).toBeUndefined()
   })
 })

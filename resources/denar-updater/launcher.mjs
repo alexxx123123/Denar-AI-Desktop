@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { MANIFEST_NAME, PATCH_NAME, MAX_MANIFEST_BYTES, validateManifest, stageReusableFiles, finishIncremental } from './incremental.mjs'
+import { MANIFEST_NAME, PATCH_NAME, MAX_MANIFEST_BYTES, validateManifest, stageReusableFiles, finishIncremental, copyCompleteBuild } from './incremental.mjs'
 
 // In the isolated updater process, app.asar is a binary file, never a virtual directory.
 process.noAsar = true
@@ -76,10 +76,11 @@ function releaseCandidate(run, release) {
     a.browser_download_url===releaseURL(run.id,attempt))
   if(!asset) return null
   const out={id:asset.id,runId:run.id,releaseAttempt:attempt,name:'denar-ai-build-'+run.id+'-windows-test-x64',
-    sha:run.head_sha,digest:typeof asset.digest==='string'&&asset.digest.startsWith('sha256:')?asset.digest.slice(7):'',
+    runNumber:run.run_number,sha:run.head_sha,digest:typeof asset.digest==='string'&&asset.digest.startsWith('sha256:')?asset.digest.slice(7):'',
     size:asset.size,created:asset.created_at,expires:'9999-12-31T23:59:59Z',releaseUrl:asset.browser_download_url}
   const manifest=releaseAsset(run.id,attempt,release,MANIFEST_NAME,MAX_MANIFEST_BYTES)
   const patch=releaseAsset(run.id,attempt,release,PATCH_NAME,asset.size)
+  if(manifest) out.manifest=manifest
   if(manifest && patch) out.incremental={manifest,patch}
   return validArtifact(out)?out:null
 }
@@ -96,7 +97,7 @@ function candidateFrom(run, a) {
       || !['push', 'workflow_dispatch'].includes(run.event) || run.repository?.id !== REPO_ID
       || run.head_repository?.id !== REPO_ID || a.expired !== false
       || Date.parse(a.expires_at) <= Date.now()) return null
-  const c = { id: a.id, runId: run.id, name: a.name, sha: run.head_sha,
+  const c = { id: a.id, runId: run.id, name: a.name, runNumber: run.run_number, sha: run.head_sha,
     digest: typeof a.digest === 'string' && a.digest.startsWith('sha256:') ? a.digest.slice(7) : '',
     size: a.size_in_bytes, created: a.created_at, expires: a.expires_at }
   return validArtifact(c) ? c : null
@@ -296,7 +297,26 @@ async function tryIncremental(a,base,temp,dest) {
     return false
   }
 }
-async function install(a, base) {
+async function tryAdopt(a,source,temp,dest) {
+  const asset=a.manifest || a.incremental?.manifest
+  if(!asset || !source || runningBuildSha(source)!==a.sha ||
+      asset.releaseUrl!==releaseAssetURL(a.runId,a.releaseAttempt,MANIFEST_NAME) ||
+      !Number.isSafeInteger(asset.size) || asset.size<=0 || asset.size>MAX_MANIFEST_BYTES ||
+      !/^[a-f0-9]{64}$/.test(asset.digest)) return false
+  try {
+    const file=path.join(temp,'adopt-manifest.json')
+    await downloadVerifiedAsset(asset,file)
+    const manifest=JSON.parse(fs.readFileSync(file,'utf8'))
+    const count=await copyCompleteBuild(source,dest,manifest,a.sha)
+    log('Direct download adopted: '+count+' verified files; no full download needed.')
+    return true
+  } catch(e) {
+    log('Direct download adoption unavailable: '+e.message)
+    fs.rmSync(dest,{recursive:true,force:true}); safeDir(dest)
+    return false
+  }
+}
+async function install(a, base, source=null, adoptOnly=false) {
   if(!validArtifact(a)) throw Error('Invalid artifact metadata')
   safeDir(RELEASES)
   const existing=cacheList().find(c=>c.artifact.id===a.id && c.artifact.digest===a.digest)
@@ -304,11 +324,14 @@ async function install(a, base) {
   const temp=fs.mkdtempSync(path.join(RELEASES,'.stage-'))
   try {
     const dest=path.join(temp,'app'); safeDir(dest)
-    if(!await tryIncremental(a,base,temp,dest)) {
-      const zip=await acquireArchive(a,temp)
-      if(!await verified(zip,a)) throw Error('SHA-256 verification failed')
-      log('SHA-256 verified. Extracting into a separate version folder...')
-      extract(zip,dest)
+    if(!await tryAdopt(a,source,temp,dest)) {
+      if(adoptOnly) throw Error('Direct download could not be verified; use Check for updates.')
+      if(!await tryIncremental(a,base,temp,dest)) {
+        const zip=await acquireArchive(a,temp)
+        if(!await verified(zip,a)) throw Error('SHA-256 verification failed')
+        log('SHA-256 verified. Extracting into a separate version folder...')
+        extract(zip,dest)
+      }
     }
     if(!completeBuild(dest)) throw Error('Artifact missing Denar AI.exe or resources/app.asar')
     writeMarker(dest,a)
@@ -335,10 +358,8 @@ function pruneVerifiedReleases(root,currentDir,runningDirs,remove=dir=>fs.rmSync
   const current=caches.find(c=>canonical(c.dir)===canonical(currentDir))
   if(!current||!runningDirs.some(dir=>canonical(dir)===canonical(currentDir))) return {removed:0,bytes:0,kept:caches.length}
   const currentKey=canonical(current.dir)
-  // Keep the current version, one previous verified version, any staged newer build,
-  // and every running build. Prefer safety to a strict disk quota.
-  const previous=caches.find(c=>canonical(c.dir)!==currentKey&&!newer(c.artifact,current.artifact))
-  const protectedDirs=new Set([currentKey,...runningDirs.map(canonical),...(previous?[canonical(previous.dir)]:[])])
+  // Keep only the running/current and newer verified builds. No permanent rollback cache.
+  const protectedDirs=new Set([currentKey,...runningDirs.map(canonical)])
   let removed=0,bytes=0
   for(const c of caches) {
     if(protectedDirs.has(canonical(c.dir))||newer(c.artifact,current.artifact)) continue
@@ -361,12 +382,40 @@ function directoryBytes(dir) {
   }
   return size
 }
-function pruneAfterStartup() {
+// Keep shortcuts outside version directories; update them before deleting old targets.
+function registerShortcuts(build) {
+  if(!readCache(build.dir)) throw Error('Shortcut target is not verified')
+  const executable=path.join(build.dir,'Denar AI.exe')
+  const result=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+    "$ErrorActionPreference='Stop'; $w=New-Object -ComObject WScript.Shell; foreach ($folder in @($w.SpecialFolders.Item('Desktop'),$w.SpecialFolders.Item('Programs'))) { if (-not $folder) { throw 'Shortcut folder unavailable' }; $link=$w.CreateShortcut((Join-Path $folder 'Denar AI.lnk')); $link.TargetPath=$env:DENAR_SHORTCUT_EXE; $link.WorkingDirectory=(Split-Path $env:DENAR_SHORTCUT_EXE); $link.IconLocation=$env:DENAR_SHORTCUT_EXE+',0'; $link.Arguments=''; $link.Save(); if ($w.CreateShortcut((Join-Path $folder 'Denar AI.lnk')).TargetPath -ne $env:DENAR_SHORTCUT_EXE) { throw 'Shortcut verification failed' } }"],
+    {env:{...process.env,DENAR_SHORTCUT_EXE:executable},encoding:'utf8',windowsHide:true,timeout:15000})
+  if(result.status!==0) throw Error('Could not register Denar shortcuts: '+(result.stderr||result.error?.message||'unknown error'))
+  log('Desktop and Start menu shortcuts point to '+build.artifact.name)
+}
+async function pruneAfterStartup() {
   const l=lock()
   if(!l) { log('Release cleanup postponed: update in progress.'); return }
   try {
     const current=path.dirname(process.execPath)
+    const managed=cacheList().find(c=>canonical(c.dir)===canonical(current))
+    if(!managed) {
+      // Never remove a downloaded folder or its contents. Import only after verification.
+      const remote=await latestArtifact()
+      if(remote && runningBuildSha(current)===remote.sha) {
+        const latest=cacheList()[0]
+        const installed=latest && (latest.artifact.sha===remote.sha || newer(latest.artifact,remote))
+          ? latest : await install(remote,latest,current,true)
+        registerShortcuts(installed)
+      }
+      return
+    }
+    registerShortcuts(cacheList()[0] || managed)
+    const profile=process.env.DENAR_ACTIVE_PROFILE
+    const protectedProfile=profile && path.isAbsolute(profile) ? canonical(fs.realpathSync(profile)) : null
+    if(!protectedProfile) throw Error('Cannot verify active profile path; cleanup postponed')
     const result=pruneVerifiedReleases(RELEASES,current,runningReleaseDirs(),dir=>{
+      const candidate=canonical(fs.realpathSync(dir))
+      if(protectedProfile===candidate || protectedProfile.startsWith(candidate+path.sep)) throw Error('Release contains active profile')
       if(runningReleaseDirs().some(p=>canonical(p)===canonical(dir))) throw Error('Release is running')
       // Rename atomically before removal so a concurrent launcher cannot start a partially deleted release.
       const quarantine=path.join(RELEASES,'.prune-'+path.basename(dir))
@@ -405,11 +454,10 @@ async function launchCached(c) {
   log('Opened '+c.artifact.name+' from verified cache.')
 }
 async function launchBest(caches) {
-  for(const c of caches) {
-    try { await launchCached(c); return true }
-    catch(e) { log('Could not start cached build '+c.artifact.id+': '+e.message) }
-  }
-  return false
+  const c=caches[0]
+  if(!c) return false
+  await launchCached(c)
+  return true
 }
 function lock() {
   const f=path.join(ROOT,'update.lock')
@@ -425,14 +473,15 @@ function lock() {
     }
   }
 }
-function runningBuildSha(dir) {
+function runningBuildIdentity(dir) {
   try {
     const file=path.join(dir,'resources','denar-build.json')
     if(!regular(file) || regular(file).size>4096) return null
     const identity=JSON.parse(fs.readFileSync(file,'utf8'))
-    return identity.schema===1 && /^[a-f0-9]{40}$/.test(identity.commit) ? identity.commit : null
+    return identity.schema===1 && /^[a-f0-9]{40}$/.test(identity.commit) ? identity : null
   } catch { return null }
 }
+function runningBuildSha(dir) { return runningBuildIdentity(dir)?.commit || null }
 async function update(first) {
   const inApp=process.argv.includes('--in-app')
   let l=lock()
@@ -448,16 +497,16 @@ async function update(first) {
     let remote=null
     try { remote=await latestArtifact() } catch(e) { if(process.argv.includes('--in-app')) throw e; log('Update lookup unavailable: '+e.message) }
     if(!remote && inApp) throw Error('No published successful Windows release could be verified.')
-    if(!remote && !current && !inApp) remote=SEED
     if(inApp && remote) {
       const runningDir=path.dirname(process.execPath)
-      if(runningBuildSha(runningDir)===remote.sha && (!current || current.artifact.sha===remote.sha || !newer(current.artifact,remote))) {
-        log('Running build matches latest verified release.')
-        return {dir:runningDir,artifact:remote}
+      const identity=runningBuildIdentity(runningDir)
+      if(Number.isSafeInteger(identity?.runNumber) && (remote.runNumber<identity.runNumber ||
+          (remote.runNumber===identity.runNumber && remote.releaseAttempt<identity.runAttempt))) {
+        throw Error('Running version is newer than the published release; refusing downgrade.')
       }
     }
     if(!remote || current?.artifact.sha===remote.sha || !newer(remote,current?.artifact)) { log('No newer successful Windows build.'); return current }
-    try { return await install(remote,current) }
+    try { return await install(remote,current,inApp ? path.dirname(process.execPath) : null) }
     catch(e) {
       log('Update not installed: '+e.message+'; previous builds preserved.')
       if(first&&!current) {
@@ -481,7 +530,7 @@ function startBackground() {
 async function main() {
   if(process.platform!=='win32'||process.arch!=='x64'||!process.env.LOCALAPPDATA||!path.isAbsolute(ROOT)) throw Error('64-bit Windows required.')
   safeDir(ROOT); safeDir(RELEASES)
-  if(process.argv.includes('--prune-after-startup')) { pruneAfterStartup(); return }
+  if(process.argv.includes('--prune-after-startup')) { await pruneAfterStartup(); return }
   if(process.argv.includes('--storage-status')) {
     const caches=cacheList()
     console.log('DENAR_STORAGE_RESULT:'+JSON.stringify({count:caches.length,bytes:caches.reduce((sum,c)=>sum+directoryBytes(c.dir),0)}))
@@ -490,11 +539,12 @@ async function main() {
   if(process.argv.includes('--in-app')) {
     const installed=await update(false)
     if(!installed) throw Error('No successful verified Windows build available.')
+    try { registerShortcuts(installed) } catch(e) { log(e.message) }
     console.log('DENAR_UPDATE_RESULT:'+JSON.stringify({dir:installed.dir,name:installed.artifact.name}))
     return
   }
   if(process.argv.includes('--background')) { await update(false); return }
-  log('Denar AI Prebuilt Launcher 2.2')
+  log('Denar AI Prebuilt Launcher 2.3')
   const cached=cacheList()
   if(await launchBest(cached)) { startBackground(); return }
   log('First launch: obtaining a successful Windows build (no compiler).')
@@ -585,13 +635,13 @@ if(process.argv.includes('--self-test')) {
     const unverified=path.join(cleanRoot,'user-data');fs.mkdirSync(unverified);fs.writeFileSync(path.join(unverified,'chat.db'),'saved')
     assert.equal(pruneVerifiedReleases(cleanRoot,active,[]).removed,0)
     const clean=pruneVerifiedReleases(cleanRoot,active,[active,oldRunning])
-    assert.equal(clean.removed,2)
+    assert.equal(clean.removed,3)
     assert.ok(clean.bytes>0)
-    for(const keep of [oldRunning,previous,active,newerBuild,unverified]) assert.ok(fs.existsSync(keep))
-    for(const gone of [oldest,stale]) assert.ok(!fs.existsSync(gone))
+    for(const keep of [oldRunning,active,newerBuild,unverified]) assert.ok(fs.existsSync(keep))
+    for(const gone of [oldest,stale,previous]) assert.ok(!fs.existsSync(gone))
     assert.equal(pruneVerifiedReleases(cleanRoot,active,[active]).removed,1)
-    assert.ok(fs.existsSync(previous))
+    assert.ok(!fs.existsSync(previous))
     assert.ok(fs.existsSync(path.join(unverified,'chat.db')))
-    console.log('PASS: digest/size verification, release provenance, pending/failed build handling, newest-cache selection, incomplete-cache fallback, rollback retention, protected running/newer builds and obsolete release cleanup.')
+    console.log('PASS: digest/size verification, release provenance, pending/failed build handling, newest-cache selection, incomplete-cache fallback, single-version retention, protected running/newer builds and obsolete release cleanup.')
   } finally { fs.rmSync(dir,{recursive:true,force:true}) }
 } else main().catch(e=>{log('ERROR: '+e.message);process.exitCode=1})

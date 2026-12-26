@@ -12,6 +12,6 @@ Stock built-in agent names and default avatars change without changing agent IDs
 
 ## Verified Windows updates
 
-The portable launcher already reuses every unchanged file matching the new build's SHA-256 manifest. Windows packaging still produces a complete verified archive for new devices, invalid/missing prior versions and rollback. A changed app.asar and executable-integrity metadata cannot safely be replaced with unverified loose source code. Users do not install dependencies or compile anything.
+The portable launcher already reuses every unchanged file matching the new build's SHA-256 manifest. Windows packaging still produces a complete verified archive for new devices, invalid/missing prior versions. A changed app.asar and executable-integrity metadata cannot safely be replaced with unverified loose source code. Users do not install dependencies or compile anything.
 
 CI now caches the compiled agent-runtime packages by exact tracked package/build-script tree and dependency/toolchain inputs. A miss or incomplete cache rebuilds those packages. Application and utility bundles are rebuilt with the latest source, full type checking and smoke tests remain, and the verified full ZIP and incremental patch are published. Native and Electron download caches are preserved. The first run primes the new cache; later eligible runs should skip runtime-package compilation. Actual timing and patch size are reported in the GitHub Actions run; savings cannot be confirmed until a subsequent cache hit and successful release.
