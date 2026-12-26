@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { readDenarMemory, recallDenarMemory, updateDenarMemory } from '@shared/ai/denarMemory'
+import { exactMemoryRecall, readDenarMemory, recallDenarMemory, updateDenarMemory } from '@shared/ai/denarMemory'
 const prefs = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }))
 vi.mock('@application', () => ({ application: { get: () => prefs } }))
 import {
@@ -80,4 +80,21 @@ it('persists explicitly captured items only when enabled, and isolates project r
   expect(getSharedProfileMemory(false, 'Python code', 'folderB')).toBe('')
   await captureExplicitMemory([{ type: 'text', text: 'Forget that I prefer Python' }], 'folderA')
   expect(getSharedProfileMemory(false, 'Python code', 'folderA')).toBe('')
+})
+
+it('recalls exact fields only within scope and rejects conflicting or mixed requests', () => {
+  const items = [{ text: 'my favourite test animal is otter', groupId: 'a' }]
+  expect(exactMemoryRecall(items, 'What is my favourite test animal?', 'a')).toBe(items[0].text)
+  expect(exactMemoryRecall(items, 'What is my favourite test animal?', 'b')).toBeUndefined()
+  expect(
+    exactMemoryRecall(
+      [...items, { text: 'my favourite test animal is cat', groupId: null }],
+      'What is my favourite test animal?',
+      'a'
+    )
+  ).toBeUndefined()
+  expect(
+    updateDenarMemory([], [{ type: 'text', text: 'Remember that I prefer Python and explain recursion' }])
+  ).toBeUndefined()
+  expect(updateDenarMemory([], [{ type: 'text', text: 'Remember that I prefer Python. Write code' }])).toBeUndefined()
 })

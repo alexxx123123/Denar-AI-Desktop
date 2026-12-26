@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Popover, PopoverContent, PopoverTrigger } from '@cherrystudio/ui'
-import { useInfiniteFlatItems, useInfiniteQuery, useQuery } from '@renderer/data/hooks/useDataApi'
+import { useDataChange, useInfiniteFlatItems, useInfiniteQuery, useQuery } from '@renderer/data/hooks/useDataApi'
 
 import { isHiddenPart } from '../blocks/messagePartPresentation'
 import { useMessageParts } from '../blocks/MessagePartsContext'
@@ -108,8 +108,13 @@ function AssistantTokenDetails({ message, showThroughput }: { message: MessageLi
   const [showMoreDetails, setShowMoreDetails] = useState(false)
   const { t, i18n } = useTranslation()
   const messages = useMessageListMessages()
+  const [calendarDay, setCalendarDay] = useState(() => new Date().toDateString())
+  useEffect(() => {
+    const id = window.setInterval(() => setCalendarDay(new Date().toDateString()), 60_000)
+    return () => window.clearInterval(id)
+  }, [])
   const range = useMemo(() => {
-    const now = new Date()
+    const now = new Date(calendarDay)
     return {
       from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(),
       to: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - 1,
@@ -119,25 +124,30 @@ function AssistantTokenDetails({ message, showThroughput }: { message: MessageLi
         String(now.getDate()).padStart(2, '0')
       ].join('-')
     }
-  }, [])
-  const { data: spending } = useQuery('/ai-usage-records/timeline', {
+  }, [calendarDay])
+  const { data: spending, refetch: refetchSpending } = useQuery('/ai-usage-records/timeline', {
     query: { metric: 'tokens', limit: 1, from: range.from, to: range.to },
     swrOptions: { keepPreviousData: false }
+  })
+  useDataChange(['/ai-usage-records', '/ai-usage-records/timeline'], () => {
+    void refetchSpending()
   })
   const loadedConversationCosts = useMemo(() => {
     const totals = new Map<string, number>()
     const seen = new Set<string>()
+    let unpriced = 0
     for (const row of messages) {
       if (row.role !== 'assistant' || seen.has(row.sourceMessageId ?? row.id)) continue
       seen.add(row.sourceMessageId ?? row.id)
+      unpriced += row.stats?.unpricedRequestCount ?? 0
       for (const cost of row.stats?.costs ?? []) {
         totals.set(cost.currency, (totals.get(cost.currency) ?? 0) + cost.amount)
       }
     }
-    return [...totals].map(([currency, total]) => ({ currency, total }))
+    return { totals: [...totals].map(([currency, total]) => ({ currency, total })), unpriced }
   }, [messages])
-  const formatTotals = (costs: readonly { currency: string; total: number }[] | undefined) =>
-    costs?.length
+  const formatTotals = (costs: readonly { currency: string; total: number }[] | undefined, unpriced = 0) => {
+    const formatted = costs?.length
       ? costs
           .map(({ currency, total }) =>
             new Intl.NumberFormat(i18n.resolvedLanguage, {
@@ -148,6 +158,13 @@ function AssistantTokenDetails({ message, showThroughput }: { message: MessageLi
           )
           .join(' · ')
       : t('chat.message.token_details.unavailable')
+    return unpriced ? formatted + ' · ' + t('denar.smart.unpriced_count', { count: unpriced }) : formatted
+  }
+  const dayUnpriced =
+    spending?.buckets
+      ?.filter((bucket) => bucket.date === range.day)
+      .reduce((sum, bucket) => sum + bucket.unpricedRequestCount, 0) ?? 0
+  const monthUnpriced = spending?.buckets?.reduce((sum, bucket) => sum + bucket.unpricedRequestCount, 0) ?? 0
   const messageKind = useMessageListMeta().aiUsageMessageKind ?? 'chat'
   const { pages, isLoading, isRefreshing, hasNext, loadNext } = useInfiniteQuery('/ai-usage-records', {
     enabled: message.stats?.runtimeTiming !== undefined,
@@ -186,16 +203,22 @@ function AssistantTokenDetails({ message, showThroughput }: { message: MessageLi
       <dl className="space-y-1 border-border border-t px-3 py-2 text-xs tabular-nums">
         <div className="flex items-center justify-between gap-2">
           <dt>{t('denar.smart.today_cost')}</dt>
-          <dd>{formatTotals(spending?.dailyCosts.filter((cost) => cost.date === range.day))}</dd>
+          <dd>
+            {formatTotals(
+              spending?.dailyCosts.filter((cost) => cost.date === range.day),
+              dayUnpriced
+            )}
+          </dd>
         </div>
         <div className="flex items-center justify-between gap-2">
           <dt>{t('denar.smart.month_cost')}</dt>
-          <dd>{formatTotals(spending?.costTotals)}</dd>
+          <dd>{formatTotals(spending?.costTotals, monthUnpriced)}</dd>
         </div>
         <div className="flex items-center justify-between gap-2">
           <dt>{t('denar.smart.conversation_cost')}</dt>
-          <dd>{formatTotals(loadedConversationCosts)}</dd>
+          <dd>{formatTotals(loadedConversationCosts.totals, loadedConversationCosts.unpriced)}</dd>
         </div>
+        <p className="text-muted-foreground">{t('denar.smart.cost_coverage')}</p>
       </dl>
     </>
   )

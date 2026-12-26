@@ -390,6 +390,19 @@ describe('AiStreamManager', () => {
     })
   })
 
+  it('streams a trusted local memory answer without calling the provider', async () => {
+    const listener = new FakeListener('local-memory')
+    startSingle(mgr, {
+      topicId: 'local-memory-topic',
+      modelId: 'p::m',
+      request: { ...req('local-memory-topic'), localMemoryReply: 'Saved locally.' },
+      listeners: [listener]
+    })
+    await vi.waitFor(() => expect(listener.doneResults).toHaveLength(1))
+    expect(listener.chunks).toContainEqual({ type: 'text-delta', id: 'local-memory', delta: 'Saved locally.' })
+    expect(mockStreamText).not.toHaveBeenCalled()
+  })
+
   // The projection terminal must follow the archive barrier and contain the SDK's final accumulated text.
   it.each([false, true])('publishes SDK snapshots and respects persistence failure=%s', async (failWrite) => {
     const feed = controlledStream()

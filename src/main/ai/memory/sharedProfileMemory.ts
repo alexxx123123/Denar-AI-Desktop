@@ -1,5 +1,11 @@
 import { application } from '@application'
-import { readDenarMemory, recallDenarMemory, updateDenarMemory } from '@shared/ai/denarMemory'
+import {
+  exactMemoryRecall,
+  isStandaloneMemoryCommand,
+  readDenarMemory,
+  recallDenarMemory,
+  updateDenarMemory
+} from '@shared/ai/denarMemory'
 
 export const SHARED_MEMORY_LIMIT = 8000
 
@@ -51,15 +57,42 @@ export function getSharedProfileMemory(arithmeticOnly = false, query = '', group
 
 // Serialize chat-origin writes; never mutate history or re-run extraction during retries.
 let pendingMemoryWrite = Promise.resolve()
-export async function captureExplicitMemory(parts: readonly { type: string; text?: string }[], groupId?: string) {
-  if (parts.length !== 1 || parts[0].type !== 'text' || !/^(remember|forget)\b/i.test(parts[0].text?.trim() ?? ''))
-    return
+export async function captureExplicitMemory(
+  parts: readonly { type: string; text?: string }[],
+  groupId?: string
+): Promise<string | undefined> {
+  if (parts.length !== 1 || parts[0].type !== 'text' || !isStandaloneMemoryCommand(parts[0].text ?? '')) return
+  const forget = /^forget\b/i.test(parts[0].text?.trim() ?? '')
   const write = pendingMemoryWrite.then(async () => {
     const prefs = application.get('PreferenceService')
-    if (!prefs.get('chat.shared_memory.enabled')) return
-    const next = updateDenarMemory(readDenarMemory(prefs.get('chat.shared_memory.items')), parts, groupId)
-    if (next) await prefs.set('chat.shared_memory.items', JSON.stringify(next))
+    if (!prefs.get('chat.shared_memory.enabled')) return 'Shared memory is disabled. Nothing was changed.'
+    const items = readDenarMemory(prefs.get('chat.shared_memory.items'))
+    const next = updateDenarMemory(items, parts, groupId)
+    if (!next)
+      return 'No saved memory changed. It may already be saved, not exist in this scope, or be unsuitable for memory.'
+    await prefs.set('chat.shared_memory.items', JSON.stringify(next))
+    return forget
+      ? 'Removed the matching saved memory in this scope. Existing chat history and manual profile text were not deleted.'
+      : 'Saved to your Denar memory.'
   })
-  pendingMemoryWrite = write.catch(() => undefined)
+  pendingMemoryWrite = write.then(
+    () => undefined,
+    () => undefined
+  )
+  try {
+    return await write
+  } catch {
+    return 'Could not update shared memory. Check your memory settings.'
+  }
+}
+
+export async function recallExactProfileMemory(query: string, groupId?: string): Promise<string | undefined> {
   await pendingMemoryWrite
+  try {
+    const prefs = application.get('PreferenceService')
+    if (!prefs.get('chat.shared_memory.enabled') || prefs.get('chat.shared_memory.text')?.trim()) return
+    return exactMemoryRecall(readDenarMemory(prefs.get('chat.shared_memory.items')), query, groupId)
+  } catch {
+    return undefined
+  }
 }

@@ -2374,7 +2374,12 @@ export class AiStreamManager extends BaseService {
       : () => this.runExecutionLoop(topicId, modelId, request, exec)
 
     const activity = application.get('RuntimeActivityService').begin(`ai:stream:${topicId}:${modelId}`)
-    if (request.messageId && request.runtime?.kind !== 'agent-session' && !request.utilityTask) {
+    if (
+      request.messageId &&
+      request.runtime?.kind !== 'agent-session' &&
+      !request.utilityTask &&
+      request.localMemoryReply === undefined
+    ) {
       exec.providerExchangeAttempt = beginProviderExchangeAttempt(
         topicId,
         request.messageId,
@@ -2437,30 +2442,47 @@ export class AiStreamManager extends BaseService {
       // Pre-stream rejection (model resolution, param build) routes through
       // the error path with no half-open stream to tear down.
       // `signal` is injected here because it's not IPC-serialisable.
-      source = await aiService.streamText({
-        ...request,
-        requestOptions: { ...request.requestOptions, signal },
-        runtimeTimingSink: exec.runtimeTiming.sink,
-        // Compaction runs deep inside param-build / the tool loop, where the
-        // turn's chunk sink isn't reachable; hand it down as a closure (same
-        // shape as runtimeTimingSink) so the UI can show "compacting".
-        compactionSink: (anchorId, data) => {
-          // Broadcast for the live indicator…
-          this.onChunk(topicId, modelId, { type: 'data-compaction-anchor', id: anchorId, data }, exec)
-          // …and record it, because the broadcast branch is NOT the accumulator
-          // branch (pipeStreamLoop tees the stream), so nothing here would
-          // otherwise reach the persisted message.
-          const anchors = (exec.compactionAnchors ??= [])
-          const existing = anchors.find((a) => a.id === anchorId)
-          if (existing) existing.data = data
-          else {
-            const insertIndex = exec.finalMessage?.parts.filter((p) => p.type !== 'data-compaction-anchor').length ?? 0
-            anchors.push({ id: anchorId, data, insertIndex })
-          }
-          const current = ensureTerminalFinalMessage(exec)
-          this.projections.get(topicId)?.accumulate(modelId, exec.attemptId, current)
+      if (request.localMemoryReply !== undefined) {
+        const answer = request.localMemoryReply
+        source = {
+          kind: 'chunks',
+          stream: new ReadableStream<UIMessageChunk>({
+            start(controller) {
+              controller.enqueue({ type: 'start', messageId: request.messageId })
+              controller.enqueue({ type: 'text-start', id: 'local-memory' })
+              controller.enqueue({ type: 'text-delta', id: 'local-memory', delta: answer })
+              controller.enqueue({ type: 'text-end', id: 'local-memory' })
+              controller.enqueue({ type: 'finish', finishReason: 'stop' })
+              controller.close()
+            }
+          })
         }
-      })
+      } else
+        source = await aiService.streamText({
+          ...request,
+          requestOptions: { ...request.requestOptions, signal },
+          runtimeTimingSink: exec.runtimeTiming.sink,
+          // Compaction runs deep inside param-build / the tool loop, where the
+          // turn's chunk sink isn't reachable; hand it down as a closure (same
+          // shape as runtimeTimingSink) so the UI can show "compacting".
+          compactionSink: (anchorId, data) => {
+            // Broadcast for the live indicator…
+            this.onChunk(topicId, modelId, { type: 'data-compaction-anchor', id: anchorId, data }, exec)
+            // …and record it, because the broadcast branch is NOT the accumulator
+            // branch (pipeStreamLoop tees the stream), so nothing here would
+            // otherwise reach the persisted message.
+            const anchors = (exec.compactionAnchors ??= [])
+            const existing = anchors.find((a) => a.id === anchorId)
+            if (existing) existing.data = data
+            else {
+              const insertIndex =
+                exec.finalMessage?.parts.filter((p) => p.type !== 'data-compaction-anchor').length ?? 0
+              anchors.push({ id: anchorId, data, insertIndex })
+            }
+            const current = ensureTerminalFinalMessage(exec)
+            this.projections.get(topicId)?.accumulate(modelId, exec.attemptId, current)
+          }
+        })
     } catch (err) {
       if (signal.aborted && (err === signal.reason || isAbortError(err))) {
         if (exec.status === 'streaming') exec.status = 'aborted'

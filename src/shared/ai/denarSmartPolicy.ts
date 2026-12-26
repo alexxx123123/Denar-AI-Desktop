@@ -2,6 +2,8 @@ import { deriveThinkingOptions } from '@shared/ai/reasoning'
 import type { Model } from '@shared/data/types/model'
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 
+import { isStandaloneMemoryCommand } from './denarMemory'
+
 export type SmartTask = 'greeting' | 'simple' | 'complex' | 'recovery' | 'general'
 
 /** Only explicit, bounded arithmetic expressions; no evaluation or API calls. */
@@ -26,7 +28,7 @@ export function classifySmartTask(parts: readonly { type: string; text?: string 
     )
   )
     return 'greeting'
-  if (isProfileMemoryQuestion(text)) return 'simple'
+  if (isProfileMemoryQuestion(text) || isStandaloneMemoryCommand(text)) return 'simple'
   if (isStandaloneArithmetic(parts)) return 'simple'
   if (/\b(?:previous|again|still broken|regression|debug|fix (?:it|the error)|review.*(?:bug|function))\b/i.test(text))
     return 'recovery'
@@ -64,7 +66,7 @@ export function selectSmartEffort(
 
 /** Explicit personal-memory questions are text-only, but must retain profile context. */
 export function isProfileMemoryQuestion(text: string): boolean {
-  return /^(?:what do you (?:know|remember) about me|what is my name|what are my preferences)[?.!\s]*$/i.test(
+  return /^(?:what do you (?:know|remember) about me|what is my (?:name|favou?rite [a-z -]{1,40}|preferred [a-z -]{1,40})|what are my preferences)[?.!\s]*$/i.test(
     text.trim()
   )
 }
@@ -86,6 +88,7 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
     classifySmartTask(parts) === 'greeting' ||
     isStandaloneArithmetic(parts) ||
     isProfileMemoryQuestion(text) ||
+    isStandaloneMemoryCommand(text) ||
     useDraftPresentation(parts) ||
     /^(?:explain|define|rewrite|rephrase|translate|compare|write (?:a |an )?(?:python|javascript|typescript) function|review your previous (?:python |javascript |typescript )?function)\b/i.test(
       text

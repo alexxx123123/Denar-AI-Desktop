@@ -397,7 +397,7 @@ const MessageTokenDetailsCard = ({
       </header>
 
       <div className="space-y-3 border-border-subtle border-t p-3">
-        {costLabel ? (
+        {costLabel || stats.unpricedRequestCount ? (
           <div
             data-testid="message-cost"
             className="flex min-w-0 items-center justify-between gap-3 border-border-subtle border-b pb-3 text-xs leading-5">
@@ -406,7 +406,12 @@ const MessageTokenDetailsCard = ({
               {costSourceLabel ? (
                 <span className="text-[11px] text-foreground-tertiary leading-5">{costSourceLabel}</span>
               ) : null}
-              <span className="font-semibold text-base text-foreground tabular-nums leading-5">{costLabel}</span>
+              <span className="font-semibold text-base text-foreground tabular-nums leading-5">
+                {costLabel ?? t('settings.provider.billing.unpriced')}
+              </span>
+              {costLabel && !!stats.unpricedRequestCount && (
+                <span className="text-[11px]">{t('denar.smart.partial_cost')}</span>
+              )}
             </span>
           </div>
         ) : null}

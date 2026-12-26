@@ -70,6 +70,10 @@ export const denarStrings = {
   'denar.memory.project_scope': 'Project folder only',
   'denar.memory.profile_scope': 'Shared profile',
   'denar.memory.forget': 'Forget',
+  'denar.smart.unpriced_count': '{{count}} unpriced',
+  'denar.smart.partial_cost': 'Partial',
+  'denar.smart.cost_coverage':
+    'Recorded totals exclude unpriced requests. Set model pricing in provider settings to estimate future costs.',
   'denar.smart.today_cost': 'Today (recorded)',
   'denar.smart.month_cost': 'This month (recorded)',
   'denar.smart.conversation_cost': 'Loaded conversation (recorded)',

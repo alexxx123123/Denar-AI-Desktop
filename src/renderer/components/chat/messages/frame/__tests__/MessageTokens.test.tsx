@@ -16,7 +16,8 @@ import { toMessageListItem } from '../../utils/messageListItem'
 import MessageTokens from '../MessageTokens'
 
 const dataApiMocks = vi.hoisted(() => ({
-  useQuery: vi.fn(() => ({ data: undefined })),
+  useQuery: vi.fn(() => ({ data: undefined, refetch: vi.fn() })),
+  useDataChange: vi.fn(),
   useInfiniteQuery: vi.fn(() => ({
     pages: [] as Array<{ items: unknown[]; nextCursor?: string }>,
     isLoading: false,

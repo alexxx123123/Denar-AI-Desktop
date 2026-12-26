@@ -15,6 +15,7 @@ vi.mock('@renderer/hooks/useProvider', () => ({
 
 const translations: Record<string, string> = {
   'chat.message.token_details.cost': 'Cost',
+  'settings.provider.billing.unpriced': 'Unable to estimate',
   'chat.message.token_details.cost_billed': 'Billed by provider',
   'chat.message.token_details.cost_estimated': 'Estimated',
   'chat.message.token_details.input': 'Input',
@@ -106,6 +107,11 @@ describe('MessageTokenDetailsCard cost', () => {
     const row = screen.getByTestId('message-cost')
     expect(row).toHaveTextContent('Estimated')
     expect(row).not.toHaveTextContent('Billed by provider')
+  })
+
+  it('shows an unpriced request instead of displaying it as free', () => {
+    render(<MessageTokenDetailsCard message={createMessage({ ...usage, requestCount: 1, unpricedRequestCount: 1 })} />)
+    expect(screen.getByTestId('message-cost')).toHaveTextContent('Unable to estimate')
   })
 
   it('renders no cost row when the message has no persisted cost', () => {

@@ -23,6 +23,9 @@ describe('Denar local smart routing', () => {
     ['Hi! How are you today?', 'greeting'],
     ['Calculate 2 + 3', 'simple'],
     ['What do you know about me?', 'simple'],
+    ['What is my favourite test animal?', 'simple'],
+    ['Remember that my favourite test animal is otter', 'simple'],
+    ['Forget that my favourite test animal is otter', 'simple'],
     ['Calculate 2 + 3 and search online', 'complex'],
     ['Explain the difference between RAM and VRAM in simple terms.', 'simple'],
     ['Rewrite this professionally: Hi John, can you fix the report today?', 'simple'],
@@ -46,7 +49,9 @@ describe('Denar local smart routing', () => {
     'Write a Python function that removes duplicates from a list while preserving the original order.',
     'Review your previous Python function for potential bugs and improve it with type hints.',
     'Rewrite professionally: Hi John, please send me the report tomorrow.',
-    'What do you know about me?'
+    'What do you know about me?',
+    'Remember that my favourite test animal is otter',
+    'What is my favourite test animal?'
   ])('omits optional UI for text-only live regression prompt %s', (prompt) => {
     expect(shouldOmitInlineUi(text(prompt))).toBe(true)
   })

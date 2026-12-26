@@ -19,7 +19,7 @@ import {
   COMPACTION_MIN_INPUT_BUDGET,
   CONTEXT_COMPACT_KEEP_BUDGET_OF_TRIGGER
 } from '@main/ai/constants'
-import { captureExplicitMemory } from '@main/ai/memory/sharedProfileMemory'
+import { captureExplicitMemory, recallExactProfileMemory } from '@main/ai/memory/sharedProfileMemory'
 import { collectFileAttachments } from '@main/ai/messages/attachmentRouting'
 import { collectPersistedOutputPaths } from '@main/ai/messages/persistedOutputRendering'
 import { collectRetainedContext, type RetainedContext } from '@main/ai/messages/retainedContext'
@@ -466,8 +466,22 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         }))
       })
 
+      let localMemoryReply: string | undefined
       if (req.trigger === 'submit-message' && !reservedBranchId && topic && !topic.deletedAt) {
-        await captureExplicitMemory(req.userMessageParts, topic.groupId)
+        const capture = await captureExplicitMemory(req.userMessageParts, topic.groupId)
+        // Manual reasoning/models and custom assistants retain their normal provider request.
+        if (smartRoute?.automatic && omitInlineUi && !req.mentionedModelIds?.length) {
+          localMemoryReply = capture
+          if (
+            !localMemoryReply &&
+            !req.parentAnchorId &&
+            req.userMessageParts.length === 1 &&
+            req.userMessageParts[0].type === 'text'
+          ) {
+            localMemoryReply = await recallExactProfileMemory(req.userMessageParts[0].text, topic.groupId)
+          }
+          if (localMemoryReply) localMemoryReply += '\n\n(Handled locally by Denar; no API request.)'
+        }
       }
 
       const shouldAutoNameInitialTurn = !isRegenerate && !req.parentAnchorId
@@ -487,7 +501,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       const listeners: StreamListener[] = [subscriber]
       for (let i = 0; i < assistantPlaceholders.length; i++) {
         const { model, placeholder } = assistantPlaceholders[i]
-        const attachAutoRename = shouldAutoNameInitialTurn && i === 0 && !leanGreeting
+        const attachAutoRename = shouldAutoNameInitialTurn && i === 0 && !leanGreeting && !localMemoryReply
         listeners.push(
           new PersistenceListener({
             topicId: req.topicId,
@@ -520,45 +534,53 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         retainedContext,
         clearContextMarkerId,
         compactionAnchors
-      } = await this.resolveCompactedHistory(
-        userMessage.id,
-        req.topicId,
-        assistantPlaceholders.map((p) => p.model),
-        assistantId,
-        contextSettingsOverride,
-        toCompactionSink(
-          assistantPlaceholders.map(({ placeholder }) => placeholder.id),
-          subscriber
-        )
-      )
+      } = localMemoryReply
+        ? { messages: [], retainedContext: undefined, clearContextMarkerId: undefined, compactionAnchors: undefined }
+        : await this.resolveCompactedHistory(
+            userMessage.id,
+            req.topicId,
+            assistantPlaceholders.map((p) => p.model),
+            assistantId,
+            contextSettingsOverride,
+            toCompactionSink(
+              assistantPlaceholders.map(({ placeholder }) => placeholder.id),
+              subscriber
+            )
+          )
       const knowledgeBaseIds = getKnowledgeBaseIdsFromParts(userMessage.data.parts ?? [])
       const plainArithmetic =
         req.trigger === 'submit-message' &&
         omitInlineUi &&
         isStandaloneArithmetic(req.userMessageParts) &&
         !knowledgeBaseIds?.length &&
-        !retainedContext &&
-        history.every((message) => message.parts.every((part) => part.type === 'text'))
+        !retainedContext?.fileAttachments.length &&
+        !retainedContext?.persistedOutputPaths.size &&
+        history.every((message) =>
+          message.parts.every((part) => ['text', 'reasoning', 'step-start'].includes(part.type))
+        )
       const models_ = assistantPlaceholders.map(({ model, placeholder, rootSpan }) => ({
         modelId: model.id,
         compactionAnchors: compactionAnchors?.slice(),
-        request: this.buildStreamRequest(
-          req.topicId,
-          assistantId,
-          model.id,
-          history,
-          placeholder.id,
-          knowledgeBaseIds,
-          turnOptions.reasoningEffort,
-          turnOptions.serviceTier,
-          turnOptions.fastMode === true,
-          retainedContext,
-          clearContextMarkerId,
-          leanGreeting || plainArithmetic,
-          omitInlineUi,
-          compactUi,
-          draftPresentation
-        ),
+        request: {
+          ...this.buildStreamRequest(
+            req.topicId,
+            assistantId,
+            model.id,
+            history,
+            placeholder.id,
+            knowledgeBaseIds,
+            turnOptions.reasoningEffort,
+            turnOptions.serviceTier,
+            turnOptions.fastMode === true,
+            retainedContext,
+            clearContextMarkerId,
+            leanGreeting || plainArithmetic,
+            omitInlineUi,
+            compactUi,
+            draftPresentation
+          ),
+          ...(localMemoryReply ? { localMemoryReply } : {})
+        },
         rootSpan
       }))
       // Author the turn span's input attributes here, where the built request payload is available.
