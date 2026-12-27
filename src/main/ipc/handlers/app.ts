@@ -39,6 +39,8 @@ export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
   'app.denar.google.auto': async (enabled) => (await import('@main/services/denar/googleDrive')).googleSetAuto(enabled),
   'app.denar.google.restore': async (id) => (await import('@main/services/denar/googleDrive')).googleRestore(id),
   'app.denar.update': async () => (await import('@main/services/denar/prebuiltUpdate')).checkDenarUpdate(),
+  'app.denar.update_progress': async () =>
+    (await import('@main/services/denar/prebuiltUpdate')).getDenarUpdateProgress(),
   'app.denar.storage': async (clean) =>
     (await import('@main/services/denar/prebuiltUpdate')).denarReleaseStorage(clean),
 

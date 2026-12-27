@@ -16,6 +16,7 @@ import {
 import { useTheme } from '@renderer/hooks/useTheme'
 import { ipcApi } from '@renderer/ipc'
 import { openExternalWebsite } from '@renderer/services/website'
+import type { DenarUpdateProgress } from '@shared/ipc/schemas/app'
 import { DENAR_RELEASE } from '@shared/utils/constants'
 import { DOCTOR_OPEN_QUERY_PARAM, type DoctorPanel } from '@shared/utils/doctor'
 
@@ -23,6 +24,29 @@ export default function AboutSettings() {
   const { t } = useTranslation()
   const [updating, setUpdating] = useState(false)
   const [updateMessage, setUpdateMessage] = useState('')
+  const [progress, setProgress] = useState<DenarUpdateProgress>({ stage: 'idle', active: false })
+  useEffect(() => {
+    let mounted = true
+    const refresh = async () => {
+      try {
+        const next = await ipcApi.request('app.denar.update_progress')
+        if (mounted) setProgress(next)
+      } catch {
+        // The update request itself reports failures.
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 500)
+    return () => {
+      mounted = false
+      window.clearInterval(timer)
+    }
+  }, [])
+  const download =
+    progress.stage === 'downloading' && progress.totalBytes !== undefined && progress.downloadedBytes !== undefined
+  const percent = download ? Math.floor((100 * progress.downloadedBytes!) / progress.totalBytes!) : undefined
+  const mb = (n: number) => (n / 1048576).toFixed(1)
+  const busy = updating || progress.active
   async function checkUpdate() {
     setUpdating(true)
     setUpdateMessage('')
@@ -98,10 +122,39 @@ export default function AboutSettings() {
           </div>
         </SettingRow>
         <SettingRow className="flex-wrap gap-3">
-          <Button disabled={updating} onClick={() => void checkUpdate()}>
+          <Button disabled={busy} onClick={() => void checkUpdate()}>
             <RefreshCw size={16} />
-            {t(updating ? 'denar.update.checking' : 'denar.update.check')}
+            {t(busy ? 'denar.update.checking' : 'denar.update.check')}
           </Button>
+          {busy && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="min-w-0 basis-full space-y-1 text-sm text-muted-foreground">
+              <div>
+                {t('denar.update.stage.' + (progress.active ? progress.stage : 'checking'))}
+                {download && ' · ' + t('denar.update.asset.' + progress.asset)}
+              </div>
+              <progress
+                aria-label={t('denar.update.progress')}
+                className="h-2 w-full accent-primary"
+                max={100}
+                value={percent}
+              />
+              {download && (
+                <div>
+                  {percent}% · {mb(progress.downloadedBytes!)} / {mb(progress.totalBytes!)} MiB
+                  {progress.bytesPerSecond
+                    ? ' · ' +
+                      mb(progress.bytesPerSecond) +
+                      ' MiB/s · ~' +
+                      Math.ceil((progress.totalBytes! - progress.downloadedBytes!) / progress.bytesPerSecond) +
+                      ' s'
+                    : ''}
+                </div>
+              )}
+            </div>
+          )}
           {updateMessage && (
             <span role="status" className="text-sm text-muted-foreground">
               {updateMessage}

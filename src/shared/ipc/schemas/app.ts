@@ -52,6 +52,30 @@ const googleSnapshotSchema = z.object({
   md5Checksum: z.string()
 })
 
+export const denarUpdateProgressSchema = z.object({
+  stage: z.enum([
+    'idle',
+    'checking',
+    'waiting-build',
+    'waiting-lock',
+    'downloading',
+    'verifying',
+    'extracting',
+    'staging',
+    'fallback',
+    'ready',
+    'current',
+    'restarting',
+    'error'
+  ]),
+  active: z.boolean(),
+  asset: z.enum(['manifest', 'patch', 'full']).optional(),
+  downloadedBytes: z.number().int().nonnegative().optional(),
+  totalBytes: z.number().int().positive().optional(),
+  bytesPerSecond: z.number().int().nonnegative().optional()
+})
+export type DenarUpdateProgress = z.infer<typeof denarUpdateProgressSchema>
+
 export const appRequestSchemas = {
   'app.denar.google.status': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.connect': defineRoute({ input: z.void(), output: googleStatusSchema }),
@@ -80,6 +104,7 @@ export const appRequestSchemas = {
   'app.denar.google.auto': defineRoute({ input: z.boolean(), output: z.void() }),
   'app.denar.google.restore': defineRoute({ input: z.string().regex(/^[A-Za-z0-9_-]+$/), output: z.void() }),
   'app.denar.update': defineRoute({ input: z.void(), output: z.string() }),
+  'app.denar.update_progress': defineRoute({ input: z.void(), output: denarUpdateProgressSchema }),
   'app.denar.storage': defineRoute({
     input: z.boolean(),
     output: z.object({ count: z.number().int().nonnegative(), bytes: z.number().int().nonnegative() })

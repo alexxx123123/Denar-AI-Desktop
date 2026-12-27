@@ -6,7 +6,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('original-fs', async () => await import('node:fs'))
 
-import { newerManagedExecutable, verifiedRestartTarget } from '../prebuiltUpdate'
+import { newerManagedExecutable, parseDenarUpdateProgressLine, verifiedRestartTarget } from '../prebuiltUpdate'
+
+describe('update progress protocol', () => {
+  it('accepts measured bytes but rejects malformed and impossible progress', () => {
+    const line = (value: object) => 'DENAR_UPDATE_PROGRESS:' + JSON.stringify(value)
+    expect(
+      parseDenarUpdateProgressLine(
+        line({ stage: 'downloading', asset: 'patch', downloadedBytes: 25, totalBytes: 100, bytesPerSecond: 10 })
+      )
+    ).toEqual({
+      stage: 'downloading',
+      active: true,
+      asset: 'patch',
+      downloadedBytes: 25,
+      totalBytes: 100,
+      bytesPerSecond: 10
+    })
+    expect(
+      parseDenarUpdateProgressLine(line({ stage: 'downloading', downloadedBytes: 101, totalBytes: 100 }))
+    ).toBeUndefined()
+    expect(parseDenarUpdateProgressLine(line({ stage: 'restarting' }))).toBeUndefined()
+    expect(parseDenarUpdateProgressLine('DENAR_UPDATE_PROGRESS:malformed')).toBeUndefined()
+    expect(parseDenarUpdateProgressLine(line({ stage: 'waiting-build' }))).toEqual({
+      stage: 'waiting-build',
+      active: true
+    })
+  })
+})
 
 describe('verified portable restart target', () => {
   let local: string

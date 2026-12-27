@@ -19,6 +19,7 @@ let checkingUpdate = false
 async function checkUpdateFromMenu(t: (key: string) => string) {
   if (checkingUpdate) return
   checkingUpdate = true
+  openSettingsTab('/settings/about')
   toast.info(t('denar.update.checking'))
   try {
     const result = await ipcApi.request('app.denar.update')

@@ -251,6 +251,13 @@ const MessageTokens: FC<MessageTokensProps> = ({ message }) => {
     [i18n.resolvedLanguage]
   )
 
+  if (message.role === 'assistant' && message.status === 'success' && message.turnOptions?.localExecution) {
+    return (
+      <TokenDetailsPopover label={t('chat.message.token_details.tokens', { value: '0' })}>
+        <MessageTokenDetailsCard message={message} showThroughput={false} />
+      </TokenDetailsPopover>
+    )
+  }
   const totalTokens =
     (stats ? getMessageTokenUsage(stats).totalTokens : undefined) ?? message.localTurnUsage?.usage.totalTokens
   const hasDetails =

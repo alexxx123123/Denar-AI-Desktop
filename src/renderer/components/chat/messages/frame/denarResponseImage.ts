@@ -19,6 +19,17 @@ export function responseStatisticsLines(
   const route = message.turnOptions?.smartRoute
   const performance = stats ? buildMessagePerformanceViewModel(stats, records) : undefined
   const invocations = records.filter((record) => record.recordKind === 'invocation')
+  if (
+    message.role === 'assistant' &&
+    message.status === 'success' &&
+    message.turnOptions?.localExecution &&
+    invocations.length === 0
+  )
+    return [
+      'Denar AI | Response statistics',
+      'Denar Local · Deterministic on-device execution',
+      'API input: 0 · API output: 0 · API requests: 0 · API cost: $0.00'
+    ]
   const model = message.model ?? message.messageSnapshot?.model
   const costs = stats?.costs
     ?.map(

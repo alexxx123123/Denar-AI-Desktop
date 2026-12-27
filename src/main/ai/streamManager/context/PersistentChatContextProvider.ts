@@ -513,7 +513,10 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           ) {
             localReply = await recallExactProfileMemory(req.userMessageParts[0].text, topic.groupId)
           }
-          if (localReply) localReply += '\n\n(Handled locally by Denar; no API request.)'
+          if (localReply) {
+            localReply += '\n\n(Handled locally by Denar; no API request.)'
+            turnOptions.localExecution = true
+          }
         }
       }
 
@@ -841,7 +844,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           modelId: model.id,
           backend: new MessageServiceBackend({
             assistantMessageId: anchor.id,
-            turnOptions: anchor.data.turnOptions,
+            turnOptions: anchor.data.turnOptions?.localExecution
+              ? { ...anchor.data.turnOptions, localExecution: false }
+              : anchor.data.turnOptions,
             contextSettingsOverride
           }),
           onPersistFailed: (error) =>

@@ -1,13 +1,50 @@
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
 
 import { app } from 'electron'
 import { lstatSync, readdirSync, readFileSync, realpathSync } from 'original-fs'
 
 import { application } from '@application'
+import { denarUpdateProgressSchema, type DenarUpdateProgress } from '@shared/ipc/schemas/app'
 
 let updateRunning = false
+let progress: DenarUpdateProgress = { stage: 'idle', active: false }
+
+export function getDenarUpdateProgress(): DenarUpdateProgress {
+  return { ...progress }
+}
+
+/** Only bundled updater protocol lines, never arbitrary log text. */
+export function parseDenarUpdateProgressLine(line: string): DenarUpdateProgress | undefined {
+  const prefix = 'DENAR_UPDATE_PROGRESS:'
+  if (!line.startsWith(prefix) || line.length > 1024) return
+  try {
+    const parsed = denarUpdateProgressSchema.safeParse({ ...JSON.parse(line.slice(prefix.length)), active: true })
+    if (!parsed.success) return
+    const value = parsed.data
+    if (
+      ![
+        'checking',
+        'waiting-build',
+        'waiting-lock',
+        'downloading',
+        'verifying',
+        'extracting',
+        'staging',
+        'fallback',
+        'ready'
+      ].includes(value.stage) ||
+      (value.downloadedBytes !== undefined &&
+        (value.totalBytes === undefined || value.downloadedBytes > value.totalBytes))
+    )
+      return
+    return value
+  } catch {
+    return undefined
+  }
+}
 let cleanupScheduled = false
 
 /** Startup-only cleanup uses the app's own runner, not a renderer-supplied path. */
@@ -106,6 +143,7 @@ export async function checkDenarUpdate(): Promise<string> {
   const script = path.join(process.resourcesPath, 'denar-updater', 'launcher.mjs')
   if (!existsSync(script)) throw new Error('Bundled Denar updater was not found.')
   updateRunning = true
+  progress = { stage: 'checking', active: true }
   let phase = 'starting updater'
   try {
     const result = await new Promise<{ dir: string }>((resolve, reject) => {
@@ -125,6 +163,11 @@ export async function checkDenarUpdate(): Promise<string> {
       let output = ''
       proc.stdout.on('data', (chunk: Buffer) => {
         output = (output + chunk.toString()).slice(-32_768)
+      })
+      const lines = createInterface({ input: proc.stdout, crlfDelay: Infinity })
+      lines.on('line', (line) => {
+        const next = parseDenarUpdateProgressLine(line)
+        if (next) progress = next
       })
       let stderr = ''
       proc.stderr.on('data', (chunk: Buffer) => {
@@ -157,18 +200,23 @@ export async function checkDenarUpdate(): Promise<string> {
       })
     })
     phase = 'checking verified restart target'
+    progress = { stage: 'verifying', active: true }
     const current = path.dirname(process.execPath)
     if (realpathSync(result.dir).toLowerCase() === realpathSync(current).toLowerCase()) {
       updateLog('Current build is up to date.')
+      progress = { stage: 'current', active: false }
       return 'current'
     }
     const exe = verifiedRestartTarget(result.dir, process.env.LOCALAPPDATA)
     phase = 'graceful restart'
+    progress = { stage: 'restarting', active: true }
     updateLog('Verified restart target selected.')
     const accepted = await application.quitAndRelaunch({ execPath: exe, args: [] })
     updateLog(accepted ? 'Restart accepted.' : 'Restart postponed.')
+    progress = { stage: accepted ? 'restarting' : 'ready', active: false }
     return accepted ? 'restarting' : 'ready'
   } catch (error) {
+    progress = { stage: 'error', active: false }
     const detail = error instanceof Error ? error.message : 'Unknown error'
     updateLog(phase + ': ' + detail.replace(/[\r\n]+/g, ' ').slice(0, 500))
     throw new Error(phase + ': ' + detail.slice(0, 300))

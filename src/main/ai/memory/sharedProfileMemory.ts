@@ -91,7 +91,20 @@ export async function recallExactProfileMemory(query: string, groupId?: string):
   try {
     const prefs = application.get('PreferenceService')
     if (!prefs.get('chat.shared_memory.enabled') || prefs.get('chat.shared_memory.text')?.trim()) return
-    return exactMemoryRecall(readDenarMemory(prefs.get('chat.shared_memory.items')), query, groupId)
+    const raw = prefs.get('chat.shared_memory.items')
+    const items = readDenarMemory(raw)
+    // Do not interpret corrupted or truncated storage as a negative memory result.
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length !== items.length) return
+    const exact = exactMemoryRecall(items, query, groupId)
+    if (exact) return exact[0].toUpperCase() + exact.slice(1) + (/[.!?]$/.test(exact) ? '' : '.')
+    // A missing explicit preference can be answered on-device in a fresh chat.
+    // Any competing or loosely matching fact must still go through ordinary context.
+    const field = /^what is my favou?rite ([a-z]+(?: [a-z]+){0,3})\??$/i.exec(query.trim())
+    if (!field || /\b(?:and|or|not|why|how)\b/i.test(field[1])) return
+    const scoped = items.filter((item) => item.groupId === null || item.groupId === groupId)
+    if (scoped.length === 0) return "I don't have a saved memory for that preference."
+    return undefined
   } catch {
     return undefined
   }

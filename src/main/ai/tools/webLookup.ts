@@ -212,12 +212,27 @@ function mapResponse(response: WebSearchResponse): WebSearchOutput {
 
 /** Keep only concise excerpts in the model-facing search result, preserving every citation and image hint. */
 export function compactSearchModelOutput(output: WebLookupResult): ReturnType<typeof webLookupModelOutput> {
+  return compactLookupOutput(output, 1800, 12_000, 'Fetch this URL for more detail.')
+}
+
+/** Preserve full single-page reads; cap only multi-page batches, without changing recorded evidence. */
+export function compactFetchModelOutput(output: WebLookupResult): ReturnType<typeof webLookupModelOutput> {
+  if (isWebLookupError(output) || output.length < 2) return webLookupModelOutput(output)
+  return compactLookupOutput(output, 12_000, 32_000, 'Fetch this URL individually for the full text.')
+}
+
+function compactLookupOutput(
+  output: WebLookupResult,
+  cap: number,
+  batch: number,
+  instruction: string
+): ReturnType<typeof webLookupModelOutput> {
   if (isWebLookupError(output) || !output.length) return webLookupModelOutput(output)
-  const perResult = Math.min(1800, Math.max(100, Math.floor(12_000 / output.length)))
+  const perResult = Math.min(cap, Math.max(100, Math.floor(batch / output.length)))
   return webLookupModelOutput(
     output.map((item) => {
       if (item.content.length <= perResult) return item
-      const marker = '\n[Excerpt shortened. Fetch this URL for more detail.]'
+      const marker = '\n[Excerpt shortened. ' + instruction + ']'
       const imageSection =
         item.content.match(/\n\nPage image candidates \(unverified\):[^\n]*(?:\n[^\n]+){0,3}$/)?.[0] ?? ''
       const imageHint = imageSection.length <= Math.min(1000, perResult - marker.length) ? imageSection : ''

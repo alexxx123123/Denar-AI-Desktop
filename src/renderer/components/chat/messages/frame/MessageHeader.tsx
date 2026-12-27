@@ -290,13 +290,22 @@ const MessageHeader: FC<Props> = memo(
               {isAssistantMessage && message.turnOrigin?.kind === 'goal-round' && (
                 <GoalRoundBadge round={message.turnOrigin.round} />
               )}
-              {isAssistantMessage && showModelIdentity && displayModelName && (
-                <span className="text-foreground-tertiary flex min-w-0 shrink items-center gap-1 text-xs leading-5">
-                  <span aria-hidden="true" className="shrink-0">
-                    <ModelAvatar className="rounded-full" model={displayModel} size={16} />
+              {isAssistantMessage &&
+              showModelIdentity &&
+              message.status === 'success' &&
+              message.turnOptions?.localExecution ? (
+                <span className="text-foreground-tertiary text-xs leading-5">Denar Local</span>
+              ) : (
+                isAssistantMessage &&
+                showModelIdentity &&
+                displayModelName && (
+                  <span className="text-foreground-tertiary flex min-w-0 shrink items-center gap-1 text-xs leading-5">
+                    <span aria-hidden="true" className="shrink-0">
+                      <ModelAvatar className="rounded-full" model={displayModel} size={16} />
+                    </span>
+                    <span className="truncate">{displayModelName}</span>
                   </span>
-                  <span className="truncate">{displayModelName}</span>
-                </span>
+                )
               )}
               {isGroupContextMessage && (
                 <Tooltip content={t('chat.message.useful.tip')}>

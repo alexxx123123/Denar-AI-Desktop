@@ -17,7 +17,7 @@ vi.mock('@main/services/webSearch', async (importOriginal) => {
   }
 })
 
-import { compactSearchModelOutput, searchWeb } from '../webLookup'
+import { compactFetchModelOutput, compactSearchModelOutput, searchWeb } from '../webLookup'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -76,4 +76,21 @@ it('does not cache errors or reuse cached evidence after cancellation', async ()
   expect(await searchWeb('retry me', controller.signal)).toBeInstanceOf(Array)
   controller.abort()
   await expect(searchWeb('retry me', controller.signal)).rejects.toThrow()
+})
+
+it('caps multi-page fetch model payloads without losing citations or truncating single-page reads', () => {
+  const pages = Array.from({ length: 4 }, (_, i) => ({
+    id: 'ref-' + i,
+    title: 'Page ' + i,
+    url: 'https://example.com/' + i,
+    content: 'word '.repeat(10000)
+  }))
+  expect(compactFetchModelOutput([pages[0]])).toEqual({ type: 'json', value: [pages[0]] })
+  const output = compactFetchModelOutput(pages)
+  expect(output.type).toBe('json')
+  if (output.type !== 'json') throw Error('Expected results')
+  expect(output.value.map((page) => page.id)).toEqual(pages.map((page) => page.id))
+  expect(output.value.reduce((sum, page) => sum + page.content.length, 0)).toBeLessThanOrEqual(32000)
+  expect(output.value.every((page) => page.content.includes('Fetch this URL individually'))).toBe(true)
+  expect(pages[0].content.length).toBe(50000)
 })

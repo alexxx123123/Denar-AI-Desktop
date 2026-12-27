@@ -144,12 +144,17 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
           parentAnchorId: 'a1',
           mentionedModelIds: [MODEL_ID],
           reasoningEffort: 'default',
-          userMessageParts: [{ type: 'text', text: 'Calculate 2 + 3' }]
+          userMessageParts: [
+            {
+              type: 'text',
+              text: 'Calculate the monthly cost of using 350 kWh of electricity at €0.15 per kWh, plus a fixed €5 fee.'
+            }
+          ]
         },
         { hasLiveStream: false }
       )
       const request = prepared.models[0].request
-      expect(request.localReply).toContain('5')
+      expect(request.localReply).toContain('€57.50')
       expect(request.localReply).toContain('no API request')
       expect(request.messages).toEqual([])
       const userMessage = prepared.reservedMessages!.find((row) => row.role === 'user')!

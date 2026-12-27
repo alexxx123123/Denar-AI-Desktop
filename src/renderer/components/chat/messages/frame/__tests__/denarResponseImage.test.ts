@@ -46,6 +46,15 @@ describe('Denar response image statistics', () => {
     expect(result).not.toContain('KEY-DO-NOT-EXPORT')
   })
 
+  it('reports zero API usage only for a successfully recorded local execution', () => {
+    const message = { role: 'assistant', status: 'success', turnOptions: { localExecution: true } } as MessageListItem
+    const lines = responseStatisticsLines(message, []).join('\n')
+    expect(lines).toContain('Denar Local')
+    expect(lines).toContain('API requests: 0')
+    expect(lines).toContain('$0.00')
+    expect(responseStatisticsLines({ ...message, status: 'error' }, []).join('\n')).not.toContain('Denar Local')
+  })
+
   it('labels absent usage as not recorded rather than pretending it was free', () => {
     const result = responseStatisticsLines({} as MessageListItem, []).join('\n')
     expect(result).toContain('Input: Not recorded')

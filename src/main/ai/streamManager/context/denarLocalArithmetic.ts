@@ -1,4 +1,4 @@
-import { isStandaloneArithmetic } from './denarSmartPolicy'
+import { parseStandaloneArithmetic } from './denarSmartPolicy'
 
 type Rational = { numerator: bigint; denominator: bigint }
 type Part = { type: string; text?: string }
@@ -44,11 +44,9 @@ function format(value: Rational): string {
 
 /** Only the existing strict standalone arithmetic grammar is accepted, never code or contextual expressions. */
 export function evaluateLocalArithmetic(parts: readonly Part[]): string | undefined {
-  if (!isStandaloneArithmetic(parts)) return undefined
-  const expression = parts[0]
-    .text!.trim()
-    .replace(/^(?:what is|calculate|compute)\s+/i, '')
-    .replace(/[?.!]$/, '')
+  const parsed = parseStandaloneArithmetic(parts)
+  if (!parsed) return undefined
+  const { expression, currency } = parsed
   const tokens = expression.match(/\d+(?:\.\d+)?|[+−×÷*/-]/g)
   if (!tokens) return undefined
   let total = rational(0n, 1n)
@@ -68,5 +66,11 @@ export function evaluateLocalArithmetic(parts: readonly Part[]): string | undefi
       subtract = operator === '-' || operator === '−'
     }
   }
-  return format(add(total, term, subtract))
+  const value = add(total, term, subtract)
+  if (currency && (value.numerator * 100n) % value.denominator === 0n) {
+    const cents = (value.numerator * 100n) / value.denominator
+    const absolute = (cents < 0n ? -cents : cents).toString().padStart(3, '0')
+    return (cents < 0n ? '-' : '') + currency + absolute.slice(0, -2) + '.' + absolute.slice(-2)
+  }
+  return (currency ?? '') + format(value)
 }

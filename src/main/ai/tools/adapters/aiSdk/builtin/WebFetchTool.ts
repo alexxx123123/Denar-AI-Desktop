@@ -20,7 +20,7 @@ import {
   WEB_FETCH_DESCRIPTION,
   webLookupErrorSchema,
   allowBrowserLookupFallback,
-  webLookupModelOutput
+  compactFetchModelOutput
 } from '../../../webLookup'
 import { getToolCallContext } from '../context'
 import type { ToolEntry } from '../types'
@@ -38,7 +38,7 @@ const webFetchTool = tool({
       allowBrowserLookupFallback(await fetchWeb(urls, request.abortSignal), request.browserLookupFallback)
     )
   },
-  toModelOutput: ({ output }) => webLookupModelOutput(output)
+  toModelOutput: ({ output }) => compactFetchModelOutput(output)
 })
 
 export function createWebFetchToolEntry(): ToolEntry {

@@ -31,6 +31,9 @@ const SEED = {
   expires: '2027-01-01T00:19:14Z'
 }
 
+function progress(stage, extra={}) {
+  if(process.argv.includes('--in-app')) console.log('DENAR_UPDATE_PROGRESS:'+JSON.stringify({stage,...extra}))
+}
 function log(message) {
   const line = new Date().toISOString() + ' ' + message
   try { fs.appendFileSync(LOG, line + '\n') } catch {}
@@ -175,6 +178,7 @@ async function waitForPendingBuild(current, request=apiJson, pause=sleep, maxPol
   const result=await request(endpoint+'/actions/workflows/'+WORKFLOW+'/runs?branch='+BRANCH+'&per_page=5')
   const newest=(result.workflow_runs||[]).find(trustedRun)
   if(!newest || newest.status==='completed' || newest.head_sha===current?.artifact.sha) return
+  progress('waiting-build')
   log('GitHub is building the update. Denar stays open while waiting.')
   let run=newest
   for(let i=0;i<maxPolls;i++) {
@@ -183,6 +187,7 @@ async function waitForPendingBuild(current, request=apiJson, pause=sleep, maxPol
     if(!trustedRun(run) || run.id!==newest.id || run.head_sha!==newest.head_sha) throw Error('Update build provenance changed')
     if(run.status==='completed') {
       if(run.conclusion!=='success') throw Error('GitHub build did not succeed; current version preserved')
+      progress('checking')
       log('GitHub build succeeded. Checking verified release.')
       return
     }
@@ -225,16 +230,27 @@ async function findImport(a) {
   return null
 }
 async function downloadPublic(a, file) {
+  const asset=path.basename(file).includes('manifest') ? 'manifest' : path.basename(file)==='patch.zip' ? 'patch' : 'full'
+  const start=Date.now()
+  let reported=0
+  const report=(count)=>progress('downloading',{asset,downloadedBytes:count,totalBytes:a.size,bytesPerSecond:Math.round(count*1000/Math.max(1,Date.now()-start))})
+  report(0)
   const response = await fetch(a.releaseUrl || API+'/actions/artifacts/'+a.id+'/zip', { headers:{
     'Accept':'application/vnd.github+json','User-Agent':'DenarAI-Prebuilt-Launcher'
   }, redirect:'follow', signal:AbortSignal.timeout(15*60*1000) })
   if (!response.ok || !response.body) throw Error('Artifact HTTP '+response.status)
   let count=0
   const stream = Readable.fromWeb(response.body)
-  stream.on('data', chunk=>{ count+=chunk.length; if(count>a.size) stream.destroy(Error('Artifact exceeds expected size')) })
+  stream.on('data', chunk=>{
+    count+=chunk.length
+    if(count>a.size) { stream.destroy(Error('Artifact exceeds expected size')); return }
+    if(Date.now()-reported>=250) { reported=Date.now(); report(count) }
+  })
   await pipeline(stream,fs.createWriteStream(file,{flag:'wx'}))
+  report(count)
 }
 async function downloadGh(a, file) {
+  progress('downloading',{asset:'full'})
   const gh=ghPath()
   if(!gh) throw Error('GitHub CLI not installed')
   const fd=fs.openSync(file,'wx')
@@ -256,6 +272,7 @@ async function acquireArchive(a, temp) {
     try {
       log('Downloading verified Windows build ('+Math.round(a.size/1024/1024)+' MB)...')
       await method(a,file)
+      progress('verifying')
       if(!await verified(file,a)) throw Error('SHA-256 or size mismatch')
       return file
     } catch(e) { log('Download method unavailable: '+e.message); fs.rmSync(file,{force:true}) }
@@ -263,6 +280,7 @@ async function acquireArchive(a, temp) {
   throw Error('GitHub requires a signed-in download. Open the official artifact link in your browser.')
 }
 function extract(zip, dest) {
+  progress('extracting')
   const result=spawnSync('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
     '-File',path.join(HERE,'Extract-Denar.ps1'),'-ZipPath',zip,'-Destination',dest],
     { encoding:'utf8',windowsHide:true,timeout:15*60*1000,maxBuffer:2*1024*1024 })
@@ -270,6 +288,7 @@ function extract(zip, dest) {
 }
 async function downloadVerifiedAsset(asset,file) {
   await downloadPublic(asset,file)
+  progress('verifying')
   if(regular(file)?.size!==asset.size || await sha256(file)!==asset.digest) throw Error('Incremental asset verification failed')
 }
 async function tryIncremental(a,base,temp,dest) {
@@ -281,17 +300,20 @@ async function tryIncremental(a,base,temp,dest) {
     await downloadVerifiedAsset(assets.manifest,manifestFile)
     const manifest=JSON.parse(fs.readFileSync(manifestFile,'utf8'))
     validateManifest(manifest,a.sha)
+    progress('staging')
     const reused=await stageReusableFiles(base.dir,dest,manifest,a.sha)
     const patchFile=path.join(temp,'patch.zip')
     log('Downloading incremental update ('+Math.round((assets.manifest.size+assets.patch.size)/1024/1024)+' MB)...')
     await downloadVerifiedAsset(assets.patch,patchFile)
     const patchDir=path.join(temp,'patch'); safeDir(patchDir)
     extract(patchFile,patchDir)
+    progress('verifying')
     const result=await finishIncremental(patchDir,dest,manifest,a.sha)
     log('Incremental update verified: '+result.files+' files; '+Math.round(reused/1024/1024)+' MiB reused; '+
       Math.round((1-(assets.manifest.size+assets.patch.size)/a.size)*100)+'% download saved; '+Math.round((Date.now()-started)/1000)+'s.')
     return true
   } catch(e) {
+    progress('fallback')
     log('Incremental update unavailable ('+e.message+'); falling back to the complete verified build.')
     fs.rmSync(dest,{recursive:true,force:true}); safeDir(dest)
     return false
@@ -307,6 +329,7 @@ async function tryAdopt(a,source,temp,dest) {
     const file=path.join(temp,'adopt-manifest.json')
     await downloadVerifiedAsset(asset,file)
     const manifest=JSON.parse(fs.readFileSync(file,'utf8'))
+    progress('staging')
     const count=await copyCompleteBuild(source,dest,manifest,a.sha)
     log('Direct download adopted: '+count+' verified files; no full download needed.')
     return true
@@ -337,6 +360,7 @@ async function install(a, base, source=null, adoptOnly=false) {
     writeMarker(dest,a)
     const final=path.join(RELEASES,String(a.id)+'-'+a.sha.slice(0,12)+'-'+Date.now())
     fs.renameSync(dest,final)
+    progress('ready')
     log('Verified build ready: '+a.name)
     return {dir:final,artifact:a}
   } finally { fs.rmSync(temp,{recursive:true,force:true}) }
@@ -484,8 +508,10 @@ function runningBuildIdentity(dir) {
 function runningBuildSha(dir) { return runningBuildIdentity(dir)?.commit || null }
 async function update(first) {
   const inApp=process.argv.includes('--in-app')
+  progress('checking')
   let l=lock()
   if(!l && inApp) {
+    progress('waiting-lock')
     log('Waiting for the existing background update.')
     const deadline=Date.now()+20*60*1000
     while(!l && Date.now()<deadline) { await sleep(2000); l=lock() }
@@ -494,6 +520,7 @@ async function update(first) {
   try {
     const current=cacheList()[0]
     if(inApp) await waitForPendingBuild(current)
+    progress('checking')
     let remote=null
     try { remote=await latestArtifact() } catch(e) { if(process.argv.includes('--in-app')) throw e; log('Update lookup unavailable: '+e.message) }
     if(!remote && inApp) throw Error('No published successful Windows release could be verified.')

@@ -153,9 +153,9 @@ describe('V0.2.8 general retrieval', () => {
   })
   it('recalls both relevant dated answers and not an email containing tomorrow', () => {
     const weather = user('weather', 'What is the weather like in Skopje?')
-    const today = answer('today', 'Today: 4 to 9 degrees.')
+    const today = answer('today', 'Today: 4°C to 9°C.')
     const tomorrowUser = user('tomorrow-u', 'What about tomorrow?')
-    const tomorrow = answer('tomorrow-a', 'Tomorrow: 2 to 8 degrees.')
+    const tomorrow = answer('tomorrow-a', 'Tomorrow: 2°C to 8°C.')
     const email = user('email-u', 'Rewrite professionally: Hi John, please send me the report tomorrow.')
     const draft = answer('email-a', 'Dear John, please send the report tomorrow.')
     const recall = user('recall', 'What temperatures did you tell me to expect today and tomorrow?')

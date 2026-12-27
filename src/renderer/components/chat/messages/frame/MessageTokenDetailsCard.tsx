@@ -239,6 +239,21 @@ const MessageTokenDetailsCard = ({
     [locale]
   )
 
+  if (message.role === 'assistant' && message.status === 'success' && message.turnOptions?.localExecution) {
+    return (
+      <div className="space-y-3 p-3 text-popover-foreground">
+        <div className="font-semibold">Denar Local</div>
+        <p className="text-xs text-muted-foreground">{t('denar.smart.local_execution')}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <DetailMetric label={t('denar.smart.local_input')} value="0" />
+          <DetailMetric label={t('denar.smart.local_output')} value="0" />
+          <DetailMetric label={t('denar.smart.local_requests')} value="0" />
+          <DetailMetric label={t('denar.smart.local_cost')} value="$0.00" />
+        </div>
+      </div>
+    )
+  }
+
   if (!message.stats && !message.localTurnUsage) return null
 
   const hasProviderUsage =

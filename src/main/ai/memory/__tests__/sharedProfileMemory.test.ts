@@ -7,6 +7,7 @@ import {
   captureExplicitMemory,
   formatProfileMemory,
   getSharedProfileMemory,
+  recallExactProfileMemory,
   SHARED_MEMORY_LIMIT
 } from '../sharedProfileMemory'
 describe('shared profile memory', () => {
@@ -97,4 +98,23 @@ it('recalls exact fields only within scope and rejects conflicting or mixed requ
     updateDenarMemory([], [{ type: 'text', text: 'Remember that I prefer Python and explain recursion' }])
   ).toBeUndefined()
   expect(updateDenarMemory([], [{ type: 'text', text: 'Remember that I prefer Python. Write code' }])).toBeUndefined()
+})
+
+it('answers empty-scope preference recall locally, but preserves uncertainty for manual or corrupted memory', async () => {
+  let stored = '[]'
+  let manual = ''
+  prefs.get.mockImplementation((key) => (key.endsWith('.enabled') ? true : key.endsWith('.items') ? stored : manual))
+  const query = 'What is my favourite test animal?'
+  expect(await recallExactProfileMemory(query)).toBe("I don't have a saved memory for that preference.")
+  stored = JSON.stringify([{ text: 'my favourite test animal is a purple elephant', groupId: null }])
+  expect(await recallExactProfileMemory(query)).toBe('My favourite test animal is a purple elephant.')
+  stored = JSON.stringify([{ text: 'my favourite test animal is a purple elephant', groupId: 'other' }])
+  expect(await recallExactProfileMemory(query, 'my-project')).toBe("I don't have a saved memory for that preference.")
+  stored = 'not JSON'
+  expect(await recallExactProfileMemory(query)).toBeUndefined()
+  stored = '[]'
+  manual = 'I like elephants'
+  expect(await recallExactProfileMemory(query)).toBeUndefined()
+  manual = ''
+  expect(await recallExactProfileMemory('What is my favourite food and drink?')).toBeUndefined()
 })

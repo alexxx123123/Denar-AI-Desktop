@@ -185,7 +185,12 @@ export function contextualSmartMode(
   if (!isTemporalFollowup(parts)) return undefined
   const prior = earlier.at(-2)
   const answer = earlier.at(-1)
-  if (prior?.role === 'user' && answer?.role === 'assistant' && isStandaloneWeather(prior.parts) && finalText(answer))
+  if (
+    prior?.role === 'user' &&
+    answer?.role === 'assistant' &&
+    isStandaloneWeather(prior.parts) &&
+    visibleAnswer(answer)
+  )
     return 'temporal-followup'
   return undefined
 }
@@ -283,6 +288,7 @@ export function projectSmartHistory(rows: CompactionRow[], mode: SmartContextMod
       // Even when a card was too large to safely project, its question can
       // identify a relevant exchange; do not silently drop that evidence.
       const evidence = new Set(terms(textOf(user) + ' ' + textOf(answer ?? original)))
+      if (isStandaloneWeather(user.parts)) evidence.add('temperature')
       const score = [...query].filter((word) => evidence.has(word)).length
       turns.push({ user, answer, original, score })
     }

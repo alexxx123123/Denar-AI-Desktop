@@ -145,6 +145,8 @@ export type CherryMessagePart = UIMessagePart<CherryDataPartTypes, UITools>
 
 /** Request controls frozen when an assistant turn is created. */
 export interface AssistantTurnOptions {
+  /** Main-authored evidence of a completed deterministic execution, not a model choice. */
+  localExecution?: boolean
   /** Main-authored local routing decision: requested effort, not proof of provider execution. */
   smartRoute?: {
     task: 'greeting' | 'simple' | 'complex' | 'recovery' | 'general'
@@ -463,6 +465,7 @@ export const MessageDataSchema = z.custom<MessageData>((value) => {
     ) {
       return false
     }
+    if (v.turnOptions.localExecution !== undefined && typeof v.turnOptions.localExecution !== 'boolean') return false
     if (v.turnOptions.smartRoute !== undefined) {
       const route = v.turnOptions.smartRoute
       if (

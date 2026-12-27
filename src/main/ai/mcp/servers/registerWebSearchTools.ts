@@ -9,7 +9,7 @@ import {
   WEB_FETCH_DESCRIPTION,
   WEB_SEARCH_TITLE,
   WEB_SEARCH_DESCRIPTION,
-  webLookupModelOutput
+  compactFetchModelOutput
 } from '@main/ai/tools/webLookup'
 import {
   WEB_FETCH_TOOL_NAME,
@@ -32,7 +32,7 @@ export function registerWebTools(server: McpServer): void {
     WEB_FETCH_TOOL_NAME,
     { title: WEB_FETCH_TITLE, description: WEB_FETCH_DESCRIPTION, inputSchema: webFetchInputSchema },
     async ({ urls }, ctx) => {
-      return modelOutputToMcpResult(webLookupModelOutput(await fetchWeb(urls, ctx.mcpReq.signal)))
+      return modelOutputToMcpResult(compactFetchModelOutput(await fetchWeb(urls, ctx.mcpReq.signal)))
     }
   )
 }

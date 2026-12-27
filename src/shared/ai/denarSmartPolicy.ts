@@ -6,16 +6,38 @@ import { isStandaloneMemoryCommand } from './denarMemory'
 
 export type SmartTask = 'greeting' | 'simple' | 'complex' | 'recovery' | 'general'
 
-/** Only explicit, bounded arithmetic expressions; no evaluation or API calls. */
-export function isStandaloneArithmetic(parts: readonly { type: string; text?: string }[]): boolean {
-  if (parts.length !== 1 || parts[0].type !== 'text') return false
-  const text = (parts[0].text ?? '').trim()
-  return (
-    text.length <= 100 &&
-    /^(?:(?:what is|calculate|compute)\s+)?[0-9]+(?:\.[0-9]+)?(?:\s*[+−×÷*/-]\s*[0-9]+(?:\.[0-9]+)?){1,8}[?.!]?$/i.test(
+/** Parse only fully specified, bounded arithmetic. No evaluation, context inference or API calls. */
+export function parseStandaloneArithmetic(parts: readonly { type: string; text?: string }[]):
+  | {
+      expression: string
+      currency?: string
+    }
+  | undefined {
+  if (parts.length !== 1 || parts[0].type !== 'text') return
+  const raw = (parts[0].text ?? '').trim()
+  if (raw.length > 180 || /[\r\n]/.test(raw)) return
+  const text = raw.replace(/[?.!]$/, '')
+  // Fully specified metered cost, optionally with a fixed fee. Require the same unit and currency.
+  const bill =
+    /^(?:calculate|compute) the (?:monthly |total )?cost of using (\d+(?:\.\d+)?) (kwh|m³|gb|kg|units)(?: of electricity)? at ([€$£])(\d+(?:\.\d+)?) per \2(?:,? plus a fixed \3(\d+(?:\.\d+)?) fee)?$/i.exec(
       text
     )
-  )
+  if (bill) return { expression: bill[1] + '*' + bill[4] + (bill[5] ? '+' + bill[5] : ''), currency: bill[3] }
+  if (raw.length > 100) return
+  const expression = text
+    .replace(/^(?:what is|what's|calculate|compute)\s+/i, '')
+    .replace(/\b(?:multiplied by|times)\b/gi, '*')
+    .replace(/\bdivided by\b/gi, '/')
+    .replace(/\bplus\b/gi, '+')
+    .replace(/\bminus\b/gi, '-')
+  const percent = /^(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)$/i.exec(expression)
+  if (percent) return { expression: percent[1] + '/100*' + percent[2] }
+  if (/^[0-9]+(?:\.[0-9]+)?(?:\s*[+−×÷*/-]\s*[0-9]+(?:\.[0-9]+)?){1,8}$/.test(expression)) return { expression }
+  return undefined
+}
+
+export function isStandaloneArithmetic(parts: readonly { type: string; text?: string }[]): boolean {
+  return parseStandaloneArithmetic(parts) !== undefined
 }
 
 /** A bounded, independently answerable named-place current-weather question. No location guessing. */
