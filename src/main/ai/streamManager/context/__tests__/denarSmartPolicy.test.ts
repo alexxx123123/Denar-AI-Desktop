@@ -236,3 +236,74 @@ it('routes retrospective weather and standalone public research separately', () 
   expect(useCompactInlineUi(text('Create a chart with interactive input controls'))).toBe(false)
   expect(isExplicitVisualOnly(text('Show an interactive chart only with tabs'))).toBe(false)
 })
+
+describe('V0.3.4 routing regressions', () => {
+  it.each([
+    'whats hte wehaer like in skopjie ?',
+    'whats the weather like in skopje ?',
+    'what is the weater like in London?',
+    'whats teh waehter like in Paris?',
+    'how is the temperture in Berlin?'
+  ])('keeps equivalent named-place weather questions on the efficient route: %s', (prompt) => {
+    const parts = text(prompt)
+    expect(classifySmartTask(parts)).toBe('simple')
+    expect(selectSmartContextMode(parts)).toBe('standalone')
+    expect(shouldOmitInlineUi(parts)).toBe(true)
+    expect(parts[0].text).toBe(prompt)
+  })
+
+  it.each([
+    'What is the weather like here?',
+    'What is the weather in Skopje and compare with yesterday?',
+    'whats hte wehaer like in my city?',
+    'whats hte wehaer like in Skopje with charts?',
+    'what is the heater like in Skopje?',
+    'what is the water like in Skopje?',
+    'what is the weather in Skopje tomorrow?',
+    'weather in Skopje or Paris',
+    'what is the weather in Skopje and show a chart'
+  ])('does not narrow ambiguous, multi-intent, or unrelated questions: %s', (prompt) => {
+    expect(selectSmartContextMode(text(prompt))).not.toBe('standalone')
+  })
+
+  it('keeps public comparisons with an explicit request for a recommendation and pictures on the research route', () => {
+    const parts = text(
+      'Compare the Samsung Galaxy S24+, S24 Ultra and S25 Ultra. Include actual product pictures, a specification table, advantages, disadvantages and your recommendation.'
+    )
+    expect(selectSmartContextMode(parts)).toBe('public-research')
+    expect(shouldOmitInlineUi(parts)).toBe(false)
+    expect(useCompactInlineUi(parts)).toBe(true)
+  })
+
+  it.each([
+    'Compare your previous recommendation with the latest specifications',
+    'Compare my phone with Samsung Galaxy S25 Ultra and include pictures',
+    'Compare the two phones and include specifications and your recommendation.',
+    'Compare your recommendation with reviews online'
+  ])('retains context for dependent research: %s', (prompt) => {
+    expect(selectSmartContextMode(text(prompt))).not.toBe('public-research')
+  })
+
+  it.each([
+    'Compare Python and JavaScript with diagrams',
+    'Explain RAM with pictures',
+    'Compare the products with photos',
+    'Explain the spreadsheet with screenshots',
+    'Explain RAM and include a pciture',
+    'Explain RAM and include graphs'
+  ])('does not suppress requested visuals: %s', (prompt) => {
+    expect(shouldOmitInlineUi(text(prompt))).toBe(false)
+  })
+
+  it('keeps full interactive capability for a research request that asks for controls', () => {
+    const parts = text('Compare Samsung Galaxy S24 Ultra and S25 Ultra with specifications and interactive sliders')
+    expect(shouldOmitInlineUi(parts)).toBe(false)
+    expect(useCompactInlineUi(parts)).toBe(false)
+  })
+
+  it('recognises misspelled complex intent without forcing a cheap route', () => {
+    const parts = text('Reserach Samsung Galaxy S25 Ultra')
+    expect(classifySmartTask(parts)).toBe('complex')
+    expect(selectSmartContextMode(parts)).toBeUndefined()
+  })
+})

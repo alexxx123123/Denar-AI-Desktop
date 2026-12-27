@@ -120,13 +120,15 @@ export function builtinMcpGuidance(context: GuidanceContext) {
 
 // Native search still needs a local date when the user has switched off Cherry's web tools.
 export function builtinChatGuidance(
-  context: Pick<GuidanceContext, 'citableTools' | 'genUiTool' | 'webSearchEnabled'>,
+  context: Pick<GuidanceContext, 'citableTools' | 'genUiTool' | 'webSearchEnabled'> & { omitPictureGuidance?: boolean },
   now?: Date
 ) {
   const sections = builtinMcpGuidance({
     ...context,
     webSearchEnabled: context.webSearchEnabled && isPluginToolEnabled(webPlugin, 'web_search')
-  }).map(([, , text]) => text)
+  })
+    .filter(([key]) => !(context.omitPictureGuidance && key === 'pictures'))
+    .map(([, , text]) => text)
   if (context.webSearchEnabled) sections.push(webPlugin.dateContext(now ?? new Date()))
   return sections
 }

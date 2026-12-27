@@ -30,6 +30,7 @@ export interface AssembleSystemPromptInput {
   draftPresentation?: boolean
   compactInlineUi?: boolean
   smartPublicLookup?: boolean
+  standaloneWeather?: boolean
   /** Injectable clock for deterministic tests. */
   now?: Date
 }
@@ -59,6 +60,7 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
       {
         citableTools,
         webSearchEnabled,
+        omitPictureGuidance: input.standaloneWeather === true,
         genUiTool: !input.compactInlineUi && tools && GEN_UI_TOOL_NAME in tools ? `\`${GEN_UI_TOOL_NAME}\`` : undefined
       },
       input.now
@@ -69,7 +71,11 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
     sections.push(
       'Use render_ui for the requested visual summary. Choose the available components; keep labels clear and never invent data.'
     )
-  if (input.smartPublicLookup)
+  if (input.standaloneWeather)
+    sections.push(
+      'For this named-place current weather question, use a fresh observation or forecast from one credible source if sufficient. Prefer available web search over browser automation; use the browser only if needed. Check location, timestamp, units and daily high/low when available. Do not search for decorative images or repeat a successful lookup without a reason. Give the actual weather with source and time; explain if fresh data is unavailable. Do not guess.'
+    )
+  else if (input.smartPublicLookup)
     sections.push(
       'For public research, batch independent search queries in one web_search call when offered; fetch useful source URLs together when offered. Prefer concise evidence from official sources. Use browser only for missing evidence, images, or unavailable lookup tools. In browser cells, reuse existing tabs, batch independent read-only observations when safe, and return concise relevant facts with source URLs instead of entire page trees. If opening a tab times out, inspect browser.listTabs and reuse a tab that already opened instead of blindly opening another. Stop researching once requested claims have adequate evidence; never invent missing images or facts.'
     )

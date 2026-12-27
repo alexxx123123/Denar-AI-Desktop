@@ -143,3 +143,18 @@ describe('assembleSystemPrompt', () => {
     })
   })
 })
+
+it('avoids unnecessary image research for standalone weather without losing current-date or citations', async () => {
+  const prompt = await assembleSystemPrompt({
+    model,
+    webSearchEnabled: true,
+    citableTools: ['web_search'],
+    smartPublicLookup: true,
+    standaloneWeather: true,
+    now: new Date(2026, 11, 27, 12)
+  })
+  expect(prompt).not.toContain('## Pictures')
+  expect(prompt).toContain('<current-date>2026-12-27</current-date>')
+  expect(prompt).toContain('[cite:ID]')
+  expect(prompt).toContain('weather')
+})

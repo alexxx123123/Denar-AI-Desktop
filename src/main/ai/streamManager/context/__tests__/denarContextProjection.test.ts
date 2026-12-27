@@ -246,3 +246,12 @@ it('projects independent public research without losing saved older evidence', (
   expect(projectSmartHistory(rows, 'public-research')).toEqual([latest])
   expect(JSON.stringify(rows)).toBe(before)
 })
+
+it('projects misspelled weather questions without rewriting the original or dropping durable user constraints', () => {
+  const latest = user('u2', 'whats hte wehaer like in skopjie ?')
+  const rows = [user('u1', 'Compare Samsung phones'), research, latest]
+  const before = JSON.stringify(rows)
+  expect(projectSmartHistory(rows, 'standalone')).toEqual([latest])
+  expect(JSON.stringify(rows)).toBe(before)
+  expect(projectSmartHistory([user('directive', 'Always answer in Celsius'), ...rows], 'standalone')).toBeUndefined()
+})

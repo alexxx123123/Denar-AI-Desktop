@@ -40,22 +40,58 @@ export function isStandaloneArithmetic(parts: readonly { type: string; text?: st
   return parseStandaloneArithmetic(parts) !== undefined
 }
 
+// One insertion, deletion or substitution, optionally after an adjacent transposition.
+function oneEditApart(word: string, expected: string): boolean {
+  if (Math.abs(word.length - expected.length) > 1) return false
+  const [shorter, longer] = word.length <= expected.length ? [word, expected] : [expected, word]
+  let i = 0
+  while (i < shorter.length && shorter[i] === longer[i]) i++
+  return shorter.slice(i + (shorter.length === longer.length ? 1 : 0)) === longer.slice(i + 1)
+}
+
+function nearIntentWord(word: string, expected: string, combinedEdit = false): boolean {
+  if (word === expected) return true
+  if (word[0] !== expected[0] || Math.abs(word.length - expected.length) > 1) return false
+  if (oneEditApart(word, expected)) return true
+  for (let i = 1; i < word.length - 1; i++) {
+    const swapped = word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2)
+    if (swapped === expected || (combinedEdit && nearIntentWord(swapped, expected))) return true
+  }
+  return false
+}
+
+// A fuzzy match only helps recognise intent in a bounded grammar; it never edits the message or the place name.
+function weatherRoutingText(text: string): string {
+  const match = /^(.+?) (in|for|at) (.+)$/i.exec(text)
+  if (!match) return text
+  const prefix = match[1]
+    .toLowerCase()
+    .replace(/\bhea whthe\b/g, 'weather')
+    .replace(/\b(?:hte|teh|shte)\b/g, 'the')
+    .replace(/\bwhat the\b/g, 'whats the')
+    .replace(/\b(?:rlike)\b/g, 'like')
+    .replace(/\b[a-z]{5,12}\b/g, (word) => {
+      if (word === 'heawhthe' || nearIntentWord(word, 'weather', true)) return 'weather'
+      if (nearIntentWord(word, 'temperature', true)) return 'temperature'
+      return word
+    })
+  return prefix + ' ' + match[2] + ' ' + match[3]
+}
+
 /** A bounded, independently answerable named-place current-weather question. No location guessing. */
 export function isStandaloneWeather(parts: readonly { type: string; text?: string }[]): boolean {
   if (parts.length !== 1 || parts[0].type !== 'text') return false
-  const text = (parts[0].text ?? '')
-    .trim()
-    .replace(/\b(?:weahter|waether|wether|heawhthe|hea whthe)\b/gi, 'weather')
-    .replace(/\bwhat shte\b/gi, 'whats the')
-    .replace(/\bweather rlike\b/gi, 'weather like')
+  const raw = (parts[0].text ?? '').trim()
+  if (raw.length > 140 || /[\r\n]/.test(raw)) return false
+  const text = weatherRoutingText(raw.replace(/\s+/g, ' ').replace(/\s+([?.!])$/, '$1'))
   return (
-    text.length <= 140 &&
     /^(?:(?:what(?:'s| is|s)?|how(?:'s| is|s)?) (?:the )?(?:current )?)?(?:weather|temperature)(?: (?:like|right now|today|now))? (?:in|for|at) [\p{L}][\p{L} .,'-]{1,64}(?: today| now| right now)?[?.!]?$/iu.test(
       text
     ) &&
-    !/\b(?:here|there|near me|my|our|and|also|then|versus|previous|again|forecast|tomorrow|next|yesterday)\b/i.test(
-      text
-    )
+    !/\b(?:here|there|near me|my|our|and|or|also|then|versus|previous|again|forecast|tomorrow|next|yesterday|with|without|but|show|using|near|please|not)\b/i.test(
+      raw
+    ) &&
+    !requestsVisualOrTool(raw)
   )
 }
 
@@ -101,7 +137,34 @@ export function isTextComparisonFollowup(parts: readonly { type: string; text?: 
 // Deliberately exclude requests for external facts, execution, fresh evidence,
 // attachments or visuals. The selected text-only route must not remove a needed capability.
 const externalOrArtifact =
-  /\b(?:online|browse|search|look up|website|url|latest|current|verify online|check online|run (?:the |this |these )?(?:code|tests?|script|command)|execute|deploy|install|download|upload|attach(?:ed|ment)?|file|spreadsheet|repository|repo|tool|skill|image|picture|chart|graph|diagram|screenshot|visuali[sz]e)\b/i
+  /\b(?:online|browse|search|look up|websites?|urls?|latest|current|verify online|check online|run (?:the |this |these )?(?:code|tests?|script|command)|execute|deploy|install|download|upload|attach(?:ed|ments?)?|files?|spreadsheets?|repositor(?:y|ies)|repos?|tools?|skills?|images?|pictures?|photos?|charts?|graphs?|diagrams?|screenshots?|visuali[sz]e)\b/i
+
+const visualOrTool =
+  /\b(?:charts?|graphs?|diagrams?|visuals?|visuali[sz]e|interactive|dashboards?|infographics?|images?|pictures?|photos?|plots?|draw|render|maps?|forms?|buttons?|websites?|online|browse|search|attached|attachments?|files?|spreadsheets?|tools?|skills?|screenshots?)\b/i
+
+const fuzzyVisualWords = [
+  'picture',
+  'image',
+  'photo',
+  'chart',
+  'graph',
+  'diagram',
+  'screenshot',
+  'visual',
+  'spreadsheet',
+  'attachment'
+]
+
+function requestsVisualOrTool(text: string): boolean {
+  if (visualOrTool.test(text)) return true
+  return (text.toLowerCase().match(/\b[a-z]{5,14}\b/g) ?? []).some((word) =>
+    fuzzyVisualWords.some((intent) => nearIntentWord(word, intent) || nearIntentWord(word, intent + 's'))
+  )
+}
+
+function requiresExternalOrArtifact(text: string): boolean {
+  return externalOrArtifact.test(text) || requestsVisualOrTool(text)
+}
 
 function boundedText(parts: readonly { type: string; text?: string }[]): string | undefined {
   if (parts.length !== 1 || parts[0].type !== 'text') return undefined
@@ -112,7 +175,7 @@ function boundedText(parts: readonly { type: string; text?: string }[]): string 
 /** Retrospective factual questions, including questions with a second explicitly retrospective clause. */
 export function isConversationRecall(parts: readonly { type: string; text?: string }[]): boolean {
   const text = boundedText(parts)
-  if (!text || text.length > 450 || externalOrArtifact.test(text)) return false
+  if (!text || text.length > 450 || requiresExternalOrArtifact(text)) return false
   const question = text.replace(
     /^(?:going back to|back to|returning to|thinking back to|earlier in) (?:the (?:beginning|start|earlier part) of )?(?:our |this |the )?(?:conversation|chat|discussion)[,.:]?\s*/i,
     ''
@@ -134,7 +197,7 @@ export function isIndependentTextTask(parts: readonly { type: string; text?: str
   const text = boundedText(parts)
   if (
     !text ||
-    externalOrArtifact.test(text) ||
+    requiresExternalOrArtifact(text) ||
     /\b(?:previous|earlier|above|below|following|attached|as discussed|same as|based on|this (?:code|function|implementation|answer|message|document|project)|that (?:code|function|implementation|answer|message|document|project)|our (?:code|project|conversation)|the other|the (?:data|document|report|attachment|previous result)|again|continue|update it|fix it|my|our|your)\b/i.test(
       text
     )
@@ -152,7 +215,7 @@ export function isIndependentTextTask(parts: readonly { type: string; text?: str
 /** Explicit transformation/review of a prior answer. High reasoning is compatible with this bounded context. */
 export function isPreviousTextTask(parts: readonly { type: string; text?: string }[]): boolean {
   const text = boundedText(parts)
-  if (!text || externalOrArtifact.test(text)) return false
+  if (!text || requiresExternalOrArtifact(text)) return false
   return (
     /^(?:(?:critically|carefully|thoroughly|please)\s+)*(?:review|critique|improve|refactor|explain|summari[sz]e|shorten|rewrite|rephrase|simplify)\b/i.test(
       text
@@ -179,14 +242,16 @@ export function isTemporalFollowup(parts: readonly { type: string; text?: string
 // subject from pronouns, private accounts, files or the previous conversation.
 export function isIndependentPublicResearch(parts: readonly { type: string; text?: string }[]): boolean {
   const text = boundedText(parts)
+  const subjectText = text?.replace(/(?:,?\s+and|[.!]\s+(?:give|include|provide)) your recommendation[.!?]?$/i, '')
   if (
     !text ||
+    !subjectText ||
     text.length > 800 ||
     /^(?:compare|research|find information about) (?:it|them|this|that|these|those|the (?:two|three|four|options|items|phones|models|products|ones|same|above))(?:\s|[,.?!]|$)/i.test(
       text
     ) ||
-    /\b(?:my|our|your|previous|earlier|above|attached|same as|that one|these|those|again|account|login|private|file|repository|install|download|send|buy)\b/i.test(
-      text
+    /\b(?:my|our|your|previous|earlier|above|attached|same as|that one|these|those|again|accounts?|login|private|files?|repositor(?:y|ies)|install|download|send|buy)\b/i.test(
+      subjectText
     )
   )
     return false
@@ -256,6 +321,14 @@ export function classifySmartTask(parts: readonly { type: string; text?: string 
     )
   )
     return 'complex'
+  const firstWord = /^(?:please )?([a-z]{5,12})\b/i.exec(text)?.[1]?.toLowerCase()
+  if (
+    firstWord &&
+    ['research', 'compare', 'implement', 'diagnose', 'refactor', 'audit', 'build'].some((word) =>
+      nearIntentWord(firstWord, word)
+    )
+  )
+    return 'complex'
   if (/^(?:explain|define|rewrite|rephrase|translate|summari[sz]e)\b/i.test(text) && text.length < 240) return 'simple'
   return 'general'
 }
@@ -295,12 +368,7 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
   if (parts.length !== 1 || parts[0].type !== 'text') return false
   const text = (parts[0].text ?? '').trim()
   if (!text || text.length > 600) return false
-  if (
-    /\b(?:chart|graph|diagram|visual|visuali[sz]e|interactive|dashboard|infographic|image|picture|plot|draw|render|map|form|button|website|online|browse|search|attached|attachment|file|spreadsheet|tool|skill|screenshot)\b/i.test(
-      text
-    )
-  )
-    return false
+  if (requestsVisualOrTool(text)) return false
   return (
     classifySmartTask(parts) === 'greeting' ||
     isStandaloneArithmetic(parts) ||
@@ -323,14 +391,15 @@ export function useCompactInlineUi(parts: readonly { type: string; text?: string
   if (parts.length !== 1 || parts[0].type !== 'text') return false
   const text = (parts[0].text ?? '').trim()
   if (!text || text.length > 800) return false
-  if (isIndependentPublicResearch(parts))
-    return /\b(?:pictures?|photos?|images?|table|comparison|compare)\b/i.test(text)
   if (
-    /\b(?:form|button|input|slider|select|checkbox|image|picture|photo|map|calculator|upload|attachment|file|link|previous|again)\b/i.test(
+    /\b(?:forms?|buttons?|inputs?|sliders?|select|checkbox(?:es)?|maps?|calculators?|upload|attachments?|files?|links?|previous|again)\b/i.test(
       text
     )
   )
     return false
+  if (isIndependentPublicResearch(parts))
+    return /\b(?:pictures?|photos?|images?|tables?|comparison|compare)\b/i.test(text)
+  if (/\b(?:images?|pictures?|photos?)\b/i.test(text)) return false
   return /\b(?:chart|graph|plot|visuali[sz]e|visual summary|progress bar|metrics dashboard|statistics card)\b/i.test(
     text
   )

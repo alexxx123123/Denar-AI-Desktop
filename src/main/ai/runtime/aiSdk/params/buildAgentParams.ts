@@ -32,7 +32,7 @@ import { getProviderById, getProviderForCapability, isPermanentWebSearchConfigEr
 import { mergeHeaders } from '@main/utils/http'
 import { FS_READ_TOOL_NAME } from '@shared/ai/builtinTools'
 import type { CompactionSink } from '@shared/ai/compaction'
-import { isStandaloneArithmetic, isExplicitVisualOnly } from '@shared/ai/denarSmartPolicy'
+import { isStandaloneArithmetic, isExplicitVisualOnly, isStandaloneWeather } from '@shared/ai/denarSmartPolicy'
 import type { WebSearchCapability } from '@shared/data/preference/preferenceTypes'
 import { isCodexProviderId } from '@shared/data/presets/codex'
 import {
@@ -436,7 +436,11 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             mcpInstructions,
             draftPresentation: request.draftPresentation,
             compactInlineUi: request.compactInlineUi,
-            smartPublicLookup: request.smartPublicLookup
+            smartPublicLookup: request.smartPublicLookup,
+            standaloneWeather:
+              request.smartPublicLookup === true &&
+              request.omitInlineUi === true &&
+              isStandaloneWeather(request.messages?.findLast((message) => message.role === 'user')?.parts ?? [])
           })
   // Only the application's own persistent chat receives profile memory; never probes or API callers.
   let sharedMemory = ''
