@@ -135,6 +135,24 @@ export const denarStrings = {
   'denar.google.chat_imported': 'Conversation imported as a separate Google copy.',
   'denar.google.chat_existing': 'This version already exists. No duplicate or overwrite.',
   'denar.google.chat_cancelled': 'Operation cancelled.',
+  'denar.google.firebase.title': 'Firebase connection',
+  'denar.google.firebase.description':
+    'Check Google identity and private database access. This does not upload chats, settings or API keys.',
+  'denar.google.firebase.check': 'Check Firebase connection',
+  'denar.google.firebase.not_configured':
+    'Firebase is not configured in this release. Google Drive continues to work normally.',
+  'denar.google.firebase.not_connected': 'Sign in with Google first.',
+  'denar.google.firebase.google_error': 'Google connection could not be verified. Reconnect and try again.',
+  'denar.google.firebase.project_mismatch':
+    'The current Drive login does not match this release’s Google client. Existing data is preserved; contact the developer before changing projects.',
+  'denar.google.firebase.account_mismatch':
+    'Google and Firebase account identities did not match. No data was transferred.',
+  'denar.google.firebase.auth_error':
+    'Firebase sign-in failed. Check the project configuration and Google sign-in provider.',
+  'denar.google.firebase.firestore_error':
+    'Firebase signed in, but private Firestore access could not be verified. Check the database and security rules.',
+  'denar.google.firebase.ready':
+    'Google identity and private Firestore access verified. Existing Drive sync is unchanged.',
   'denar.google.full_backup': 'Full profile recovery',
   'denar.google.signin': 'Sign in with Google',
   'denar.google.onboarding_subtitle': 'Sign in to restore your conversations or set up a new AI provider.',

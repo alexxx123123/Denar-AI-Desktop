@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, Switch } from '@cherrystudio/ui'
 import { ipcApi } from '@renderer/ipc'
 import { openExternalWebsite } from '@renderer/services/website'
+import type { DenarFirebaseStatus } from '@shared/utils/denarFirebase'
 
 type Status = {
   email: string | null
@@ -48,6 +49,7 @@ export function GoogleSyncSettings() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [firebaseResult, setFirebaseResult] = useState<{ email: string; result: DenarFirebaseStatus }>()
   const [passphrase, setPassphrase] = useState('')
   const [localChats, setLocalChats] = useState<LocalChat[]>([])
   const [cloudChats, setCloudChats] = useState<CloudChat[]>([])
@@ -57,6 +59,7 @@ export function GoogleSyncSettings() {
     setCloudChats(await ipcApi.request('app.denar.google.chat_list'))
   }
   const clearChats = () => {
+    setFirebaseResult(undefined)
     setPassphrase('')
     setLocalChats([])
     setCloudChats([])
@@ -114,6 +117,13 @@ export function GoogleSyncSettings() {
       setBusy(false)
     }
   }
+  const checkFirebase = () =>
+    run(async () => {
+      if (!status.email) return
+      setFirebaseResult(undefined)
+      const result = await ipcApi.request('app.denar.google.firebase_check')
+      setFirebaseResult({ email: status.email, result })
+    })
   const list = async () => setSnapshots(await ipcApi.request('app.denar.google.list'))
   return (
     <section className="space-y-3 rounded-lg border border-border p-4">
@@ -196,6 +206,18 @@ export function GoogleSyncSettings() {
               }>
               {t('denar.google.signout')}
             </Button>
+          </div>
+          <div className="space-y-2 rounded-lg border border-border p-3">
+            <h3 className="font-medium">{t('denar.google.firebase.title')}</h3>
+            <p className="text-sm text-muted-foreground">{t('denar.google.firebase.description')}</p>
+            <Button variant="outline" disabled={blocked} onClick={() => void checkFirebase()}>
+              {t('denar.google.firebase.check')}
+            </Button>
+            {firebaseResult && firebaseResult.email === status.email && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t('denar.google.firebase.' + firebaseResult.result)}
+              </p>
+            )}
           </div>
           <div className="space-y-3 rounded-lg border border-border p-3">
             <h3 className="font-medium">{t('denar.google.chat_title')}</h3>

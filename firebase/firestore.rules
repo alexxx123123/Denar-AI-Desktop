@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Phase 1: only an authenticated Google account's private, non-sensitive marker.
+    match /denarUsers/{uid}/syncControl/v1 {
+      function owner() {
+        return request.auth != null
+          && request.auth.uid == uid
+          && request.auth.token.email_verified == true
+          && request.auth.token.firebase.sign_in_provider == 'google.com';
+      }
+      allow get: if owner();
+      allow create: if owner()
+        && request.resource.data.keys().hasOnly(['schema'])
+        && request.resource.data.schema is int
+        && request.resource.data.schema == 1;
+      allow list, update, delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

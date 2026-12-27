@@ -11,6 +11,7 @@ import { dialog, safeStorage, shell } from 'electron'
 import * as z from 'zod'
 
 import { application } from '@application'
+import { checkDenarFirebase, type DenarFirebaseStatus } from '@shared/utils/denarFirebase'
 
 import {
   AUTO_CHAT_PREFIX,
@@ -27,6 +28,7 @@ import {
   sealChat,
   type ChatPayload
 } from './chatSync'
+import { configuredFirebase } from './firebaseConfig'
 
 const clientSchema = z.object({
   client_id: z.string().regex(/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/),
@@ -124,6 +126,9 @@ async function configuredClient() {
   } catch {
     /* no usable local config */
   }
+  return bundledClient()
+}
+async function bundledClient() {
   try {
     if (!process.resourcesPath) return null
     const file = path.join(process.resourcesPath, 'denar-google-oauth.json')
@@ -325,6 +330,23 @@ export async function googleStatus() {
     autoChatError: session?.autoChatError ?? false,
     autoChatCounts: session?.autoChatCounts ?? null
   }
+}
+export async function googleCheckFirebase(): Promise<DenarFirebaseStatus> {
+  return exclusive(async () => {
+    const config = await configuredFirebase()
+    if (!config) return 'not_configured'
+    const session = await loadSession()
+    if (!session) return 'not_connected'
+    const client = await bundledClient()
+    if (!client || client.client_id !== session.client.client_id) return 'project_mismatch'
+    let access: string
+    try {
+      access = await accessToken(session)
+    } catch {
+      return 'google_error'
+    }
+    return checkDenarFirebase(config, access, session.email)
+  })
 }
 export async function googleSignOut() {
   return exclusive(async () => {

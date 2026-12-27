@@ -58,6 +58,7 @@ import {
   googleSetAuto,
   googleSignOut,
   googleStatus,
+  googleCheckFirebase,
   googleSnapshots,
   googleRestore
 } from '../googleDrive'
@@ -96,11 +97,15 @@ describe('Denar Google profile snapshot safety', () => {
     await expect(googleBackup()).rejects.toThrow('Connect Google first')
     expect(fetch).not.toHaveBeenCalled()
   })
-  it.each([true, false])('validates OAuth PKCE callback and Drive scope granted=%s', async (granted) => {
+  it.each([
+    { granted: true, bundled: false },
+    { granted: false, bundled: false },
+    { granted: true, bundled: true }
+  ])('validates OAuth PKCE callback, Drive scope and bundled OAuth client: %o', async ({ granted, bundled }) => {
     const oldResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
     Object.defineProperty(process, 'resourcesPath', { value: mocks.profile, configurable: true })
     try {
-      const clientFile = path.join(mocks.profile, 'oauth.json')
+      const clientFile = path.join(mocks.profile, bundled ? 'denar-google-oauth.json' : 'oauth.json')
       await writeFile(clientFile, JSON.stringify({ installed: session.client }))
       mocks.choose.mockResolvedValue({ canceled: false, filePaths: [clientFile] })
       mocks.browser.mockImplementation(async (target: string) => {
@@ -133,11 +138,49 @@ describe('Denar Google profile snapshot safety', () => {
         await googleSignOut()
         expect(await googleStatus()).toMatchObject({ email: null, configured: true })
         expect((await googleConnect()).email).toBe(session.email)
-        expect(mocks.choose).toHaveBeenCalledTimes(1)
+        expect(mocks.choose).toHaveBeenCalledTimes(bundled ? 0 : 1)
       } else {
         await expect(googleConnect()).rejects.toThrow('permission was not granted')
         expect((await googleStatus()).email).toBeNull()
       }
+    } finally {
+      if (oldResources) Object.defineProperty(process, 'resourcesPath', oldResources)
+      else Reflect.deleteProperty(process, 'resourcesPath')
+    }
+  })
+  it('keeps Firebase disabled with no bundled configuration and does not contact the cloud', async () => {
+    await createSession()
+    const oldResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
+    Object.defineProperty(process, 'resourcesPath', { value: mocks.profile, configurable: true })
+    try {
+      expect(await googleCheckFirebase()).toBe('not_configured')
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      if (oldResources) Object.defineProperty(process, 'resourcesPath', oldResources)
+      else Reflect.deleteProperty(process, 'resourcesPath')
+    }
+  })
+  it('does not connect Firebase with a different bundled Google client', async () => {
+    await createSession()
+    const oldResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
+    Object.defineProperty(process, 'resourcesPath', { value: mocks.profile, configurable: true })
+    try {
+      await writeFile(
+        path.join(mocks.profile, 'denar-firebase.json'),
+        JSON.stringify({
+          projectId: 'denar-test',
+          apiKey: 'AIza' + 'A'.repeat(35)
+        })
+      )
+      await writeFile(
+        path.join(mocks.profile, 'denar-google-oauth.json'),
+        JSON.stringify({
+          installed: { ...session.client, client_id: 'different.apps.googleusercontent.com' }
+        })
+      )
+      expect(await googleCheckFirebase()).toBe('project_mismatch')
+      expect(fetch).not.toHaveBeenCalled()
+      expect((await googleStatus()).email).toBe(session.email)
     } finally {
       if (oldResources) Object.defineProperty(process, 'resourcesPath', oldResources)
       else Reflect.deleteProperty(process, 'resourcesPath')

@@ -20,6 +20,8 @@ import type { appRequestSchemas } from '@shared/ipc/schemas/app'
 import type { IpcHandlersFor } from '@shared/ipc/types'
 
 export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
+  'app.denar.google.firebase_check': async () =>
+    (await import('@main/services/denar/googleDrive')).googleCheckFirebase(),
   'app.denar.google.status': async () => (await import('@main/services/denar/googleDrive')).googleStatus(),
   'app.denar.google.connect': async () => (await import('@main/services/denar/googleDrive')).googleConnect(),
   'app.denar.google.refresh': async () => (await import('@main/services/denar/googleDrive')).googleRefreshConnection(),

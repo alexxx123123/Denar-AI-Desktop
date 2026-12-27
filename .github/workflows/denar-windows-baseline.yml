@@ -22,6 +22,9 @@ on:
       - "electron.vite*.config.ts"
       - "tsconfig*.json"
       - "resources/denar-google-oauth.json"
+      - "resources/denar-firebase.json"
+      - "scripts/release/denar-cloud-config*.mjs"
+      - "firebase/**"
       - "resources/denar-build.json"
       - "build/**"
       - "package.json"
@@ -63,7 +66,7 @@ jobs:
             ~/AppData/Local/electron-builder/Cache
           key: denar-electron-Windows-x64-${{ hashFiles('pnpm-lock.yaml', '.node-version', 'package.json') }}
       - name: Test portable incremental updater
-        run: node --test scripts/release/denar-portable-update.test.mjs scripts/release/denar-native-check.test.cjs
+        run: node --test scripts/release/denar-portable-update.test.mjs scripts/release/denar-native-check.test.cjs scripts/release/denar-cloud-config.test.mjs
       - name: Test Microsoft publisher verification (Windows PowerShell)
         shell: powershell
         run: ./scripts/release/denar-microsoft-signature.test.ps1
@@ -111,7 +114,7 @@ jobs:
           }
           "Runtime cache hit: ${{ steps.runtime-cache.outputs.cache-hit }}" >> $env:GITHUB_STEP_SUMMARY
       - name: Test Denar account isolation
-        run: pnpm test:main src/main/ipc/handlers/__tests__/cherryCloud.test.ts src/main/ipc/handlers/__tests__/cherryin.test.ts src/main/services/denar/__tests__/googleDrive.test.ts src/main/services/denar/__tests__/chatSync.test.ts src/main/services/denar/__tests__/branding.test.ts src/main/data/services/__tests__/TopicService.test.ts src/main/ai/memory/__tests__/sharedProfileMemory.test.ts src/main/ai/runtime/piDurable/denarLeanGreeting.test.ts src/main/ai/runtime/piDurable/PiTurnUsage.test.ts src/main/ai/streamManager/context/__tests__/denarSmartPolicy.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/toolLoopTermination.test.ts src/main/ai/runtime/aiSdk/params/__tests__/buildAgentParams.test.ts src/main/ai/runtime/aiSdk/params/__tests__/assembleSystemPrompt.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/GenUiTool.test.ts src/main/ai/streamManager/context/__tests__/PersistentChatContextProvider.test.ts src/main/ai/utils/__tests__/usageNormalize.test.ts src/main/data/services/__tests__/ModelService.test.ts src/main/ai/runtime/piDurable/durablePromptPreview.test.ts src/main/data/db/seeding/seeders/__tests__/DenarBuiltinBrandingSeeder.test.ts
+        run: pnpm test:main src/main/ipc/handlers/__tests__/cherryCloud.test.ts src/main/ipc/handlers/__tests__/cherryin.test.ts src/main/services/denar/__tests__/googleDrive.test.ts src/main/services/denar/__tests__/firebaseConnection.test.ts src/main/services/denar/__tests__/chatSync.test.ts src/main/services/denar/__tests__/branding.test.ts src/main/data/services/__tests__/TopicService.test.ts src/main/ai/memory/__tests__/sharedProfileMemory.test.ts src/main/ai/runtime/piDurable/denarLeanGreeting.test.ts src/main/ai/runtime/piDurable/PiTurnUsage.test.ts src/main/ai/streamManager/context/__tests__/denarSmartPolicy.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/toolLoopTermination.test.ts src/main/ai/runtime/aiSdk/params/__tests__/buildAgentParams.test.ts src/main/ai/runtime/aiSdk/params/__tests__/assembleSystemPrompt.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/GenUiTool.test.ts src/main/ai/streamManager/context/__tests__/PersistentChatContextProvider.test.ts src/main/ai/utils/__tests__/usageNormalize.test.ts src/main/data/services/__tests__/ModelService.test.ts src/main/ai/runtime/piDurable/durablePromptPreview.test.ts src/main/data/db/seeding/seeders/__tests__/DenarBuiltinBrandingSeeder.test.ts
       - name: Test context budgets and browser compatibility
         run: pnpm test:main src/main/ai/streamManager/context/__tests__/denarContextProjection.test.ts src/main/services/automation/__tests__/AutomationKernel.test.ts
       - name: Test zero-inference dispatch and provider bypass
@@ -146,12 +149,11 @@ jobs:
         run: node scripts/release/prepare-tools.js prepare windows x64
         env:
           CHERRY_BINARY_CACHE: ${{ steps.tools.outputs.root }}
-      - name: Ensure release contains no Google OAuth credentials
-        shell: pwsh
-        run: |
-          # Each profile imports its OAuth configuration locally, encrypted by
-          # Electron safeStorage. Never read an Actions secret into a release.
-          '{}' | Set-Content -Encoding utf8NoBOM resources/denar-google-oauth.json
+      - name: Package optional public Denar cloud client configuration
+        env:
+          DENAR_GOOGLE_DESKTOP_OAUTH_JSON: ${{ vars.DENAR_GOOGLE_DESKTOP_OAUTH_JSON }}
+          DENAR_FIREBASE_CONFIG_JSON: ${{ vars.DENAR_FIREBASE_CONFIG_JSON }}
+        run: node scripts/release/denar-cloud-config.mjs
       - name: Embed Denar build identity
         shell: pwsh
         run: |

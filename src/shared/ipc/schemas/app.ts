@@ -9,6 +9,7 @@ import {
   CACHE_CLEANUP_SIZE_COMPLETENESS
 } from '../../types/cacheCleanup'
 import { USER_DATA_RELOCATION_VALIDATION_REASONS } from '../../types/userDataRelocation'
+import { denarFirebaseStatusSchema } from '../../utils/denarFirebase'
 import { isStableReleaseVersion } from '../../utils/releaseNotes'
 import { defineRoute } from '../define'
 
@@ -90,6 +91,7 @@ export const denarUpdateProgressSchema = z.object({
 export type DenarUpdateProgress = z.infer<typeof denarUpdateProgressSchema>
 
 export const appRequestSchemas = {
+  'app.denar.google.firebase_check': defineRoute({ input: z.void(), output: denarFirebaseStatusSchema }),
   'app.denar.google.status': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.connect': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.refresh': defineRoute({ input: z.void(), output: googleStatusSchema }),
