@@ -21,7 +21,17 @@ type Status = {
   autoChatRunning: boolean
   autoChatLast: string | null
   autoChatError: boolean
-  autoChatCounts: { uploaded: number; received: number; conflicts: number; skipped: number; remaining: boolean } | null
+  autoChatCounts: {
+    uploaded: number
+    received: number
+    conflicts: number
+    skipped: number
+    scanned: number
+    unchanged: number
+    deferred: number
+    cloudVersions: number
+    remaining: boolean
+  } | null
 }
 type LocalChat = { id: string; title: string }
 type CloudChat = LocalChat & { createdTime: string; size: string; version: string }
@@ -107,7 +117,7 @@ export function GoogleSyncSettings() {
       setError(
         t('denar.google.error') +
           (error instanceof Error &&
-          /^(Google request failed \(HTTP \d+\)|Google Drive permission was not granted|Google sign-in timed out|Google authorization denied|Secure credential storage is unavailable|Google session needs reauthorization|Incorrect sync passphrase|Use a sync passphrase|Unlock encrypted chat sync|Wait for the conversation|Conversation is too large|This conversation has no|Cloud conversation|Conversation not found|Encrypted conversation)/.test(
+          /^(Google request failed \(HTTP \d+\)|Google Drive permission was not granted|Google sign-in timed out|Google authorization denied|Secure credential storage is unavailable|Google session needs reauthorization|Google account changed|Incorrect sync passphrase|Use a sync passphrase|Unlock encrypted chat sync|Wait for the conversation|Conversation is too large|This conversation has no|Cloud conversation|Conversation not found|Encrypted conversation)/.test(
             error.message
           )
             ? ' ' + error.message
@@ -195,6 +205,19 @@ export function GoogleSyncSettings() {
               {t('denar.google.refresh')}
             </Button>
             <Button
+              variant="ghost"
+              disabled={blocked}
+              onClick={() =>
+                void run(async () => {
+                  const account = await ipcApi.request('app.denar.google.reconnect')
+                  setStatus(account)
+                  if (account.autoChat) await ipcApi.request('app.denar.google.chat_auto_now')
+                  if (account.chatUnlocked) await loadChats()
+                })
+              }>
+              {t('denar.google.reconnect')}
+            </Button>
+            <Button
               variant="outline"
               disabled={blocked}
               onClick={() =>
@@ -242,6 +265,10 @@ export function GoogleSyncSettings() {
                     void run(async () => {
                       try {
                         await ipcApi.request('app.denar.google.chat_unlock', passphrase)
+                        await refresh()
+                        await ipcApi.request('app.denar.google.chat_auto', true)
+                        if ((await ipcApi.request('app.denar.google.status')).autoChat)
+                          await ipcApi.request('app.denar.google.chat_auto_now')
                         await loadChats()
                       } finally {
                         setPassphrase('')
@@ -265,8 +292,10 @@ export function GoogleSyncSettings() {
                       onCheckedChange={(enabled) =>
                         void run(async () => {
                           await ipcApi.request('app.denar.google.chat_auto', enabled)
-                          if ((await ipcApi.request('app.denar.google.status')).autoChat)
+                          if ((await ipcApi.request('app.denar.google.status')).autoChat) {
                             await ipcApi.request('app.denar.google.chat_auto_now')
+                            await loadChats()
+                          }
                         })
                       }
                     />
@@ -277,7 +306,12 @@ export function GoogleSyncSettings() {
                       <Button
                         variant="outline"
                         disabled={blocked}
-                        onClick={() => void run(() => ipcApi.request('app.denar.google.chat_auto_now'))}>
+                        onClick={() =>
+                          void run(async () => {
+                            await ipcApi.request('app.denar.google.chat_auto_now')
+                            await loadChats()
+                          })
+                        }>
                         {t('denar.google.chat_auto_now')}
                       </Button>
                       <p className="text-xs text-muted-foreground" role="status">
@@ -292,6 +326,8 @@ export function GoogleSyncSettings() {
                       {status.autoChatCounts && (
                         <p className="text-xs text-muted-foreground">
                           {t('denar.google.chat_auto_counts', status.autoChatCounts)}
+                          {' · '}
+                          {t('denar.google.chat_auto_inventory', status.autoChatCounts)}
                           {status.autoChatCounts.remaining ? ' · ' + t('denar.google.chat_auto_remaining') : ''}
                         </p>
                       )}
@@ -314,64 +350,71 @@ export function GoogleSyncSettings() {
                     {t('denar.google.chat_lock')}
                   </Button>
                 </div>
-                <label className="block text-sm" htmlFor="denar-local-chat">
-                  {t('denar.google.chat_choose')}
-                </label>
-                <select
-                  id="denar-local-chat"
-                  className="w-full rounded-md border border-border bg-background p-2 text-sm"
-                  disabled={blocked}
-                  value={selectedChat}
-                  onChange={(e) => setSelectedChat(e.target.value)}>
-                  <option value="">{t('denar.google.chat_choose')}</option>
-                  {localChats.map((chat) => (
-                    <option key={chat.id} value={chat.id}>
-                      {chat.title}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  disabled={blocked || !selectedChat}
-                  onClick={() =>
-                    void run(async () => {
-                      const result = await ipcApi.request('app.denar.google.chat_push', selectedChat)
-                      setNotice(t('denar.google.chat_' + result))
-                      await loadChats()
-                    })
-                  }>
-                  {t('denar.google.chat_push')}
-                </Button>
-                {status.lastChatSync && (
-                  <p className="text-xs text-muted-foreground">
-                    {t('denar.google.chat_last')} {new Date(status.lastChatSync).toLocaleString()}
-                  </p>
-                )}
-                <h4 className="text-sm font-medium">{t('denar.google.chat_cloud')}</h4>
-                {!cloudChats.length && <p className="text-sm text-muted-foreground">{t('denar.google.chat_empty')}</p>}
-                <div className="max-h-80 space-y-2 overflow-auto">
-                  {cloudChats.map((chat) => (
-                    <div key={chat.id} className="flex items-center justify-between gap-2 border-t border-border pt-2">
-                      <div className="min-w-0">
-                        <div className="break-words text-sm">{chat.title}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {new Date(chat.createdTime).toLocaleString()} · {chat.version}
+                <details>
+                  <summary className="cursor-pointer text-sm">{t('denar.google.chat_manual')}</summary>
+                  <label className="block text-sm" htmlFor="denar-local-chat">
+                    {t('denar.google.chat_choose')}
+                  </label>
+                  <select
+                    id="denar-local-chat"
+                    className="w-full rounded-md border border-border bg-background p-2 text-sm"
+                    disabled={blocked}
+                    value={selectedChat}
+                    onChange={(e) => setSelectedChat(e.target.value)}>
+                    <option value="">{t('denar.google.chat_choose')}</option>
+                    {localChats.map((chat) => (
+                      <option key={chat.id} value={chat.id}>
+                        {chat.title}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    disabled={blocked || !selectedChat}
+                    onClick={() =>
+                      void run(async () => {
+                        const result = await ipcApi.request('app.denar.google.chat_push', selectedChat)
+                        setNotice(t('denar.google.chat_' + result))
+                        await loadChats()
+                      })
+                    }>
+                    {t('denar.google.chat_push')}
+                  </Button>
+                  {status.lastChatSync && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('denar.google.chat_last')} {new Date(status.lastChatSync).toLocaleString()}
+                    </p>
+                  )}
+                  <h4 className="text-sm font-medium">{t('denar.google.chat_cloud')}</h4>
+                  {!cloudChats.length && (
+                    <p className="text-sm text-muted-foreground">{t('denar.google.chat_empty')}</p>
+                  )}
+                  <div className="max-h-80 space-y-2 overflow-auto">
+                    {cloudChats.map((chat) => (
+                      <div
+                        key={chat.id}
+                        className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                        <div className="min-w-0">
+                          <div className="break-words text-sm">{chat.title}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {new Date(chat.createdTime).toLocaleString()} · {chat.version}
+                          </div>
                         </div>
+                        <Button
+                          variant="outline"
+                          disabled={blocked}
+                          onClick={() =>
+                            void run(async () => {
+                              const result = await ipcApi.request('app.denar.google.chat_pull', chat.id)
+                              setNotice(t('denar.google.chat_' + result))
+                              await loadChats()
+                            })
+                          }>
+                          {t('denar.google.chat_pull')}
+                        </Button>
                       </div>
-                      <Button
-                        variant="outline"
-                        disabled={blocked}
-                        onClick={() =>
-                          void run(async () => {
-                            const result = await ipcApi.request('app.denar.google.chat_pull', chat.id)
-                            setNotice(t('denar.google.chat_' + result))
-                            await loadChats()
-                          })
-                        }>
-                        {t('denar.google.chat_pull')}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </details>
               </>
             )}
           </div>

@@ -24,6 +24,7 @@ export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
     (await import('@main/services/denar/googleDrive')).googleCheckFirebase(),
   'app.denar.google.status': async () => (await import('@main/services/denar/googleDrive')).googleStatus(),
   'app.denar.google.connect': async () => (await import('@main/services/denar/googleDrive')).googleConnect(),
+  'app.denar.google.reconnect': async () => (await import('@main/services/denar/googleDrive')).googleConnect(true),
   'app.denar.google.refresh': async () => (await import('@main/services/denar/googleDrive')).googleRefreshConnection(),
   'app.denar.google.forget_client': async () => (await import('@main/services/denar/googleDrive')).googleForgetClient(),
   'app.denar.google.chat_unlock': async (value) =>

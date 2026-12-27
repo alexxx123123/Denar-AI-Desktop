@@ -45,6 +45,11 @@ describe('Denar encrypted conversation versions', () => {
       ])
     ).toEqual([{ role: 'assistant', text: 'public' }])
     expect(visibleChatText([{ role: 'user', status: 'pending', data: { parts: [] } }])).toBeNull()
+    expect(
+      visibleChatText([
+        { role: 'assistant', status: 'paused', data: { parts: [{ type: 'text', text: 'Stopped answer' }] } }
+      ])
+    ).toEqual([{ role: 'assistant', text: 'Stopped answer' }])
   })
   it('keeps edits as different copies and rejects swapped, wrong-key, or tampered versions', () => {
     const key = randomBytes(32)

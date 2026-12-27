@@ -76,6 +76,12 @@ describe('TopicService', () => {
     expect(topicService.getById(origin).activeNodeId).toBe(topic.activeNodeId)
     expect(topicService.getById(conflict).name).toBe('Synced (Sync conflict)')
     expect(topicService.mergeDenarSyncedText(changed, conflict, true)).toBe('existing')
+    dbh.db.update(messageTable).set({ status: 'paused' }).where(eq(messageTable.id, topic.activeNodeId!)).run()
+    expect(topicService.mergeDenarSyncedText(next, conflict, true)).toBe('existing')
+    const continuation = { ...next, messages: [...next.messages, { role: 'user' as const, text: 'Continue' }] }
+    const pausedConflict = '55555555-5555-4555-8555-555555555555'
+    expect(topicService.mergeDenarSyncedText(continuation, pausedConflict, true)).toBe('conflict')
+    expect(topicService.getById(origin).activeNodeId).toBe(topic.activeNodeId)
     dbh.db.update(messageTable).set({ status: 'pending' }).where(eq(messageTable.id, topic.activeNodeId!)).run()
     expect(topicService.mergeDenarSyncedText(next, conflict, true)).toBe('deferred')
     dbh.db.update(topicTable).set({ deletedAt: Date.now() }).where(eq(topicTable.id, origin)).run()

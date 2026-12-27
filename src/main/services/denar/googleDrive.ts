@@ -38,6 +38,7 @@ const sessionSchema = z.object({
   client: clientSchema,
   refresh: z.string().min(1),
   email: z.string().email(),
+  subject: z.string().min(1).optional(),
   auto: z.boolean().default(false),
   lastBackup: z.string().optional(),
   lastAutoFailure: z.string().optional(),
@@ -61,6 +62,10 @@ const sessionSchema = z.object({
       received: z.number().int().nonnegative(),
       conflicts: z.number().int().nonnegative(),
       skipped: z.number().int().nonnegative(),
+      scanned: z.number().int().nonnegative().default(0),
+      unchanged: z.number().int().nonnegative().default(0),
+      deferred: z.number().int().nonnegative().default(0),
+      cloudVersions: z.number().int().nonnegative().default(0),
       remaining: z.boolean()
     })
     .optional()
@@ -164,7 +169,7 @@ async function accessToken(session: Session) {
     return (await token(session.client, { grant_type: 'refresh_token', refresh_token: session.refresh })).access_token
   } catch (error) {
     if (error instanceof Error && error.message.includes('HTTP 400'))
-      throw new Error('Google session needs reauthorization. Sign out and sign in again.')
+      throw new Error('Google session needs reauthorization. Use Reconnect without losing sync key.')
     throw error
   }
 }
@@ -173,6 +178,7 @@ async function readAccount(access: string) {
     .object({
       email: z.string().email(),
       email_verified: z.literal(true),
+      sub: z.string().min(1).optional(),
       name: z.string().max(200).optional(),
       picture: z.string().max(2048).optional()
     })
@@ -211,7 +217,7 @@ async function readAccount(access: string) {
       /* A photograph must not prevent sign-in. */
     }
   }
-  return { email: user.email, name: user.name, avatar, lastVerifiedAt: new Date().toISOString() }
+  return { email: user.email, subject: user.sub, name: user.name, avatar, lastVerifiedAt: new Date().toISOString() }
 }
 async function readClient() {
   const configured = await configuredClient()
@@ -226,15 +232,17 @@ async function readClient() {
   return clientSchema.parse(JSON.parse(await readFile(result.filePaths[0], 'utf8')).installed)
 }
 
-export async function googleConnect() {
+export async function googleConnect(reconnect = false) {
   return exclusive(async () => {
-    if (await loadSession()) throw new Error('Sign out before connecting another account.')
+    const previous = await loadSession()
+    if (previous && !reconnect) throw new Error('Sign out before connecting another account.')
+    if (reconnect && !previous) throw new Error('Connect Google first.')
     if (
       !safeStorage.isEncryptionAvailable() ||
       (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')
     )
       throw new Error('Secure credential storage is unavailable.')
-    const client = await readClient()
+    const client = previous?.client ?? (await readClient())
     const state = randomBytes(32).toString('base64url')
     const verifier = randomBytes(32).toString('base64url')
     let resolveCode!: (code: string) => void
@@ -301,7 +309,20 @@ export async function googleConnect() {
       }
       if (!result.refresh_token) throw new Error('Google did not provide an offline session. Reconnect.')
       const user = await readAccount(result.access_token)
-      await saveSession({ client, refresh: result.refresh_token, ...user, auto: false })
+      if (previous) {
+        if (
+          user.email.toLowerCase() !== previous.email.toLowerCase() ||
+          (previous.subject && user.subject !== previous.subject)
+        )
+          throw new Error('Google account changed. Reconnect using the original account.')
+        // Prove the recovered session can still authenticate the existing encrypted cloud data.
+        if (previous.chatKey) {
+          const key = chatKey(previous)
+          verifiedTitles(key, await listChatFiles(result.access_token))
+          verifiedTitles(key, await listChatFiles(result.access_token, true))
+        }
+      }
+      await saveSession({ ...previous, auto: previous?.auto ?? false, client, refresh: result.refresh_token, ...user })
       await saveEncrypted(clientPath(), client)
       return googleStatus()
     } finally {
@@ -370,7 +391,10 @@ export async function googleRefreshConnection() {
   return exclusive(async () => {
     const session = await requireSession()
     const user = await readAccount(await accessToken(session))
-    if (user.email.toLowerCase() !== session.email.toLowerCase())
+    if (
+      user.email.toLowerCase() !== session.email.toLowerCase() ||
+      (session.subject && user.subject !== session.subject)
+    )
       throw new Error('Google account changed. Sign in again.')
     await saveSession({ ...session, ...user, name: user.name ?? session.name, avatar: user.avatar ?? session.avatar })
     return googleStatus()
@@ -655,7 +679,8 @@ export async function googleChatLocal() {
 export async function googleChatList() {
   return exclusive(async () => {
     const session = await requireSession()
-    return verifiedTitles(chatKey(session), await listChatFiles(await accessToken(session)))
+    const access = await accessToken(session)
+    return verifiedTitles(chatKey(session), [...(await listChatFiles(access, true)), ...(await listChatFiles(access))])
   })
 }
 export async function googleChatPush(topicId: string) {
@@ -700,7 +725,9 @@ export async function googleChatPull(id: string) {
     const session = await requireSession()
     const key = chatKey(session)
     const access = await accessToken(session)
-    const file = (await listChatFiles(access)).find((file) => file.id === id)
+    const file = [...(await listChatFiles(access)), ...(await listChatFiles(access, true))].find(
+      (file) => file.id === id
+    )
     if (!file) throw new Error('Conversation not found or too large.')
     const data = await downloadChat(access, key, file)
     const confirmation = await dialog.showMessageBox({
@@ -834,7 +861,17 @@ async function syncAutoChats(session: Session) {
   const seen = { ...session.autoChatSeen }
   const origins = new Set(session.autoChatOrigins ?? [])
   const newest = { ...session.autoChatNewest }
-  const counts = { uploaded: 0, received: 0, conflicts: 0, skipped: 0, remaining: false }
+  const counts = {
+    uploaded: 0,
+    received: 0,
+    conflicts: 0,
+    skipped: 0,
+    scanned: 0,
+    unchanged: 0,
+    deferred: 0,
+    cloudVersions: 0,
+    remaining: false
+  }
   const persist = async (failed = false) =>
     saveSession({
       ...session,
@@ -855,6 +892,7 @@ async function syncAutoChats(session: Session) {
     const { topicService } = await import('@main/data/services/TopicService')
     const { messageService } = await import('@main/data/services/MessageService')
     const names = new Set(files.map((file) => file.name))
+    counts.cloudVersions = names.size
     for (const name of Object.keys(seen)) if (!names.has(name)) delete seen[name]
     const excluded = new Set([...files, ...manual].map((file) => copyId(file.name)))
     let downloaded = 0
@@ -900,10 +938,22 @@ async function syncAutoChats(session: Session) {
       const page = topicService.listByCursor({ cursor, limit: 25, sortBy: 'lastActivityAt', sortOrder: 'desc' })
       for (const topic of page.items) {
         if (++scanned > 10000) throw new Error('Local conversation list is too large.')
-        if (excluded.has(topic.id) || !topic.activeNodeId || / \(Google copy\)| \(Sync conflict\)$/.test(topic.name))
+        if (excluded.has(topic.id) || / \(Google copy\)| \(Sync conflict\)$/.test(topic.name)) continue
+        counts.scanned++
+        if (!topic.activeNodeId) {
+          counts.skipped++
           continue
+        }
         const messages = visibleChatText(messageService.getPathToNode(topic.activeNodeId))
-        if (!messages?.length) continue
+        if (!messages) {
+          counts.deferred++
+          counts.remaining = true
+          continue
+        }
+        if (!messages.length) {
+          counts.skipped++
+          continue
+        }
         const data = { origin: topic.id, title: (topic.name || 'Untitled chat').slice(0, 255), messages }
         let name: string
         try {
@@ -912,7 +962,10 @@ async function syncAutoChats(session: Session) {
           counts.skipped++
           continue
         }
-        if (names.has(name)) continue
+        if (names.has(name)) {
+          counts.unchanged++
+          continue
+        }
         if (counts.uploaded >= AUTO_BATCH) {
           counts.remaining = true
           await persist()
@@ -922,6 +975,7 @@ async function syncAutoChats(session: Session) {
           throw new Error('Encrypted sync version limit reached.')
         const uploaded = await uploadChat(access, sealChat(key, data, true), true)
         names.add(name)
+        counts.cloudVersions = names.size
         origins.add(topic.id)
         const timestamp = Date.parse(uploaded.createdTime)
         if (Number.isSafeInteger(timestamp) && timestamp >= 0)

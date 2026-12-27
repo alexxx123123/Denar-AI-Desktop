@@ -105,6 +105,7 @@ export const denarStrings = {
   'denar.google.configured': 'Sign in with your Google account. Denar already has a desktop OAuth configuration.',
   'denar.google.forget': 'Forget imported OAuth configuration',
   'denar.google.refresh': 'Verify connection',
+  'denar.google.reconnect': 'Reconnect without losing sync key',
   'denar.google.verified': 'Google connection verified.',
   'denar.google.chat_title': 'Encrypted conversation sync',
   'denar.google.chat_description':
@@ -118,7 +119,10 @@ export const denarStrings = {
     'Sync interrupted. Check the connection, passphrase or Drive storage; Denar will retry.',
   'denar.google.chat_auto_waiting': 'Waiting for first sync.',
   'denar.google.chat_auto_counts':
-    'Last pass: {{uploaded}} sent, {{received}} received, {{conflicts}} conflicts, {{skipped}} too large or unsupported.',
+    'Last pass: {{uploaded}} sent, {{received}} received, {{conflicts}} conflicts, {{skipped}} empty or unsupported.',
+  'denar.google.chat_auto_inventory':
+    '{{cloudVersions}} automatic cloud versions; {{scanned}} local chats checked, {{unchanged}} already synchronized, {{deferred}} still generating.',
+  'denar.google.chat_manual': 'Advanced: manual encrypted copies',
   'denar.google.chat_auto_remaining': 'More work queued',
   'denar.google.chat_passphrase':
     'Your sync passphrase (at least 12 characters). Keep it safe; Denar cannot recover it.',

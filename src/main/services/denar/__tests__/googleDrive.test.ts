@@ -53,6 +53,7 @@ import {
   googleChatList,
   googleChatUnlock,
   googleChatLock,
+  googleChatLocal,
   googleBackup,
   googleConnect,
   googleSetAuto,
@@ -60,7 +61,9 @@ import {
   googleStatus,
   googleCheckFirebase,
   googleSnapshots,
-  googleRestore
+  googleRestore,
+  startGoogleAutoBackup,
+  stopGoogleAutoBackup
 } from '../googleDrive'
 const session = {
   client: { client_id: 'denar-test.apps.googleusercontent.com', client_secret: 'test-client' },
@@ -88,6 +91,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn())
 })
 afterEach(async () => {
+  stopGoogleAutoBackup()
   vi.unstubAllGlobals()
   await rm(mocks.profile, { recursive: true, force: true })
 })
@@ -104,6 +108,7 @@ describe('Denar Google profile snapshot safety', () => {
   ])('validates OAuth PKCE callback, Drive scope and bundled OAuth client: %o', async ({ granted, bundled }) => {
     const oldResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
     Object.defineProperty(process, 'resourcesPath', { value: mocks.profile, configurable: true })
+    let accountEmail = session.email
     try {
       const clientFile = path.join(mocks.profile, bundled ? 'denar-google-oauth.json' : 'oauth.json')
       await writeFile(clientFile, JSON.stringify({ installed: session.client }))
@@ -131,10 +136,17 @@ describe('Denar Google profile snapshot safety', () => {
             scope: granted ? 'https://www.googleapis.com/auth/drive.appdata' : 'openid email'
           })
         }
-        return Response.json({ email: session.email, email_verified: true })
+        if (String(url).includes('/drive/v3/files')) return Response.json({ files: [] })
+        return Response.json({ email: accountEmail, email_verified: true, sub: accountEmail })
       })
       if (granted) {
         expect((await googleConnect()).email).toBe(session.email)
+        await createSession({ subject: session.email, chatKey: 'a'.repeat(64), autoChat: true })
+        accountEmail = 'other@example.com'
+        await expect(googleConnect(true)).rejects.toThrow('Google account changed')
+        expect(await googleStatus()).toMatchObject({ email: session.email, autoChat: true, chatUnlocked: true })
+        accountEmail = session.email
+        expect(await googleConnect(true)).toMatchObject({ email: session.email, autoChat: true, chatUnlocked: true })
         await googleSignOut()
         expect(await googleStatus()).toMatchObject({ email: null, configured: true })
         expect((await googleConnect()).email).toBe(session.email)
@@ -345,7 +357,7 @@ describe('Denar Google encrypted conversation transport', () => {
         return Response.json(cloud)
       }
       if (String(url).includes('alt=media')) return new Response(encrypted)
-      return Response.json({ files: cloud ? [cloud] : [] })
+      return Response.json({ files: cloud && !String(url).includes('denar-autochat-v2-') ? [cloud] : [] })
     })
     expect(await googleChatPush(topicId)).toBe('uploaded')
     expect(await googleChatPush(topicId)).toBe('existing')
@@ -378,7 +390,11 @@ describe('automatic encrypted sync', () => {
     let topics = [{ id: origin, name: 'Private', activeNodeId: 'node' }]
     mocks.listTopics.mockImplementation(() => ({ items: topics, nextCursor: null }))
     mocks.messages.mockImplementation(() =>
-      local.map((m) => ({ role: m.role, status: 'success', data: { parts: [{ type: 'text', text: m.text }] } }))
+      local.map((m) => ({
+        role: m.role,
+        status: m.role === 'assistant' ? 'paused' : 'success',
+        data: { parts: [{ type: 'text', text: m.text }] }
+      }))
     )
     mocks.merge.mockImplementation((data) => {
       local = data.messages
@@ -429,6 +445,14 @@ describe('automatic encrypted sync', () => {
     await googleAutoChatNow()
     expect(uploads).toBe(1)
     expect(downloads).toBe(0)
+    expect(await googleChatLocal()).toMatchObject([{ id: origin }])
+    expect(await googleChatList()).toMatchObject([{ title: 'Private' }])
+    expect((await googleStatus()).autoChatCounts).toMatchObject({
+      uploaded: 0,
+      cloudVersions: 1,
+      unchanged: 1,
+      scanned: 1
+    })
     local.push({ role: 'assistant', text: 'World' })
     offline = true
     await expect(googleAutoChatNow()).rejects.toThrow('offline')
@@ -436,6 +460,7 @@ describe('automatic encrypted sync', () => {
     offline = false
     await googleAutoChatNow()
     expect(uploads).toBe(2)
+    expect((await googleStatus()).autoChatCounts).toMatchObject({ uploaded: 1, cloudVersions: 2 })
     expect((await googleStatus()).autoChatError).toBe(false)
     // Reset only encrypted session/state to simulate a fresh device with no conversations.
     await createSession()
@@ -452,7 +477,14 @@ describe('automatic encrypted sync', () => {
     await expect(googleChatUnlock('a different test passphrase')).rejects.toThrow('Incorrect sync passphrase')
     await googleChatUnlock('test passphrase is long')
     await googleSetAutoChat(true)
-    await googleAutoChatNow()
+    // Startup resumes previously enrolled sync without selecting a conversation.
+    startGoogleAutoBackup()
+    await vi.waitFor(async () => {
+      const status = await googleStatus()
+      expect(status.autoChatRunning).toBe(false)
+      expect(status.autoChatCounts).toMatchObject({ received: 1, cloudVersions: 2 })
+    })
+    stopGoogleAutoBackup()
     expect(mocks.merge).toHaveBeenCalledTimes(2)
     expect(local).toEqual([
       { role: 'user', text: 'Hello' },

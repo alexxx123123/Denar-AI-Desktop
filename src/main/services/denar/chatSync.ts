@@ -106,14 +106,14 @@ export function copyId(name: string) {
   return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20)
 }
 
-// Only visible conversation text is transferred. Pending/paused paths are deferred.
+// Only visible conversation text is transferred. Pending generation is deferred.
 export function visibleChatText(
   rows: readonly { role: string; status: string; data: { parts?: readonly { type: string; text?: string }[] } }[]
 ): ChatPayload['messages'] | null {
   const result: ChatPayload['messages'] = []
   for (const row of rows) {
     if (row.role !== 'user' && row.role !== 'assistant') continue
-    if (row.status === 'pending' || row.status === 'paused') return null
+    if (row.status === 'pending') return null
     const text = (row.data.parts ?? [])
       .flatMap((part) => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : []))
       .join('\n')

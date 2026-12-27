@@ -402,22 +402,23 @@ export class TopicService {
         .select({ id: messageTable.id })
         .from(messageTable)
         .where(
-          and(
-            eq(messageTable.topicId, topic.id),
-            isNull(messageTable.deletedAt),
-            inArray(messageTable.status, ['pending', 'paused'])
-          )
+          and(eq(messageTable.topicId, topic.id), isNull(messageTable.deletedAt), eq(messageTable.status, 'pending'))
         )
         .get()
       if (pending) return 'deferred' as const
-      const local = topic.activeNodeId
-        ? visibleChatText(
-            getDataService('MessageService').getPathRowsToNodeTx(tx, topic.activeNodeId, { topicId: topic.id })
-          )
+      const localPath = topic.activeNodeId
+        ? getDataService('MessageService').getPathRowsToNodeTx(tx, topic.activeNodeId, { topicId: topic.id })
         : []
+      const local = visibleChatText(localPath)
       if (!local) return 'deferred' as const
       if (isChatPrefix(data.messages, local)) return 'existing' as const
-      if (allowExtend && isChatPrefix(local, data.messages) && (local.length > 0 || !topic.activeNodeId)) {
+      // A stopped active response can be retried. Preserve it as a separate branch.
+      if (
+        allowExtend &&
+        localPath.at(-1)?.status !== 'paused' &&
+        isChatPrefix(local, data.messages) &&
+        (local.length > 0 || !topic.activeNodeId)
+      ) {
         this.appendDenarTextTx(
           tx,
           topic.id,

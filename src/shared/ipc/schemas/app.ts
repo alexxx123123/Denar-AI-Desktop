@@ -54,6 +54,10 @@ const googleStatusSchema = z.object({
       received: z.number().int().nonnegative(),
       conflicts: z.number().int().nonnegative(),
       skipped: z.number().int().nonnegative(),
+      scanned: z.number().int().nonnegative().default(0),
+      unchanged: z.number().int().nonnegative().default(0),
+      deferred: z.number().int().nonnegative().default(0),
+      cloudVersions: z.number().int().nonnegative().default(0),
       remaining: z.boolean()
     })
     .nullable()
@@ -94,6 +98,7 @@ export const appRequestSchemas = {
   'app.denar.google.firebase_check': defineRoute({ input: z.void(), output: denarFirebaseStatusSchema }),
   'app.denar.google.status': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.connect': defineRoute({ input: z.void(), output: googleStatusSchema }),
+  'app.denar.google.reconnect': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.refresh': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.forget_client': defineRoute({ input: z.void(), output: z.void() }),
   'app.denar.google.chat_unlock': defineRoute({ input: z.string().min(12).max(256), output: z.void() }),
