@@ -7,6 +7,10 @@ on:
       - "src/**"
       - "resources/denar-updater/**"
       - "scripts/release/denar-portable-update*.mjs"
+      - "scripts/release/denar-windows-runtime.ps1"
+      - "scripts/release/denar-native-check.test.cjs"
+      - "scripts/packaging/**"
+      - "scripts/__tests__/computer-use-runtime-packaging.test.ts"
       - "scripts/release/prepare-tools.js"
       - "scripts/download-binaries.js"
       - "pnpm-lock.yaml"
@@ -58,9 +62,11 @@ jobs:
             ~/AppData/Local/electron-builder/Cache
           key: denar-electron-Windows-x64-${{ hashFiles('pnpm-lock.yaml', '.node-version', 'package.json') }}
       - name: Test portable incremental updater
-        run: node --test scripts/release/denar-portable-update.test.mjs
+        run: node --test scripts/release/denar-portable-update.test.mjs scripts/release/denar-native-check.test.cjs
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+      - name: Test packaging and license preservation
+        run: pnpm test:scripts scripts/__tests__/computer-use-runtime-packaging.test.ts
       - name: Runtime package cache identity
         id: runtime-key
         shell: pwsh
@@ -149,11 +155,52 @@ jobs:
         env:
           CHERRY_BINARY_CACHE: ${{ steps.tools.outputs.root }}
           CHERRY_ELECTRON_NATIVE_CACHE: ${{ github.workspace }}/.cache/electron-native
+      - name: Bundle verified application-local Windows dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./scripts/release/denar-windows-runtime.ps1 -AppRoot dist/win-unpacked
+          $version = [regex]::Match((Get-Content src/shared/utils/constants.ts -Raw), "DENAR_RELEASE = '([0-9]+\.[0-9]+\.[0-9]+)'")
+          if (!$version.Success) { throw 'Cannot read Denar release version.' }
+          "DENAR_VERSION=$($version.Groups[1].Value)" >> $env:GITHUB_ENV
+      - name: Verify freshly extracted ZIP and native dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = Join-Path $env:RUNNER_TEMP 'Denar-AI-Windows-x64.zip'
+          if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD 'dist/win-unpacked'), $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          $fresh = Join-Path $env:RUNNER_TEMP 'Denar Fresh Extraction'
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $fresh)
+          $exe = Join-Path $fresh 'Denar AI.exe'
+          $probe = Join-Path $fresh 'resources/denar-updater/native-check.cjs'
+          $out = Join-Path $env:RUNNER_TEMP 'denar-native-check.log'
+          $err = Join-Path $env:RUNNER_TEMP 'denar-native-check.error.log'
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $savedNodeOptions = $env:NODE_OPTIONS
+          Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
+          try {
+            $check = Start-Process -FilePath $exe -WorkingDirectory $fresh -ArgumentList ('"' + $probe + '"') -RedirectStandardOutput $out -RedirectStandardError $err -NoNewWindow -PassThru
+            $null = $check.Handle
+            if (!$check.WaitForExit(90000)) {
+              Stop-Process -Id $check.Id -Force -ErrorAction SilentlyContinue
+              throw 'Packaged native dependency check timed out.'
+            }
+            $check.Refresh()
+            Get-Content -LiteralPath $out | Write-Host
+            Get-Content -LiteralPath $err | Write-Host
+            if ($check.ExitCode -ne 0 -or !(Select-String -LiteralPath $out -SimpleMatch 'DENAR_NATIVE_CHECK_OK' -Quiet)) { throw 'Packaged native dependency check failed.' }
+          } finally {
+            Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+            $env:NODE_OPTIONS = $savedNodeOptions
+          }
+          'Packaged native modules passed on a fresh ZIP extraction.' >> $env:GITHUB_STEP_SUMMARY
       - name: Test side-by-side profile and protocol isolation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $appRoot = Join-Path $PWD 'dist/win-unpacked'
+          $appRoot = Join-Path $env:RUNNER_TEMP 'Denar Fresh Extraction'
           $exe = Join-Path $appRoot 'Denar AI.exe'
           if (!(Test-Path $exe)) { throw 'Unpacked Denar executable not found.' }
           $cherryProfile = Join-Path $env:APPDATA 'CherryStudio'
@@ -167,16 +214,24 @@ jobs:
           $appProc = Start-Process -FilePath $exe -WorkingDirectory $appRoot -PassThru
           try {
             $denarProfile = Join-Path $env:APPDATA 'Denar AI'
-            for ($i = 0; $i -lt 30; $i++) {
-              if (Test-Path $denarProfile) { break }
-              if ($appProc.HasExited) { throw 'Denar exited before creating its profile.' }
+            $startupLog = Join-Path $env:LOCALAPPDATA 'DenarAI-Prebuilt/launcher.log'
+            $painted = $false
+            for ($i = 0; $i -lt 90; $i++) {
+              if ($appProc.HasExited) { throw 'Denar exited before painting its first screen.' }
+              if ((Test-Path -LiteralPath $startupLog) -and (Select-String -LiteralPath $startupLog -Pattern "Startup painted pid=$($appProc.Id)$" -Quiet)) {
+                $painted = $true
+                break
+              }
               Start-Sleep -Seconds 2
             }
+            if (!$painted) { throw 'Denar did not reach its first painted screen.' }
+            Start-Sleep -Seconds 3
+            if ($appProc.HasExited) { throw 'Denar exited immediately after its first painted screen.' }
             if (!(Test-Path $denarProfile)) { throw 'Denar roaming profile was not created.' }
             if ((Get-Item $cherryProtocol).GetValue('') -ne 'cherry-original-sentinel') { throw 'Cherry protocol changed.' }
             if ((Get-Content (Join-Path $cherryProfile 'denar-isolation-sentinel.txt')) -ne 'original profile') { throw 'Cherry profile changed.' }
             if ((Get-Content (Join-Path $cherryHome 'denar-isolation-sentinel.txt')) -ne 'original home') { throw 'Cherry home changed.' }
-            'Denar unpacked application and initial profile isolation smoke test passed.' >> $env:GITHUB_STEP_SUMMARY
+            'Denar freshly extracted application painted its first screen and preserved profile isolation.' >> $env:GITHUB_STEP_SUMMARY
           } finally {
             if (!$appProc.HasExited) { Stop-Process -Id $appProc.Id -Force }
           }
@@ -192,7 +247,7 @@ jobs:
           $exe | Get-FileHash -Algorithm SHA256 | Format-Table | Out-String >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         with:
-          name: denar-ai-v0.3.3-windows-test-x64
+          name: denar-ai-v${{ env.DENAR_VERSION }}-windows-test-x64
           path: dist/win-unpacked/
           if-no-files-found: error
           retention-days: 7
@@ -206,9 +261,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $archive = Join-Path $env:RUNNER_TEMP 'Denar-AI-Windows-x64.zip'
-          if (Test-Path $archive) { Remove-Item $archive }
+          if (!(Test-Path -LiteralPath $archive)) { throw 'Verified ZIP is missing.' }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD 'dist/win-unpacked'), $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false)
           $tag = "denar-build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $manifest = Join-Path $env:RUNNER_TEMP 'Denar-AI-Windows-x64.manifest.json'
           $patch = Join-Path $env:RUNNER_TEMP 'Denar-AI-Windows-x64.patch.zip'
@@ -245,7 +299,7 @@ jobs:
             Write-Warning "Incremental packaging unavailable; publishing complete build only."
             $assets = @()
           }
-          gh release create $tag $archive --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Denar AI V0.3.3 Windows test build ($env:GITHUB_RUN_ID)" --notes "Verified unpacked Windows x64 build from denar-dev. No installer. Incremental assets when beneficial." --prerelease
+          gh release create $tag $archive --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Denar AI V$env:DENAR_VERSION Windows test build ($env:GITHUB_RUN_ID)" --notes "Verified unpacked Windows x64 build from denar-dev. No application installer required. Bundled signed Microsoft runtime and optional one-click repair. Incremental assets when beneficial." --prerelease
           if ($LASTEXITCODE -ne 0) { throw 'Portable release upload failed.' }
           if ($assets.Count -gt 0) {
             try {

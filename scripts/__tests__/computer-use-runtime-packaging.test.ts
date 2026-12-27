@@ -102,6 +102,18 @@ describe('packaged Computer Use runtime', () => {
     expect(() => installComputerUseRuntime(context)).toThrow(/must match SDK version 0.1.4/)
   })
 
+  it('preserves Electron and Chromium redistribution notices in Windows packages', async () => {
+    const { context } = fixture('win32', 'x64')
+    mkdirSync(context.appOutDir, { recursive: true })
+    for (const notice of ['LICENSE.electron.txt', 'LICENSES.chromium.html']) {
+      writeFileSync(path.join(context.appOutDir, notice), 'original notice')
+    }
+    await afterPack(context)
+    for (const notice of ['LICENSE.electron.txt', 'LICENSES.chromium.html']) {
+      expect(readFileSync(path.join(context.appOutDir, notice), 'utf8')).toBe('original notice')
+    }
+  })
+
   it('fails the build when the helper executable is missing', () => {
     const { native, executable, context } = fixture()
     rmSync(path.join(native, 'runtime', executable))

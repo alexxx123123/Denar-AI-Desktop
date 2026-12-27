@@ -130,7 +130,8 @@ export async function createManifest(root, targetSha, previous = null) {
     files.push({ path: name, size: stat.size, sha256: await hashFile(file) })
   }
   const prior = previous ? validateManifest(previous, previous.targetSha).files : null
-  const bootstrap = name => name === 'Denar AI.exe' || name === 'resources/app.asar' ||
+  const bootstrap = name => name === 'Denar AI.exe' || name === 'Start Denar AI.cmd' || name === 'resources/app.asar' ||
+    /(?:^|\/)(?:msvcp140[^/]*|vcruntime140[^/]*|concrt140[^/]*|vcomp140[^/]*|vccorlib140[^/]*)\.dll$/i.test(name) ||
     name === 'resources/denar-build.json' || name === 'resources/denar-google-oauth.json' || name.startsWith('resources/denar-updater/') ||
     name.startsWith('resources/pi-acp/') || name.startsWith('resources/migrations/') ||
     name.startsWith('resources/provider-registry/')

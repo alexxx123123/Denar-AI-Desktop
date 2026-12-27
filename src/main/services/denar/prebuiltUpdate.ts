@@ -51,6 +51,7 @@ let cleanupScheduled = false
 export function scheduleDenarReleaseCleanup(): void {
   if (cleanupScheduled || process.platform !== 'win32' || process.arch !== 'x64' || !app.isPackaged) return
   cleanupScheduled = true
+  updateLog('Startup painted pid=' + process.pid)
   const timer = setTimeout(() => {
     const script = path.join(process.resourcesPath, 'denar-updater', 'launcher.mjs')
     if (!existsSync(script)) return

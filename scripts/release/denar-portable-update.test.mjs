@@ -189,3 +189,29 @@ test('refuses direct-download adoption with same-size corrupt files', async (t) 
   await assert.rejects(copyCompleteBuild(target, dest, manifest, newSha), /checksum mismatch/)
   assert.equal(fs.readFileSync(file, 'utf8'), 'x'.repeat(fs.statSync(file).size))
 })
+
+test('includes portable runtime and recovery in patch and bootstrap, verifies every new file', async (t) => {
+  const { base, target, patch, dest, previous } = await fixture(t)
+  const newFiles = [
+    'vcruntime140.dll',
+    'resources/app.asar.unpacked/node_modules/@node-rs/xxhash-win32-x64-msvc/msvcp140.dll',
+    'resources/denar-updater/vc_redist.x64.exe',
+    'resources/denar-updater/native-check.cjs',
+    'Start Denar AI.cmd'
+  ]
+  for (const name of newFiles) write(target, name, 'new runtime or recovery ' + name)
+  const manifest = await createManifest(target, newSha, previous)
+  const bootstrap = await createManifest(target, newSha)
+  for (const name of newFiles) {
+    assert.ok(manifest.deltaFiles.includes(name))
+    assert.ok(bootstrap.deltaFiles.includes(name))
+    write(patch, name, fs.readFileSync(path.join(target, name)))
+  }
+  await stageReusableFiles(base, dest, manifest, newSha)
+  await finishIncremental(patch, dest, manifest, newSha)
+  assert.deepEqual(listFiles(dest), listFiles(target))
+  for (const name of newFiles) {
+    assert.equal(await hashFile(path.join(dest, name)), await hashFile(path.join(target, name)))
+    assert.ok(!fs.existsSync(path.join(base, name)))
+  }
+})
