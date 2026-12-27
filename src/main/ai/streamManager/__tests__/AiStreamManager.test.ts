@@ -391,15 +391,15 @@ describe('AiStreamManager', () => {
   })
 
   it('streams a trusted local memory answer without calling the provider', async () => {
-    const listener = new FakeListener('local-memory')
+    const listener = new FakeListener('denar-local')
     startSingle(mgr, {
       topicId: 'local-memory-topic',
       modelId: 'p::m',
-      request: { ...req('local-memory-topic'), localMemoryReply: 'Saved locally.' },
+      request: { ...req('local-memory-topic'), localReply: 'Saved locally.' },
       listeners: [listener]
     })
     await vi.waitFor(() => expect(listener.doneResults).toHaveLength(1))
-    expect(listener.chunks).toContainEqual({ type: 'text-delta', id: 'local-memory', delta: 'Saved locally.' })
+    expect(listener.chunks).toContainEqual({ type: 'text-delta', id: 'denar-local', delta: 'Saved locally.' })
     expect(mockStreamText).not.toHaveBeenCalled()
   })
 

@@ -135,7 +135,7 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
       return () => MockMainPreferenceServiceUtils.resetMocks()
     })
 
-    it('projects a normal visible-model snapshot to only the independent prompt, while saving all earlier history', async () => {
+    it('answers standalone arithmetic locally while preserving earlier history', async () => {
       const prepared = await provider.prepareDispatch(
         makeSubscriber(),
         {
@@ -149,13 +149,11 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
         { hasLiveStream: false }
       )
       const request = prepared.models[0].request
-      expect(flatten(request.messages!)).toEqual([{ role: 'user', text: 'Calculate 2 + 3' }])
-      expect(request.disableTools).toBe(true)
-      expect(messageService.getPathToNode(request.messages!.at(-1)!.id).map((row) => row.id)).toEqual([
-        'u1',
-        'a1',
-        request.messages!.at(-1)!.id
-      ])
+      expect(request.localReply).toContain('5')
+      expect(request.localReply).toContain('no API request')
+      expect(request.messages).toEqual([])
+      const userMessage = prepared.reservedMessages!.find((row) => row.role === 'user')!
+      expect(messageService.getPathToNode(userMessage.id).map((row) => row.id)).toEqual(['u1', 'a1', userMessage.id])
       expect(messageService.getById('a1').data.parts).toEqual([{ type: 'text', text: PARTIAL }])
     })
 
@@ -173,7 +171,7 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
         },
         { hasLiveStream: false }
       )
-      expect(prepared.models[0].request.localMemoryReply).toContain('Saved to your Denar memory')
+      expect(prepared.models[0].request.localReply).toContain('Saved to your Denar memory')
       expect(prepared.models[0].request.messages).toEqual([])
       expect(MockMainPreferenceServiceUtils.getPreferenceValue('chat.shared_memory.items')).toContain('otter')
     })
@@ -289,6 +287,7 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
       )
       expect(prepared.models[0].request.messages).toHaveLength(3)
       expect(prepared.models[0].request.reasoningEffort).toBe('high')
+      expect(prepared.models[0].request.localReply).toBeUndefined()
       expect(prepared.models[0].request.disableTools).not.toBe(true)
     })
   })

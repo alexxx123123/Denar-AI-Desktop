@@ -155,7 +155,7 @@ export type ChatTrigger = Parameters<ChatTransport<UIMessage>['sendMessages']>[0
 /** Main-internal streaming chat request with a required stream topic. */
 export interface AiStreamRequest extends AiChatRequest {
   /** Trusted main-process local reply; never supplied by renderer or provider. */
-  localMemoryReply?: string
+  localReply?: string
   conversation: ConversationRef & { topicId: string }
   trigger: ChatTrigger
   messageId?: string

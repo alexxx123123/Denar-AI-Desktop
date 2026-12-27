@@ -2378,7 +2378,7 @@ export class AiStreamManager extends BaseService {
       request.messageId &&
       request.runtime?.kind !== 'agent-session' &&
       !request.utilityTask &&
-      request.localMemoryReply === undefined
+      request.localReply === undefined
     ) {
       exec.providerExchangeAttempt = beginProviderExchangeAttempt(
         topicId,
@@ -2442,16 +2442,16 @@ export class AiStreamManager extends BaseService {
       // Pre-stream rejection (model resolution, param build) routes through
       // the error path with no half-open stream to tear down.
       // `signal` is injected here because it's not IPC-serialisable.
-      if (request.localMemoryReply !== undefined) {
-        const answer = request.localMemoryReply
+      if (request.localReply !== undefined) {
+        const answer = request.localReply
         source = {
           kind: 'chunks',
           stream: new ReadableStream<UIMessageChunk>({
             start(controller) {
               controller.enqueue({ type: 'start', messageId: request.messageId })
-              controller.enqueue({ type: 'text-start', id: 'local-memory' })
-              controller.enqueue({ type: 'text-delta', id: 'local-memory', delta: answer })
-              controller.enqueue({ type: 'text-end', id: 'local-memory' })
+              controller.enqueue({ type: 'text-start', id: 'denar-local' })
+              controller.enqueue({ type: 'text-delta', id: 'denar-local', delta: answer })
+              controller.enqueue({ type: 'text-end', id: 'denar-local' })
               controller.enqueue({ type: 'finish', finishReason: 'stop' })
               controller.close()
             }

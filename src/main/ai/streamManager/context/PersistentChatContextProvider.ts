@@ -65,6 +65,7 @@ import {
   summaryRow
 } from './compaction'
 import { contextualSmartMode, projectSmartHistory } from './denarContextProjection'
+import { evaluateLocalArithmetic } from './denarLocalArithmetic'
 import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
 import {
   isStandaloneArithmetic,
@@ -330,9 +331,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let draftPresentation = false
     let projectionMode: SmartContextMode | undefined
     let localMemoryAllowed = false
+    let localArithmeticReply: string | undefined
     let smartRoute: AssistantTurnOptions['smartRoute']
     if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
-      checkSmartBudget()
       if (models.length === 1 && !req.fastMode && (!req.serviceTier || req.serviceTier === 'standard')) {
         const assistant = assistantId ? assistantDataService.getById(assistantId) : undefined
         const customContext = Boolean(
@@ -378,8 +379,12 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           // Equality with the profile default, not the absence of that snapshot, is the guard.
           projectionMode = requestedProjection
           localMemoryAllowed = true
+          if (!configuredWeb && topic && !topic.deletedAt) {
+            localArithmeticReply = evaluateLocalArithmetic(req.userMessageParts)
+          }
         }
       }
+      if (localArithmeticReply === undefined) checkSmartBudget()
     }
     // Single-model submits also carry the composer's current model snapshot.
     const modelSelection =
@@ -494,21 +499,21 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         }))
       })
 
-      let localMemoryReply: string | undefined
+      let localReply = localArithmeticReply
       if (req.trigger === 'submit-message' && !reservedBranchId && topic && !topic.deletedAt) {
         const capture = await captureExplicitMemory(req.userMessageParts, topic.groupId)
         // Manual reasoning/models and custom assistants retain their normal provider request.
         if (localMemoryAllowed) {
-          localMemoryReply = capture
+          localReply ??= capture
           if (
-            !localMemoryReply &&
+            !localReply &&
             !req.parentAnchorId &&
             req.userMessageParts.length === 1 &&
             req.userMessageParts[0].type === 'text'
           ) {
-            localMemoryReply = await recallExactProfileMemory(req.userMessageParts[0].text, topic.groupId)
+            localReply = await recallExactProfileMemory(req.userMessageParts[0].text, topic.groupId)
           }
-          if (localMemoryReply) localMemoryReply += '\n\n(Handled locally by Denar; no API request.)'
+          if (localReply) localReply += '\n\n(Handled locally by Denar; no API request.)'
         }
       }
 
@@ -529,7 +534,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       const listeners: StreamListener[] = [subscriber]
       for (let i = 0; i < assistantPlaceholders.length; i++) {
         const { model, placeholder } = assistantPlaceholders[i]
-        const attachAutoRename = shouldAutoNameInitialTurn && i === 0 && !leanGreeting && !localMemoryReply
+        const attachAutoRename = shouldAutoNameInitialTurn && i === 0 && !leanGreeting && !localReply
         listeners.push(
           new PersistenceListener({
             topicId: req.topicId,
@@ -563,7 +568,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         clearContextMarkerId,
         compactionAnchors,
         smartProjected
-      } = localMemoryReply
+      } = localReply
         ? {
             messages: [],
             retainedContext: undefined,
@@ -621,7 +626,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
                 projectionMode === 'public-research' ||
                 isStandaloneWeather(req.userMessageParts ?? []))
           ),
-          ...(localMemoryReply ? { localMemoryReply } : {})
+          ...(localReply ? { localReply } : {})
         },
         rootSpan
       }))
