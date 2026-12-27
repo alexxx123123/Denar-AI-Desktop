@@ -53,6 +53,38 @@ describe('TopicService', () => {
     expect(dbh.db.select().from(topicTable).where(eq(topicTable.id, id)).get()?.deletedAt).not.toBeNull()
   })
 
+  it('merges automatic text sync by stable ID, preserves branches and conflicts, and never resurrects trash', () => {
+    const origin = '11111111-1111-4111-8111-111111111111'
+    const conflict = '22222222-2222-4222-8222-222222222222'
+    const data = { origin, title: 'Synced', messages: [{ role: 'user' as const, text: 'First' }] }
+    expect(topicService.mergeDenarSyncedText(data, conflict, false)).toBe('imported')
+    const original = topicService.getById(origin).activeNodeId!
+    expect(topicService.getById(origin).name).toBe('Synced')
+    expect(topicService.mergeDenarSyncedText(data, conflict, true)).toBe('existing')
+    const next = { ...data, messages: [...data.messages, { role: 'assistant' as const, text: 'Second' }] }
+    expect(topicService.mergeDenarSyncedText(next, conflict, true)).toBe('extended')
+    const topic = topicService.getById(origin)
+    expect(topic.activeNodeId).not.toBe(original)
+    expect(messageService.getPathToNode(topic.activeNodeId!).some((m) => m.id === original)).toBe(true)
+    expect(topicService.mergeDenarSyncedText(data, conflict, true)).toBe('existing')
+    const olderLonger = { ...next, messages: [...next.messages, { role: 'user' as const, text: 'Previously removed' }] }
+    const oldConflictId = '44444444-4444-4444-8444-444444444444'
+    expect(topicService.mergeDenarSyncedText(olderLonger, oldConflictId, true, false)).toBe('conflict')
+    expect(topicService.getById(origin).activeNodeId).toBe(topic.activeNodeId)
+    const changed = { ...data, messages: [{ role: 'user' as const, text: 'Diverged' }] }
+    expect(topicService.mergeDenarSyncedText(changed, conflict, true)).toBe('conflict')
+    expect(topicService.getById(origin).activeNodeId).toBe(topic.activeNodeId)
+    expect(topicService.getById(conflict).name).toBe('Synced (Sync conflict)')
+    expect(topicService.mergeDenarSyncedText(changed, conflict, true)).toBe('existing')
+    dbh.db.update(messageTable).set({ status: 'pending' }).where(eq(messageTable.id, topic.activeNodeId!)).run()
+    expect(topicService.mergeDenarSyncedText(next, conflict, true)).toBe('deferred')
+    dbh.db.update(topicTable).set({ deletedAt: Date.now() }).where(eq(topicTable.id, origin)).run()
+    expect(topicService.mergeDenarSyncedText(next, conflict, true)).toBe('deleted')
+    expect(
+      topicService.mergeDenarSyncedText({ ...data, origin: '33333333-3333-4333-8333-333333333333' }, conflict, true)
+    ).toBe('deleted')
+  })
+
   describe('search', () => {
     it('orders matching topics and exposes timestamps by conversation activity', async () => {
       const service = new TopicService()

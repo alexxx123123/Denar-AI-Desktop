@@ -42,7 +42,20 @@ const googleStatusSchema = z.object({
   avatar: z.string().nullable(),
   lastVerifiedAt: z.string().nullable(),
   chatUnlocked: z.boolean(),
-  lastChatSync: z.string().nullable()
+  lastChatSync: z.string().nullable(),
+  autoChat: z.boolean(),
+  autoChatRunning: z.boolean(),
+  autoChatLast: z.string().nullable(),
+  autoChatError: z.boolean(),
+  autoChatCounts: z
+    .object({
+      uploaded: z.number().int().nonnegative(),
+      received: z.number().int().nonnegative(),
+      conflicts: z.number().int().nonnegative(),
+      skipped: z.number().int().nonnegative(),
+      remaining: z.boolean()
+    })
+    .nullable()
 })
 const googleSnapshotSchema = z.object({
   id: z.string(),
@@ -82,6 +95,8 @@ export const appRequestSchemas = {
   'app.denar.google.refresh': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.forget_client': defineRoute({ input: z.void(), output: z.void() }),
   'app.denar.google.chat_unlock': defineRoute({ input: z.string().min(12).max(256), output: z.void() }),
+  'app.denar.google.chat_auto': defineRoute({ input: z.boolean(), output: z.void() }),
+  'app.denar.google.chat_auto_now': defineRoute({ input: z.void(), output: z.void() }),
   'app.denar.google.chat_lock': defineRoute({ input: z.void(), output: z.void() }),
   'app.denar.google.chat_local': defineRoute({
     input: z.void(),

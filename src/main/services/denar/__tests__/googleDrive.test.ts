@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   restore: vi.fn(),
   topic: vi.fn(),
   messages: vi.fn(),
-  importCopy: vi.fn()
+  importCopy: vi.fn(),
+  listTopics: vi.fn(),
+  merge: vi.fn()
 }))
 vi.mock('@application', () => ({
   application: {
@@ -34,11 +36,18 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../LegacyBackupManager', () => ({ legacyBackupManager: { backup: mocks.backup, restore: mocks.restore } }))
 vi.mock('@main/data/services/TopicService', () => ({
-  topicService: { getById: mocks.topic, importDenarTextCopy: mocks.importCopy }
+  topicService: {
+    getById: mocks.topic,
+    importDenarTextCopy: mocks.importCopy,
+    listByCursor: mocks.listTopics,
+    mergeDenarSyncedText: mocks.merge
+  }
 }))
 vi.mock('@main/data/services/MessageService', () => ({ messageService: { getPathToNode: mocks.messages } }))
-import { openChat } from '../chatSync'
+import { openChat, sealChat, deriveChatKey } from '../chatSync'
 import {
+  googleSetAutoChat,
+  googleAutoChatNow,
   googleChatPush,
   googleChatPull,
   googleChatList,
@@ -311,5 +320,139 @@ describe('Denar Google encrypted conversation transport', () => {
     expect((await googleStatus()).chatUnlocked).toBe(false)
     await expect(googleChatUnlock('wrong passphrase for this chat')).rejects.toThrow('Incorrect sync passphrase')
     expect((await googleStatus()).chatUnlocked).toBe(false)
+  })
+})
+
+describe('automatic encrypted sync', () => {
+  it('requires opt-in, transfers changed conversations only, imports on a second device and retries after offline failure', async () => {
+    const key = await deriveChatKey(session.email, 'test passphrase is long')
+    const origin = '11111111-1111-4111-8111-111111111111'
+    const cloud = new Map<string, { file: Record<string, string>; body: string }>()
+    let uploads = 0
+    let downloads = 0
+    let offline = false
+    let local = [{ role: 'user', text: 'Hello' }]
+    let topics = [{ id: origin, name: 'Private', activeNodeId: 'node' }]
+    mocks.listTopics.mockImplementation(() => ({ items: topics, nextCursor: null }))
+    mocks.messages.mockImplementation(() =>
+      local.map((m) => ({ role: m.role, status: 'success', data: { parts: [{ type: 'text', text: m.text }] } }))
+    )
+    mocks.merge.mockImplementation((data) => {
+      local = data.messages
+      topics = [{ id: data.origin, name: data.title, activeNodeId: 'node' }]
+      return 'imported'
+    })
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (offline) throw new Error('offline')
+      const target = String(url)
+      if (target.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' })
+      if (target.includes('upload/drive')) {
+        uploads++
+        const parts = String(init?.body).split('\r\n\r\n')
+        const meta = JSON.parse(parts[1].split('\r\n')[0])
+        const body = parts[2].split('\r\n')[0]
+        expect(String(init?.body)).not.toContain('Private')
+        expect(openChat(key, meta.name, body).messages).toEqual(local)
+        const file = {
+          id: 'cloud-' + uploads,
+          name: meta.name,
+          description: meta.description,
+          createdTime: new Date(uploads * 1000).toISOString(),
+          size: String(Buffer.byteLength(body)),
+          md5Checksum: createHash('md5').update(body).digest('hex')
+        }
+        cloud.set(file.id, { file, body })
+        return Response.json(file)
+      }
+      if (target.includes('alt=media')) {
+        downloads++
+        const id = new URL(target).pathname.split('/').at(-1)!
+        return new Response(cloud.get(id)!.body)
+      }
+      const q = new URL(target).searchParams.get('q') ?? ''
+      return Response.json({
+        files: q.includes('denar-autochat-v2-') ? [...cloud.values()].reverse().map((value) => value.file) : []
+      })
+    })
+    await createSession({ chatKey: key.toString('hex') })
+    await googleAutoChatNow()
+    expect(uploads).toBe(0)
+    mocks.confirm.mockResolvedValue({ response: 0 })
+    await googleSetAutoChat(true)
+    expect((await googleStatus()).autoChat).toBe(false)
+    mocks.confirm.mockResolvedValue({ response: 1 })
+    await googleSetAutoChat(true)
+    await googleAutoChatNow()
+    await googleAutoChatNow()
+    expect(uploads).toBe(1)
+    expect(downloads).toBe(0)
+    local.push({ role: 'assistant', text: 'World' })
+    offline = true
+    await expect(googleAutoChatNow()).rejects.toThrow('offline')
+    expect((await googleStatus()).autoChatError).toBe(true)
+    offline = false
+    await googleAutoChatNow()
+    expect(uploads).toBe(2)
+    expect((await googleStatus()).autoChatError).toBe(false)
+    // Reset only encrypted session/state to simulate a fresh device with no conversations.
+    await createSession()
+    topics = []
+    local = []
+    mocks.merge.mockClear()
+    mocks.merge
+      .mockImplementationOnce((data) => {
+        local = data.messages
+        topics = [{ id: data.origin, name: data.title, activeNodeId: 'node' }]
+        return 'imported'
+      })
+      .mockImplementationOnce(() => 'existing')
+    await expect(googleChatUnlock('a different test passphrase')).rejects.toThrow('Incorrect sync passphrase')
+    await googleChatUnlock('test passphrase is long')
+    await googleSetAutoChat(true)
+    await googleAutoChatNow()
+    expect(mocks.merge).toHaveBeenCalledTimes(2)
+    expect(local).toEqual([
+      { role: 'user', text: 'Hello' },
+      { role: 'assistant', text: 'World' }
+    ])
+    expect(uploads).toBe(2)
+    const previousDownloads = downloads
+    await googleAutoChatNow()
+    expect(downloads).toBe(previousDownloads)
+    await googleChatLock()
+    expect((await googleStatus()).autoChat).toBe(false)
+  })
+  it('refuses a corrupt remote version before publishing local data', async () => {
+    const key = randomBytes(32)
+    const sealed = sealChat(
+      key,
+      { origin: '11111111-1111-4111-8111-111111111111', title: 'Private', messages: [{ role: 'user', text: 'Hello' }] },
+      true
+    )
+    await createSession({ chatKey: key.toString('hex'), autoChat: true })
+    mocks.merge.mockClear()
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const target = String(url)
+      if (target.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' })
+      if (target.includes('alt=media')) return new Response('bad')
+      return Response.json({
+        files: target.includes('denar-autochat-v2-')
+          ? [
+              {
+                id: 'cloud-1',
+                name: sealed.name,
+                description: sealed.description,
+                createdTime: '2026-12-27T00:00:00Z',
+                size: String(Buffer.byteLength(sealed.body)),
+                md5Checksum: createHash('md5').update(sealed.body).digest('hex')
+              }
+            ]
+          : []
+      })
+    })
+    await expect(googleAutoChatNow()).rejects.toThrow('checksum mismatch')
+    expect(mocks.merge).not.toHaveBeenCalled()
+    expect((await googleStatus()).autoChatError).toBe(true)
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('upload/drive'))).toBe(false)
   })
 })

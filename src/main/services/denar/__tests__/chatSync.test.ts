@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { describe, expect, it } from 'vitest'
 
-import { copyId, deriveChatKey, openChat, openTitle, sealChat } from '../chatSync'
+import { autoChatIdentity, copyId, deriveChatKey, openChat, openTitle, sealChat, visibleChatText } from '../chatSync'
 
 const payload = {
   origin: '11111111-1111-4111-8111-111111111111',
@@ -20,6 +20,31 @@ describe('Denar encrypted conversation versions', () => {
     expect(openChat(key, a.name, a.body)).toEqual(payload)
     expect(openTitle(key, a.name, a.description)).toBe(payload.title)
     expect(copyId(a.name)).toBe(copyId(b.name))
+  })
+  it('separates automatic versions from manual copies and skips private non-text parts', () => {
+    const key = randomBytes(32)
+    const manual = sealChat(key, payload)
+    const automatic = sealChat(key, payload, true)
+    expect(automatic.name).toBe(autoChatIdentity(key, payload))
+    expect(automatic.name).not.toBe(manual.name)
+    expect(copyId(automatic.name)).not.toBe(copyId(manual.name))
+    expect(openChat(key, automatic.name, automatic.body)).toEqual(payload)
+    expect(() => openChat(key, manual.name, automatic.body)).toThrow()
+    expect(
+      visibleChatText([
+        {
+          role: 'assistant',
+          status: 'success',
+          data: {
+            parts: [
+              { type: 'reasoning', text: 'private' },
+              { type: 'text', text: 'public' }
+            ]
+          }
+        }
+      ])
+    ).toEqual([{ role: 'assistant', text: 'public' }])
+    expect(visibleChatText([{ role: 'user', status: 'pending', data: { parts: [] } }])).toBeNull()
   })
   it('keeps edits as different copies and rejects swapped, wrong-key, or tampered versions', () => {
     const key = randomBytes(32)

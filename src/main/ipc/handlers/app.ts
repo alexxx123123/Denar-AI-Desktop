@@ -26,6 +26,9 @@ export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
   'app.denar.google.forget_client': async () => (await import('@main/services/denar/googleDrive')).googleForgetClient(),
   'app.denar.google.chat_unlock': async (value) =>
     (await import('@main/services/denar/googleDrive')).googleChatUnlock(value),
+  'app.denar.google.chat_auto': async (value) =>
+    (await import('@main/services/denar/googleDrive')).googleSetAutoChat(value),
+  'app.denar.google.chat_auto_now': async () => (await import('@main/services/denar/googleDrive')).googleAutoChatNow(),
   'app.denar.google.chat_lock': async () => (await import('@main/services/denar/googleDrive')).googleChatLock(),
   'app.denar.google.chat_local': async () => (await import('@main/services/denar/googleDrive')).googleChatLocal(),
   'app.denar.google.chat_list': async () => (await import('@main/services/denar/googleDrive')).googleChatList(),

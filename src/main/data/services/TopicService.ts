@@ -17,6 +17,7 @@ import type { DbOrTx } from '@data/db/types'
 import { loggerService } from '@logger'
 import { Emitter } from '@main/core/lifecycle'
 import { getAppLanguage } from '@main/i18n'
+import { isChatPrefix, visibleChatText, type ChatPayload } from '@main/services/denar/chatSync'
 import { parseJsonSortKey, selectNamePage } from '@main/utils/listOrdering'
 import { DataApiErrorFactory } from '@shared/data/api/errors'
 import type { OrderRequest } from '@shared/data/api/schemas/_endpointHelpers'
@@ -343,36 +344,108 @@ export class TopicService {
     return topicRow
   }
 
+  private appendDenarTextTx(tx: DbOrTx, id: string, parentId: string, messages: ChatPayload['messages']) {
+    for (const message of messages) {
+      const row = tx
+        .insert(messageTable)
+        .values({
+          topicId: id,
+          parentId,
+          role: message.role,
+          status: 'success',
+          data: { parts: [{ type: 'text', text: message.text }] }
+        })
+        .returning({ id: messageTable.id })
+        .get()
+      parentId = row.id
+    }
+    this.setActiveNodeTx(tx, id, parentId)
+    this.advanceLastActivityAtTx(tx, id, Date.now())
+  }
+
   /** Import an immutable text copy without replacing any local conversation, including trash. */
-  importDenarTextCopy(
-    id: string,
-    title: string,
-    messages: { role: 'user' | 'assistant'; text: string }[]
-  ): 'imported' | 'existing' {
+  importDenarTextCopy(id: string, title: string, messages: ChatPayload['messages']): 'imported' | 'existing' {
     const imported = application.get('DbService').withWriteTx((tx) => {
       if (tx.select({ id: topicTable.id }).from(topicTable).where(eq(topicTable.id, id)).get()) return false
       if (!messages.length) throw new Error('Nothing to import.')
       this.createTx(tx, { name: title.slice(0, 241) + ' (Google copy)' }, id)
-      let parentId = getDataService('MessageService').getRootMessageIdTx(tx, id)
-      for (const message of messages) {
-        const row = tx
-          .insert(messageTable)
-          .values({
-            topicId: id,
-            parentId,
-            role: message.role,
-            status: 'success',
-            data: { parts: [{ type: 'text', text: message.text }] }
-          })
-          .returning({ id: messageTable.id })
-          .get()
-        parentId = row.id
-      }
-      this.setActiveNodeTx(tx, id, parentId)
+      this.appendDenarTextTx(tx, id, getDataService('MessageService').getRootMessageIdTx(tx, id), messages)
       return true
     })
     if (imported) this.notifyReadModelChange([id], 'membership')
     return imported ? 'imported' : 'existing'
+  }
+
+  // Sync only extends a compatible active path. Conflicting edits become independent
+  // copies rather than replacing messages, branches, local titles or attachments.
+  mergeDenarSyncedText(
+    data: ChatPayload,
+    conflictId: string,
+    knownOrigin: boolean,
+    allowExtend = true
+  ): 'imported' | 'extended' | 'existing' | 'conflict' | 'deferred' | 'deleted' {
+    const result = application.get('DbService').withWriteTx((tx) => {
+      const topic = tx.select().from(topicTable).where(eq(topicTable.id, data.origin)).get()
+      if (!topic) {
+        if (knownOrigin) return 'deleted' as const
+        this.createTx(tx, { name: data.title }, data.origin)
+        this.appendDenarTextTx(
+          tx,
+          data.origin,
+          getDataService('MessageService').getRootMessageIdTx(tx, data.origin),
+          data.messages
+        )
+        return 'imported' as const
+      }
+      if (topic.deletedAt !== null || (knownOrigin && !topic.activeNodeId)) return 'deleted' as const
+      const pending = tx
+        .select({ id: messageTable.id })
+        .from(messageTable)
+        .where(
+          and(
+            eq(messageTable.topicId, topic.id),
+            isNull(messageTable.deletedAt),
+            inArray(messageTable.status, ['pending', 'paused'])
+          )
+        )
+        .get()
+      if (pending) return 'deferred' as const
+      const local = topic.activeNodeId
+        ? visibleChatText(
+            getDataService('MessageService').getPathRowsToNodeTx(tx, topic.activeNodeId, { topicId: topic.id })
+          )
+        : []
+      if (!local) return 'deferred' as const
+      if (isChatPrefix(data.messages, local)) return 'existing' as const
+      if (allowExtend && isChatPrefix(local, data.messages) && (local.length > 0 || !topic.activeNodeId)) {
+        this.appendDenarTextTx(
+          tx,
+          topic.id,
+          topic.activeNodeId ?? getDataService('MessageService').getRootMessageIdTx(tx, topic.id),
+          data.messages.slice(local.length)
+        )
+        return 'extended' as const
+      }
+      if (tx.select({ id: topicTable.id }).from(topicTable).where(eq(topicTable.id, conflictId)).get())
+        return 'existing' as const
+      this.createTx(tx, { name: data.title.slice(0, 235) + ' (Sync conflict)' }, conflictId)
+      this.appendDenarTextTx(
+        tx,
+        conflictId,
+        getDataService('MessageService').getRootMessageIdTx(tx, conflictId),
+        data.messages
+      )
+      return 'conflict' as const
+    })
+    if (result === 'imported' || result === 'extended' || result === 'conflict') {
+      const id = result === 'conflict' ? conflictId : data.origin
+      this.notifyReadModelChange([id], result === 'extended' ? 'projection' : 'membership')
+      notifyDataApiDataChange([
+        { endpoint: '/topics/:topicId/messages', kind: 'membership', routeParams: { topicId: id } },
+        { endpoint: '/topics/:topicId/tree', routeParams: { topicId: id } }
+      ])
+    }
+    return result
   }
 
   duplicate(sourceTopicId: string, dto: DuplicateTopicDto): Topic {

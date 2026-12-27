@@ -97,9 +97,9 @@ export const denarStrings = {
   'denar.smart.today_cost': 'Today (recorded)',
   'denar.smart.month_cost': 'This month (recorded)',
   'denar.smart.conversation_cost': 'Loaded conversation (recorded)',
-  'denar.google.title': 'Google account & Drive recovery',
+  'denar.google.title': 'Google account & sync',
   'denar.google.description':
-    'Sign in with Google to keep versioned Denar profile snapshots in your Google Drive. Recover on another device by signing into the same account with the same Denar OAuth client. This is backup and restore, not live chat merging.',
+    'Sign in with Google to synchronize conversations and keep optional profile backups in Drive.',
   'denar.google.setup':
     'On personal builds, download the Desktop app OAuth client JSON from your Google Cloud project with Drive API enabled, and select it during sign-in.',
   'denar.google.configured': 'Sign in with your Google account. Denar already has a desktop OAuth configuration.',
@@ -108,7 +108,18 @@ export const denarStrings = {
   'denar.google.verified': 'Google connection verified.',
   'denar.google.chat_title': 'Encrypted conversation sync',
   'denar.google.chat_description':
-    'Send a selected active chat as an encrypted text copy. On another device, use the same Google account, OAuth client and sync passphrase. Imports are separate conversations; attachments, tools and settings are not included. This is manual versioned sync, not live merging.',
+    'Use the same Google account, OAuth client and sync passphrase on each device. Automatic sync is optional; manual encrypted copies remain available.',
+  'denar.google.chat_auto': 'Automatic chat sync',
+  'denar.google.chat_auto_description':
+    'Syncs visible text while Denar is open, approximately every minute. Conflicting edits are kept as separate copies. Local titles, branches, attachments, projects, memory, settings, credentials and deletions are not merged.',
+  'denar.google.chat_auto_now': 'Sync now',
+  'denar.google.chat_auto_running': 'Synchronizing encrypted conversations…',
+  'denar.google.chat_auto_error':
+    'Sync interrupted. Check the connection, passphrase or Drive storage; Denar will retry.',
+  'denar.google.chat_auto_waiting': 'Waiting for first sync.',
+  'denar.google.chat_auto_counts':
+    'Last pass: {{uploaded}} sent, {{received}} received, {{conflicts}} conflicts, {{skipped}} too large or unsupported.',
+  'denar.google.chat_auto_remaining': 'More work queued',
   'denar.google.chat_passphrase':
     'Your sync passphrase (at least 12 characters). Keep it safe; Denar cannot recover it.',
   'denar.google.chat_unlock': 'Unlock chat sync',

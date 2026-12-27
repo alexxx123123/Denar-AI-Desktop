@@ -13,6 +13,10 @@ import * as z from 'zod'
 import { application } from '@application'
 
 import {
+  AUTO_CHAT_PREFIX,
+  autoChatNameSchema,
+  autoChatIdentity,
+  visibleChatText,
   CHAT_LIMIT,
   CHAT_PREFIX,
   chatNameSchema,
@@ -42,7 +46,22 @@ const sessionSchema = z.object({
     .string()
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
-  lastChatSync: z.string().optional()
+  lastChatSync: z.string().optional(),
+  autoChat: z.boolean().optional(),
+  autoChatSeen: z.record(autoChatNameSchema, z.string().regex(/^[a-f0-9]{32}$/i)).optional(),
+  autoChatOrigins: z.array(z.uuid()).max(10000).optional(),
+  autoChatNewest: z.record(z.uuid(), z.number().int().nonnegative()).optional(),
+  autoChatLast: z.string().optional(),
+  autoChatError: z.boolean().optional(),
+  autoChatCounts: z
+    .object({
+      uploaded: z.number().int().nonnegative(),
+      received: z.number().int().nonnegative(),
+      conflicts: z.number().int().nonnegative(),
+      skipped: z.number().int().nonnegative(),
+      remaining: z.boolean()
+    })
+    .optional()
 })
 type Session = z.infer<typeof sessionSchema>
 const tokenSchema = z.object({
@@ -64,6 +83,8 @@ const PREFIX = 'denar-profile-'
 const LIMIT = 10 * 1024 ** 3
 let busy = false
 let timer: ReturnType<typeof setInterval> | undefined
+let chatTimer: ReturnType<typeof setInterval> | undefined
+let autoChatRunning = false
 
 function sessionPath() {
   // Root-level file deliberately excluded from portable backup resources.
@@ -297,7 +318,12 @@ export async function googleStatus() {
     avatar: session?.avatar ?? null,
     lastVerifiedAt: session?.lastVerifiedAt ?? null,
     chatUnlocked: !!session?.chatKey,
-    lastChatSync: session?.lastChatSync ?? null
+    lastChatSync: session?.lastChatSync ?? null,
+    autoChat: !!session?.autoChat && !!session?.chatKey,
+    autoChatRunning,
+    autoChatLast: session?.autoChatLast ?? null,
+    autoChatError: session?.autoChatError ?? false,
+    autoChatCounts: session?.autoChatCounts ?? null
   }
 }
 export async function googleSignOut() {
@@ -475,10 +501,15 @@ export function startGoogleAutoBackup() {
     15 * 60 * 1000
   )
   timer.unref()
+  chatTimer = setInterval(backgroundChatSync, 60000)
+  chatTimer.unref()
+  backgroundChatSync()
 }
 export function stopGoogleAutoBackup() {
   if (timer) clearInterval(timer)
   timer = undefined
+  if (chatTimer) clearInterval(chatTimer)
+  chatTimer = undefined
 }
 export async function googleRestore(id: string) {
   return exclusive(async () => {
@@ -534,11 +565,12 @@ export async function googleRestore(id: string) {
 
 const chatFileSchema = snapshotSchema.extend({ name: chatNameSchema, description: z.string().max(4000) })
 type ChatFile = z.infer<typeof chatFileSchema>
-async function listChatFiles(access: string) {
+const autoChatFileSchema = snapshotSchema.extend({ name: autoChatNameSchema, description: z.string().max(4000) })
+async function listChatFiles(access: string, automatic = false) {
   const url = new URL(DRIVE + '/files')
   url.search = new URLSearchParams({
     spaces: 'appDataFolder',
-    q: "name contains '" + CHAT_PREFIX + "' and trashed = false",
+    q: "name contains '" + (automatic ? AUTO_CHAT_PREFIX : CHAT_PREFIX) + "' and trashed = false",
     fields: 'nextPageToken,files(id,name,createdTime,size,md5Checksum,description)',
     orderBy: 'createdTime desc',
     pageSize: '100'
@@ -547,7 +579,7 @@ async function listChatFiles(access: string) {
   const tokens = new Set<string>()
   for (let page = 0; page < 50; page++) {
     const data = z
-      .object({ files: z.array(chatFileSchema), nextPageToken: z.string().optional() })
+      .object({ files: z.array(automatic ? autoChatFileSchema : chatFileSchema), nextPageToken: z.string().optional() })
       .parse(await (await checkedFetch(url.toString(), { headers: { Authorization: 'Bearer ' + access } })).json())
     for (const file of data.files) if (!result.has(file.name)) result.set(file.name, file)
     if (!data.nextPageToken) return [...result.values()]
@@ -578,14 +610,16 @@ export async function googleChatUnlock(passphrase: string) {
   return exclusive(async () => {
     const session = await requireSession()
     const key = await deriveChatKey(session.email, passphrase)
-    verifiedTitles(key, await listChatFiles(await accessToken(session)))
+    const access = await accessToken(session)
+    verifiedTitles(key, await listChatFiles(access))
+    verifiedTitles(key, await listChatFiles(access, true))
     await saveSession({ ...session, chatKey: key.toString('hex') })
   })
 }
 export async function googleChatLock() {
   return exclusive(async () => {
     const session = await requireSession()
-    await saveSession({ ...session, chatKey: undefined })
+    await saveSession({ ...session, chatKey: undefined, autoChat: false })
   })
 }
 export async function googleChatLocal() {
@@ -634,45 +668,7 @@ export async function googleChatPush(topicId: string) {
     const files = await listChatFiles(access)
     verifiedTitles(key, files)
     if (files.some((file) => file.name === sealed.name)) return 'existing' as const
-    const boundary = 'denar_' + randomUUID()
-    const meta = JSON.stringify({
-      name: sealed.name,
-      description: sealed.description,
-      parents: ['appDataFolder'],
-      mimeType: 'application/json'
-    })
-    const body =
-      '--' +
-      boundary +
-      '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
-      meta +
-      '\r\n--' +
-      boundary +
-      '\r\nContent-Type: application/json\r\n\r\n' +
-      sealed.body +
-      '\r\n--' +
-      boundary +
-      '--\r\n'
-    const uploaded = chatFileSchema.parse(
-      await (
-        await checkedFetch(
-          'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime,size,md5Checksum,description',
-          {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'multipart/related; boundary=' + boundary },
-            body
-          },
-          120000
-        )
-      ).json()
-    )
-    if (
-      uploaded.name !== sealed.name ||
-      uploaded.description !== sealed.description ||
-      Number(uploaded.size) !== Buffer.byteLength(sealed.body) ||
-      uploaded.md5Checksum.toLowerCase() !== createHash('md5').update(sealed.body).digest('hex')
-    )
-      throw new Error('Cloud conversation upload verification failed.')
+    await uploadChat(access, sealed)
     await saveSession({ ...session, lastChatSync: new Date().toISOString() })
     return 'uploaded' as const
   })
@@ -683,26 +679,8 @@ export async function googleChatPull(id: string) {
     const key = chatKey(session)
     const access = await accessToken(session)
     const file = (await listChatFiles(access)).find((file) => file.id === id)
-    if (!file || Number(file.size) > CHAT_LIMIT) throw new Error('Conversation not found or too large.')
-    const response = await checkedFetch(
-      DRIVE + '/files/' + encodeURIComponent(file.id) + '?alt=media',
-      { headers: { Authorization: 'Bearer ' + access } },
-      120000
-    )
-    if (!response.body) throw new Error('Empty cloud conversation.')
-    const chunks: Buffer[] = []
-    let size = 0
-    for await (const chunk of Readable.fromWeb(response.body as import('node:stream/web').ReadableStream)) {
-      size += chunk.length
-      if (size > CHAT_LIMIT || size > Number(file.size)) throw new Error('Cloud conversation exceeds expected size.')
-      chunks.push(Buffer.from(chunk))
-    }
-    const body = Buffer.concat(chunks)
-    if (size !== Number(file.size) || createHash('md5').update(body).digest('hex') !== file.md5Checksum.toLowerCase())
-      throw new Error('Cloud conversation checksum mismatch.')
-    const data = openChat(key, file.name, body.toString('utf8'))
-    if (data.title !== openTitle(key, file.name, file.description))
-      throw new Error('Cloud conversation title mismatch.')
+    if (!file) throw new Error('Conversation not found or too large.')
+    const data = await downloadChat(access, key, file)
     const confirmation = await dialog.showMessageBox({
       type: 'question',
       title: 'Import Denar conversation',
@@ -720,4 +698,226 @@ export async function googleChatPull(id: string) {
     await saveSession({ ...session, lastChatSync: new Date().toISOString() })
     return result
   })
+}
+
+async function uploadChat(access: string, sealed: ReturnType<typeof sealChat>, automatic = false) {
+  const boundary = 'denar_' + randomUUID()
+  const meta = JSON.stringify({
+    name: sealed.name,
+    description: sealed.description,
+    parents: ['appDataFolder'],
+    mimeType: 'application/json'
+  })
+  const body =
+    '--' +
+    boundary +
+    '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+    meta +
+    '\r\n--' +
+    boundary +
+    '\r\nContent-Type: application/json\r\n\r\n' +
+    sealed.body +
+    '\r\n--' +
+    boundary +
+    '--\r\n'
+  const uploaded = (automatic ? autoChatFileSchema : chatFileSchema).parse(
+    await (
+      await checkedFetch(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime,size,md5Checksum,description',
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'multipart/related; boundary=' + boundary },
+          body
+        },
+        120000
+      )
+    ).json()
+  )
+  if (
+    uploaded.name !== sealed.name ||
+    uploaded.description !== sealed.description ||
+    Number(uploaded.size) !== Buffer.byteLength(sealed.body) ||
+    uploaded.md5Checksum.toLowerCase() !== createHash('md5').update(sealed.body).digest('hex')
+  )
+    throw new Error('Cloud conversation upload verification failed.')
+  return uploaded
+}
+
+async function downloadChat(access: string, key: Buffer, file: ChatFile) {
+  if (Number(file.size) > CHAT_LIMIT) throw new Error('Conversation not found or too large.')
+  const response = await checkedFetch(
+    DRIVE + '/files/' + encodeURIComponent(file.id) + '?alt=media',
+    { headers: { Authorization: 'Bearer ' + access } },
+    120000
+  )
+  if (!response.body) throw new Error('Empty cloud conversation.')
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of Readable.fromWeb(response.body as import('node:stream/web').ReadableStream)) {
+    size += chunk.length
+    if (size > CHAT_LIMIT || size > Number(file.size)) throw new Error('Cloud conversation exceeds expected size.')
+    chunks.push(Buffer.from(chunk))
+  }
+  const body = Buffer.concat(chunks)
+  if (size !== Number(file.size) || createHash('md5').update(body).digest('hex') !== file.md5Checksum.toLowerCase())
+    throw new Error('Cloud conversation checksum mismatch.')
+  const data = openChat(key, file.name, body.toString('utf8'))
+  if (data.title !== openTitle(key, file.name, file.description)) throw new Error('Cloud conversation title mismatch.')
+  return data
+}
+
+// Automatic sync is independently opt-in. The manual copy and profile backup
+// protocols remain backwards compatible; automatic versions use their own namespace.
+export async function googleSetAutoChat(enabled: boolean) {
+  return exclusive(async () => {
+    const session = await requireSession()
+    if (enabled && !session.autoChat) {
+      chatKey(session)
+      const confirmation = await dialog.showMessageBox({
+        type: 'question',
+        title: 'Enable automatic encrypted chat sync?',
+        message: 'Sync visible text of all conversations with ' + session.email + '?',
+        detail:
+          'Denar will upload existing and future conversation text and import cloud conversations while open. Conflicting text is kept separately. Attachments, tools, settings, credentials and deletions are not synchronized. Use the same passphrase on every device.',
+        buttons: ['Cancel', 'Enable sync'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (confirmation.response !== 1) return
+    }
+    await saveSession({ ...session, autoChat: enabled, autoChatError: false })
+  })
+}
+
+const AUTO_BATCH = 25
+function backgroundChatSync() {
+  if (busy) return
+  void exclusive(async () => {
+    const session = await loadSession()
+    if (session?.autoChat && session.chatKey) await syncAutoChats(session)
+  }).catch(() => {
+    /* failure is recorded by syncAutoChats; retry while open */
+  })
+}
+export async function googleAutoChatNow() {
+  return exclusive(async () => {
+    const session = await requireSession()
+    if (!session.autoChat || !session.chatKey) return
+    await syncAutoChats(session)
+  })
+}
+
+async function syncAutoChats(session: Session) {
+  autoChatRunning = true
+  const seen = { ...session.autoChatSeen }
+  const origins = new Set(session.autoChatOrigins ?? [])
+  const newest = { ...session.autoChatNewest }
+  const counts = { uploaded: 0, received: 0, conflicts: 0, skipped: 0, remaining: false }
+  const persist = async (failed = false) =>
+    saveSession({
+      ...session,
+      autoChatSeen: seen,
+      autoChatOrigins: [...origins],
+      autoChatNewest: newest,
+      autoChatError: failed,
+      autoChatCounts: counts,
+      ...(!failed ? { autoChatLast: new Date().toISOString() } : {})
+    })
+  try {
+    const key = chatKey(session)
+    const access = await accessToken(session)
+    const files = await listChatFiles(access, true)
+    const manual = await listChatFiles(access)
+    verifiedTitles(key, files)
+    verifiedTitles(key, manual)
+    const { topicService } = await import('@main/data/services/TopicService')
+    const { messageService } = await import('@main/data/services/MessageService')
+    const names = new Set(files.map((file) => file.name))
+    for (const name of Object.keys(seen)) if (!names.has(name)) delete seen[name]
+    const excluded = new Set([...files, ...manual].map((file) => copyId(file.name)))
+    let downloaded = 0
+    // Latest first on a fresh device, then older prefixes are harmless no-ops.
+    for (const file of files) {
+      if (seen[file.name] === file.md5Checksum) continue
+      if (downloaded >= AUTO_BATCH) {
+        counts.remaining = true
+        break
+      }
+      const data = await downloadChat(access, key, file)
+      downloaded++
+      const timestamp = Date.parse(file.createdTime)
+      if (!Number.isSafeInteger(timestamp) || timestamp < 0) throw new Error('Invalid cloud version timestamp.')
+      if (!origins.has(data.origin) && origins.size >= 10000)
+        throw new Error('Encrypted sync conversation limit reached.')
+      const outcome = topicService.mergeDenarSyncedText(
+        data,
+        copyId(file.name),
+        origins.has(data.origin),
+        timestamp >= (newest[data.origin] ?? 0)
+      )
+      if (outcome === 'deferred') {
+        counts.remaining = true
+        continue
+      }
+      origins.add(data.origin)
+      newest[data.origin] = Math.max(newest[data.origin] ?? 0, timestamp)
+      seen[file.name] = file.md5Checksum
+      if (outcome === 'imported' || outcome === 'extended') counts.received++
+      if (outcome === 'conflict') counts.conflicts++
+    }
+    // Do not publish local snapshots until incoming versions have been dealt with.
+    // A currently streaming conversation defers inbound updates but must not
+    // block unrelated conversations indefinitely.
+    if (downloaded >= AUTO_BATCH && counts.remaining) {
+      await persist()
+      return
+    }
+    let cursor: string | undefined
+    let scanned = 0
+    do {
+      const page = topicService.listByCursor({ cursor, limit: 25, sortBy: 'lastActivityAt', sortOrder: 'desc' })
+      for (const topic of page.items) {
+        if (++scanned > 10000) throw new Error('Local conversation list is too large.')
+        if (excluded.has(topic.id) || !topic.activeNodeId || / \(Google copy\)| \(Sync conflict\)$/.test(topic.name))
+          continue
+        const messages = visibleChatText(messageService.getPathToNode(topic.activeNodeId))
+        if (!messages?.length) continue
+        const data = { origin: topic.id, title: (topic.name || 'Untitled chat').slice(0, 255), messages }
+        let name: string
+        try {
+          name = autoChatIdentity(key, data)
+        } catch {
+          counts.skipped++
+          continue
+        }
+        if (names.has(name)) continue
+        if (counts.uploaded >= AUTO_BATCH) {
+          counts.remaining = true
+          await persist()
+          return
+        }
+        if (names.size >= 5000 || (!origins.has(topic.id) && origins.size >= 10000))
+          throw new Error('Encrypted sync version limit reached.')
+        const uploaded = await uploadChat(access, sealChat(key, data, true), true)
+        names.add(name)
+        origins.add(topic.id)
+        const timestamp = Date.parse(uploaded.createdTime)
+        if (Number.isSafeInteger(timestamp) && timestamp >= 0)
+          newest[topic.id] = Math.max(newest[topic.id] ?? 0, timestamp)
+        seen[name] = uploaded.md5Checksum
+        counts.uploaded++
+        // Persist each successful cloud write to avoid re-importing our own versions.
+        await persist()
+      }
+      cursor = page.nextCursor ?? undefined
+      // Yield between DB pages to avoid monopolizing Electron's main process.
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    } while (cursor)
+    await persist()
+  } catch (error) {
+    await persist(true)
+    throw error
+  } finally {
+    autoChatRunning = false
+  }
 }

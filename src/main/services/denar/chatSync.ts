@@ -4,6 +4,12 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import * as z from 'zod'
 
 export const CHAT_PREFIX = 'denar-chat-v1-'
+export const AUTO_CHAT_PREFIX = 'denar-autochat-v2-'
+export const autoChatNameSchema = z.string().regex(/^denar-autochat-v2-[a-f0-9]{64}-[a-f0-9]{64}\.json$/)
+const anyChatNameSchema = z.union([
+  autoChatNameSchema,
+  z.string().regex(/^denar-chat-v1-[a-f0-9]{64}-[a-f0-9]{64}\.json$/)
+])
 export const CHAT_LIMIT = 3 * 1024 * 1024
 export const chatNameSchema = z.string().regex(/^denar-chat-v1-[a-f0-9]{64}-[a-f0-9]{64}\.json$/)
 const payloadSchema = z.strictObject({
@@ -55,12 +61,18 @@ function open(key: Buffer, aad: string, sealed: string) {
   cipher.setAuthTag(Buffer.from(e.tag, 'hex'))
   return Buffer.concat([cipher.update(Buffer.from(e.ciphertext, 'base64')), cipher.final()]).toString('utf8')
 }
-function identity(key: Buffer, data: ChatPayload) {
-  return CHAT_PREFIX + digest(key, 'origin', data.origin) + '-' + digest(key, 'version', JSON.stringify(data)) + '.json'
+function identity(key: Buffer, data: ChatPayload, prefix = CHAT_PREFIX) {
+  return prefix + digest(key, 'origin', data.origin) + '-' + digest(key, 'version', JSON.stringify(data)) + '.json'
 }
-export function sealChat(key: Buffer, input: ChatPayload) {
+export function autoChatIdentity(key: Buffer, input: ChatPayload) {
   const data = payloadSchema.parse(input)
-  const name = identity(key, data)
+  if (Buffer.byteLength(JSON.stringify(data)) > 2 * 1024 * 1024)
+    throw new Error('Conversation is too large for text sync.')
+  return identity(key, data, AUTO_CHAT_PREFIX)
+}
+export function sealChat(key: Buffer, input: ChatPayload, automatic = false) {
+  const data = payloadSchema.parse(input)
+  const name = identity(key, data, automatic ? AUTO_CHAT_PREFIX : CHAT_PREFIX)
   if (Buffer.byteLength(JSON.stringify(data)) > 2 * 1024 * 1024)
     throw new Error('Conversation is too large for text sync.')
   const body = seal(key, name, JSON.stringify(data))
@@ -68,7 +80,7 @@ export function sealChat(key: Buffer, input: ChatPayload) {
   return { name, body, description: seal(key, name + ':title', data.title) }
 }
 export function openTitle(key: Buffer, name: string, description: string) {
-  chatNameSchema.parse(name)
+  anyChatNameSchema.parse(name)
   return z
     .string()
     .min(1)
@@ -76,13 +88,14 @@ export function openTitle(key: Buffer, name: string, description: string) {
     .parse(open(key, name + ':title', description))
 }
 export function openChat(key: Buffer, name: string, body: string): ChatPayload {
-  chatNameSchema.parse(name)
+  anyChatNameSchema.parse(name)
   const data = payloadSchema.parse(JSON.parse(open(key, name, body)))
-  if (identity(key, data) !== name) throw new Error('Conversation identity mismatch.')
+  if (identity(key, data, name.startsWith(AUTO_CHAT_PREFIX) ? AUTO_CHAT_PREFIX : CHAT_PREFIX) !== name)
+    throw new Error('Conversation identity mismatch.')
   return data
 }
 export function copyId(name: string) {
-  chatNameSchema.parse(name)
+  anyChatNameSchema.parse(name)
   const bytes = createHash('sha256')
     .update('denar-chat-copy:' + name)
     .digest()
@@ -91,4 +104,26 @@ export function copyId(name: string) {
   bytes[8] = (bytes[8] & 63) | 128
   const h = bytes.toString('hex')
   return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20)
+}
+
+// Only visible conversation text is transferred. Pending/paused paths are deferred.
+export function visibleChatText(
+  rows: readonly { role: string; status: string; data: { parts?: readonly { type: string; text?: string }[] } }[]
+): ChatPayload['messages'] | null {
+  const result: ChatPayload['messages'] = []
+  for (const row of rows) {
+    if (row.role !== 'user' && row.role !== 'assistant') continue
+    if (row.status === 'pending' || row.status === 'paused') return null
+    const text = (row.data.parts ?? [])
+      .flatMap((part) => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : []))
+      .join('\n')
+    if (text.trim()) result.push({ role: row.role, text })
+  }
+  return result
+}
+export function isChatPrefix(prefix: ChatPayload['messages'], full: ChatPayload['messages']) {
+  return (
+    prefix.length <= full.length &&
+    prefix.every((message, i) => message.role === full[i].role && message.text === full[i].text)
+  )
 }
