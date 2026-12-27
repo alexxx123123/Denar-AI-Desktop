@@ -33,8 +33,14 @@ import {
   sealSyncMeta,
   openSyncMeta,
   type SyncMeta,
-  type TopicSyncMeta
+  type TopicSyncMeta,
+  VAULT_PREFIX,
+  VAULT_DESCRIPTION,
+  vaultNameSchema,
+  sealCredentialVault,
+  openCredentialVault
 } from './chatSync'
+import { collectCredentials, credentialRestorePlan, restoreCredentials } from './credentialVault'
 import { configuredFirebase } from './firebaseConfig'
 
 const clientSchema = z.object({
@@ -621,9 +627,16 @@ const chatFileSchema = snapshotSchema.extend({ name: chatNameSchema, description
 type ChatFile = z.infer<typeof chatFileSchema>
 const autoChatFileSchema = snapshotSchema.extend({ name: autoChatNameSchema, description: z.string().max(4000) })
 const syncMetaFileSchema = snapshotSchema.extend({ name: syncMetaNameSchema, description: z.string().max(4000) })
-type ChatFileMode = boolean | 'metadata'
+const vaultFileSchema = snapshotSchema.extend({ name: vaultNameSchema, description: z.literal(VAULT_DESCRIPTION) })
+type ChatFileMode = boolean | 'metadata' | 'vault'
 function fileSchema(mode: ChatFileMode) {
-  return mode === 'metadata' ? syncMetaFileSchema : mode ? autoChatFileSchema : chatFileSchema
+  return mode === 'vault'
+    ? vaultFileSchema
+    : mode === 'metadata'
+      ? syncMetaFileSchema
+      : mode
+        ? autoChatFileSchema
+        : chatFileSchema
 }
 async function listChatFiles(access: string, automatic: ChatFileMode = false) {
   const url = new URL(DRIVE + '/files')
@@ -631,7 +644,13 @@ async function listChatFiles(access: string, automatic: ChatFileMode = false) {
     spaces: 'appDataFolder',
     q:
       "name contains '" +
-      (automatic === 'metadata' ? SYNC_META_PREFIX : automatic ? AUTO_CHAT_PREFIX : CHAT_PREFIX) +
+      (automatic === 'vault'
+        ? VAULT_PREFIX
+        : automatic === 'metadata'
+          ? SYNC_META_PREFIX
+          : automatic
+            ? AUTO_CHAT_PREFIX
+            : CHAT_PREFIX) +
       "' and trashed = false",
     fields: 'nextPageToken,files(id,name,createdTime,size,md5Checksum,description)',
     orderBy: 'createdTime desc',
@@ -820,7 +839,7 @@ async function uploadChat(access: string, sealed: ReturnType<typeof sealChat>, a
   return uploaded
 }
 
-async function downloadChat(access: string, key: Buffer, file: ChatFile) {
+async function downloadVerifiedRecord(access: string, file: ChatFile) {
   if (Number(file.size) > CHAT_LIMIT) throw new Error('Conversation not found or too large.')
   const response = await checkedFetch(
     DRIVE + '/files/' + encodeURIComponent(file.id) + '?alt=media',
@@ -838,9 +857,111 @@ async function downloadChat(access: string, key: Buffer, file: ChatFile) {
   const body = Buffer.concat(chunks)
   if (size !== Number(file.size) || createHash('md5').update(body).digest('hex') !== file.md5Checksum.toLowerCase())
     throw new Error('Cloud conversation checksum mismatch.')
-  const data = openChat(key, file.name, body.toString('utf8'))
+  return body.toString('utf8')
+}
+
+async function downloadChat(access: string, key: Buffer, file: ChatFile) {
+  const data = openChat(key, file.name, await downloadVerifiedRecord(access, file))
   if (data.title !== openTitle(key, file.name, file.description)) throw new Error('Cloud conversation title mismatch.')
   return data
+}
+
+// The credential vault is never part of automatic chat sync.
+async function verifiedVaultAccount(session: Session) {
+  const access = await accessToken(session)
+  const current = await readAccount(access)
+  if (
+    current.email.toLowerCase() !== session.email.toLowerCase() ||
+    (session.subject && current.subject !== session.subject)
+  )
+    throw new Error('Google account changed. Reconnect before transferring API keys.')
+  return access
+}
+async function localCredentialAccess() {
+  const { providerService } = await import('@main/data/services/ProviderService')
+  return {
+    list: () => providerService.list({}),
+    getKeys: (id: string) => providerService.getApiKeys(id),
+    replaceKeys: (id: string, keys: Parameters<typeof providerService.replaceApiKeys>[1]) =>
+      providerService.replaceApiKeys(id, keys)
+  }
+}
+export async function googleVaultBackup() {
+  return exclusive(async () => {
+    const session = await requireSession()
+    const key = chatKey(session)
+    try {
+      const access = await verifiedVaultAccount(session)
+      const local = await localCredentialAccess()
+      const initial = collectCredentials(local)
+      const count = initial.vault.providers.reduce((n, p) => n + p.keys.length, 0)
+      if (!count) return { status: 'no_keys' as const, providers: 0, keys: 0, skipped: initial.skipped }
+      const confirmation = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'Back up API keys to Google?',
+        message: 'Encrypt ' + count + ' API key(s) for ' + session.email + '?',
+        detail:
+          'Only enabled, compatible API keys are included, never OAuth tokens. Your existing sync passphrase protects the separate vault. Anyone with both the encrypted vault and passphrase can recover these keys and potentially spend your provider credits. Older encrypted backups remain in Drive.',
+        buttons: ['Cancel', 'Back up encrypted keys'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (confirmation.response !== 1) return { status: 'cancelled' as const, providers: 0, keys: 0, skipped: 0 }
+      const files = await listChatFiles(access, 'vault')
+      if (files.length) openCredentialVault(key, files[0].name, await downloadVerifiedRecord(access, files[0]))
+      const { vault, skipped } = collectCredentials(local, initial.vault.createdAt)
+      if (JSON.stringify(vault) !== JSON.stringify(initial.vault))
+        throw new Error('API keys changed during confirmation. Try again.')
+      const sealed = sealCredentialVault(key, vault)
+      if (!files.some((file) => file.name === sealed.name)) await uploadChat(access, sealed, 'vault')
+      return { status: 'uploaded' as const, providers: vault.providers.length, keys: count, skipped }
+    } finally {
+      key.fill(0)
+    }
+  })
+}
+export async function googleVaultRestore() {
+  return exclusive(async () => {
+    const session = await requireSession()
+    const key = chatKey(session)
+    try {
+      const access = await verifiedVaultAccount(session)
+      const files = await listChatFiles(access, 'vault')
+      if (!files.length) return { status: 'empty' as const, providers: 0, keys: 0, skipped: 0 }
+      const latest = files[0]
+      const vault = openCredentialVault(key, latest.name, await downloadVerifiedRecord(access, latest))
+      const local = await localCredentialAccess()
+      const plan = credentialRestorePlan(vault, local)
+      if (!plan.size) return { status: 'restored' as const, providers: 0, keys: 0, skipped: vault.providers.length }
+      const confirm = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'Restore encrypted API keys?',
+        message: 'Restore keys for ' + plan.size + ' matching provider(s) from ' + session.email + '?',
+        detail:
+          'Only empty API-key slots with the exact same HTTPS endpoint configuration are eligible. Existing keys, even disabled ones, will not be overwritten. Missing or changed providers are skipped. Restored keys may incur provider charges when used.',
+        buttons: ['Cancel', 'Restore matching keys'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (confirm.response !== 1) return { status: 'cancelled' as const, providers: 0, keys: 0, skipped: 0 }
+      const result = restoreCredentials(vault, local, new Set(plan.keys()))
+      const { notifyDataApiDataChange } = await import('@data/dataApiDataChange')
+      for (const id of result.restored)
+        notifyDataApiDataChange([
+          { endpoint: '/providers', kind: 'projection', entityIds: [id] },
+          { endpoint: '/providers/:providerId', routeParams: { providerId: id } },
+          { endpoint: '/providers/:providerId/api-keys', routeParams: { providerId: id } }
+        ])
+      return {
+        status: 'restored' as const,
+        providers: result.restored.length,
+        keys: result.keys,
+        skipped: result.skipped
+      }
+    } finally {
+      key.fill(0)
+    }
+  })
 }
 
 // Automatic sync is independently opt-in. The manual copy and profile backup

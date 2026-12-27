@@ -167,3 +167,68 @@ export function openSyncMeta(key: Buffer, name: string, body: string): SyncMeta 
   if (syncMetaIdentity(key, data) !== name) throw new Error('Sync metadata identity mismatch.')
   return data
 }
+
+// Credentials use an independent derived encryption key and an isolated file namespace.
+export const VAULT_PREFIX = 'denar-api-vault-v1-'
+export const vaultNameSchema = z.string().regex(/^denar-api-vault-v1-[a-f0-9]{64}\.json$/)
+export const VAULT_DESCRIPTION = 'Denar encrypted API key backup'
+const vaultSchema = z
+  .strictObject({
+    createdAt: z.number().int().nonnegative(),
+    providers: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1).max(256),
+          name: z.string().min(1).max(200),
+          binding: z.string().regex(/^[a-f0-9]{64}$/),
+          keys: z
+            .array(
+              z.strictObject({
+                key: z.string().trim().min(1).max(4096),
+                label: z.string().max(100).optional()
+              })
+            )
+            .min(1)
+            .max(32)
+        })
+      )
+      .max(64)
+  })
+  .refine((scope) => new Set(scope.providers.map((p) => p.id)).size === scope.providers.length)
+export type CredentialVault = z.infer<typeof vaultSchema>
+
+function withVaultKey<T>(key: Buffer, operation: (vaultKey: Buffer) => T): T {
+  const subkey = createHmac('sha256', key).update('denar-api-vault-1-key').digest()
+  try {
+    return operation(subkey)
+  } finally {
+    subkey.fill(0)
+  }
+}
+
+export function sealCredentialVault(key: Buffer, input: CredentialVault) {
+  return withVaultKey(key, (subkey) => {
+    try {
+      const data = JSON.stringify(vaultSchema.parse(input))
+      if (Buffer.byteLength(data) > 512 * 1024) throw new Error()
+      const name = VAULT_PREFIX + digest(subkey, 'vault-version', data) + '.json'
+      return { name, body: seal(subkey, name, data), description: VAULT_DESCRIPTION }
+    } catch {
+      throw new Error('API key backup is invalid or too large.')
+    }
+  })
+}
+export function openCredentialVault(key: Buffer, name: string, body: string): CredentialVault {
+  return withVaultKey(key, (subkey) => {
+    try {
+      vaultNameSchema.parse(name)
+      if (Buffer.byteLength(body) > 1024 * 1024) throw new Error()
+      const text = open(subkey, name, body)
+      const data = vaultSchema.parse(JSON.parse(text))
+      if (VAULT_PREFIX + digest(subkey, 'vault-version', text) + '.json' !== name) throw new Error()
+      return data
+    } catch {
+      throw new Error('API key backup could not be verified. Check your sync passphrase.')
+    }
+  })
+}

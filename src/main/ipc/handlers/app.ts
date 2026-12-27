@@ -27,6 +27,8 @@ export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
   'app.denar.google.reconnect': async () => (await import('@main/services/denar/googleDrive')).googleConnect(true),
   'app.denar.google.refresh': async () => (await import('@main/services/denar/googleDrive')).googleRefreshConnection(),
   'app.denar.google.forget_client': async () => (await import('@main/services/denar/googleDrive')).googleForgetClient(),
+  'app.denar.google.vault_backup': async () => (await import('@main/services/denar/googleDrive')).googleVaultBackup(),
+  'app.denar.google.vault_restore': async () => (await import('@main/services/denar/googleDrive')).googleVaultRestore(),
   'app.denar.google.chat_unlock': async (value) =>
     (await import('@main/services/denar/googleDrive')).googleChatUnlock(value),
   'app.denar.google.chat_auto': async (value) =>

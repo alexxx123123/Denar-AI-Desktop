@@ -62,6 +62,12 @@ const googleStatusSchema = z.object({
     })
     .nullable()
 })
+const vaultResultSchema = z.object({
+  status: z.enum(['cancelled', 'uploaded', 'restored', 'empty', 'no_keys']),
+  providers: z.number().int().nonnegative(),
+  keys: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative()
+})
 const googleSnapshotSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -101,6 +107,8 @@ export const appRequestSchemas = {
   'app.denar.google.reconnect': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.refresh': defineRoute({ input: z.void(), output: googleStatusSchema }),
   'app.denar.google.forget_client': defineRoute({ input: z.void(), output: z.void() }),
+  'app.denar.google.vault_backup': defineRoute({ input: z.void(), output: vaultResultSchema }),
+  'app.denar.google.vault_restore': defineRoute({ input: z.void(), output: vaultResultSchema }),
   'app.denar.google.chat_unlock': defineRoute({ input: z.string().min(12).max(256), output: z.void() }),
   'app.denar.google.chat_auto': defineRoute({ input: z.boolean(), output: z.void() }),
   'app.denar.google.chat_auto_now': defineRoute({ input: z.void(), output: z.void() }),

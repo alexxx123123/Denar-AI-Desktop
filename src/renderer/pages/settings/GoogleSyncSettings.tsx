@@ -117,7 +117,7 @@ export function GoogleSyncSettings() {
       setError(
         t('denar.google.error') +
           (error instanceof Error &&
-          /^(Google request failed \(HTTP \d+\)|Google Drive permission was not granted|Google sign-in timed out|Google authorization denied|Secure credential storage is unavailable|Google session needs reauthorization|Google account changed|Incorrect sync passphrase|Use a sync passphrase|Unlock encrypted chat sync|Wait for the conversation|Conversation is too large|This conversation has no|Cloud conversation|Conversation not found|Encrypted conversation)/.test(
+          /^(Google request failed \(HTTP \d+\)|Google Drive permission was not granted|Google sign-in timed out|Google authorization denied|Secure credential storage is unavailable|Google session needs reauthorization|Google account changed|Incorrect sync passphrase|Use a sync passphrase|Unlock encrypted chat sync|Wait for the conversation|Conversation is too large|This conversation has no|Cloud conversation|Conversation not found|Encrypted conversation|API key backup|API keys changed)/.test(
             error.message
           )
             ? ' ' + error.message
@@ -349,6 +349,34 @@ export function GoogleSyncSettings() {
                     }>
                     {t('denar.google.chat_lock')}
                   </Button>
+                </div>
+                <div className="space-y-2 rounded-md border border-border p-3">
+                  <h4 className="text-sm font-medium">{t('denar.google.vault_title')}</h4>
+                  <p className="text-xs text-muted-foreground">{t('denar.google.vault_description')}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      disabled={blocked}
+                      onClick={() =>
+                        void run(async () => {
+                          const result = await ipcApi.request('app.denar.google.vault_backup')
+                          setNotice(t('denar.google.vault_' + result.status, result))
+                        })
+                      }>
+                      {t('denar.google.vault_backup')}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={blocked}
+                      onClick={() =>
+                        void run(async () => {
+                          const result = await ipcApi.request('app.denar.google.vault_restore')
+                          setNotice(t('denar.google.vault_' + result.status, result))
+                        })
+                      }>
+                      {t('denar.google.vault_restore')}
+                    </Button>
+                  </div>
                 </div>
                 <details>
                   <summary className="cursor-pointer text-sm">{t('denar.google.chat_manual')}</summary>

@@ -19,7 +19,11 @@ const mocks = vi.hoisted(() => ({
   merge: vi.fn(),
   repair: vi.fn(),
   projects: vi.fn(() => []),
-  importProject: vi.fn()
+  importProject: vi.fn(),
+  providers: vi.fn(() => []),
+  keys: vi.fn(() => []),
+  replaceKeys: vi.fn(),
+  notify: vi.fn()
 }))
 vi.mock('@application', () => ({
   application: {
@@ -51,9 +55,15 @@ vi.mock('@main/data/services/GroupService', () => ({
   groupService: { listByEntityType: mocks.projects, importDenarProject: mocks.importProject }
 }))
 vi.mock('@main/data/services/MessageService', () => ({ messageService: { getPathToNode: mocks.messages } }))
+vi.mock('@main/data/services/ProviderService', () => ({
+  providerService: { list: mocks.providers, getApiKeys: mocks.keys, replaceApiKeys: mocks.replaceKeys }
+}))
+vi.mock('@data/dataApiDataChange', () => ({ notifyDataApiDataChange: mocks.notify }))
 import { openChat, sealChat, deriveChatKey, openSyncMeta, sealSyncMeta, autoChatIdentity } from '../chatSync'
 import {
   googleSetAutoChat,
+  googleVaultBackup,
+  googleVaultRestore,
   googleAutoChatNow,
   googleChatPush,
   googleChatPull,
@@ -97,6 +107,10 @@ beforeEach(async () => {
   mocks.restore.mockReset()
   mocks.projects.mockReset().mockReturnValue([])
   mocks.repair.mockReset()
+  mocks.providers.mockReset().mockReturnValue([])
+  mocks.keys.mockReset().mockReturnValue([])
+  mocks.replaceKeys.mockReset()
+  mocks.notify.mockReset()
   vi.stubGlobal('fetch', vi.fn())
 })
 afterEach(async () => {
@@ -384,6 +398,71 @@ describe('Denar Google encrypted conversation transport', () => {
     expect((await googleStatus()).chatUnlocked).toBe(false)
     await expect(googleChatUnlock('wrong passphrase for this chat')).rejects.toThrow('Incorrect sync passphrase')
     expect((await googleStatus()).chatUnlocked).toBe(false)
+  })
+})
+
+describe('optional credential vault', () => {
+  it('requires confirmation, verifies the account and restores only empty matching providers', async () => {
+    const key = randomBytes(32)
+    const provider = {
+      id: 'test-api',
+      name: 'Test API',
+      authType: 'api-key',
+      endpointConfigs: { 'openai-responses': { baseUrl: 'https://api.example.com/v1' } },
+      settings: {}
+    }
+    mocks.providers.mockReturnValue([provider] as never)
+    mocks.keys.mockReturnValue([{ id: 'test', key: 'synthetic-secret', isEnabled: true }] as never)
+    await createSession({ chatKey: key.toString('hex'), subject: 'test-subject' })
+    let saved: { file: Record<string, string>; body: string } | undefined
+    let account = session.email
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const target = String(url)
+      if (target.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' })
+      if (target.includes('openidconnect.googleapis.com'))
+        return Response.json({ email: account, email_verified: true, sub: 'test-subject' })
+      if (target.includes('upload/drive')) {
+        const parts = String(init?.body).split('\r\n\r\n')
+        const meta = JSON.parse(parts[1].split('\r\n')[0])
+        const body = parts[2].split('\r\n')[0]
+        expect(String(init?.body)).not.toContain('synthetic-secret')
+        expect(meta.name).toMatch(/^denar-api-vault-v1-/)
+        const file = {
+          id: 'vault',
+          name: meta.name,
+          description: meta.description,
+          size: String(Buffer.byteLength(body)),
+          md5Checksum: createHash('md5').update(body).digest('hex'),
+          createdTime: new Date().toISOString()
+        }
+        saved = { file, body }
+        return Response.json(file)
+      }
+      if (target.includes('alt=media')) return new Response(saved!.body)
+      return Response.json({ files: saved ? [saved.file] : [] })
+    })
+    mocks.confirm.mockResolvedValue({ response: 0 })
+    expect(await googleVaultBackup()).toMatchObject({ status: 'cancelled' })
+    expect(saved).toBeUndefined()
+    mocks.confirm.mockResolvedValue({ response: 1 })
+    expect(await googleVaultBackup()).toMatchObject({ status: 'uploaded', keys: 1, providers: 1 })
+    expect(saved).toBeDefined()
+    expect(await googleVaultRestore()).toMatchObject({ status: 'restored', keys: 0, skipped: 1 })
+    expect(mocks.replaceKeys).not.toHaveBeenCalled()
+    mocks.keys.mockReturnValue([])
+    const original = saved
+    expect(await googleVaultBackup()).toMatchObject({ status: 'no_keys' })
+    expect(saved).toBe(original)
+    mocks.confirm.mockResolvedValue({ response: 0 })
+    expect(await googleVaultRestore()).toMatchObject({ status: 'cancelled' })
+    expect(mocks.replaceKeys).not.toHaveBeenCalled()
+    mocks.confirm.mockResolvedValue({ response: 1 })
+    expect(await googleVaultRestore()).toMatchObject({ status: 'restored', keys: 1 })
+    expect(mocks.replaceKeys).toHaveBeenCalledWith('test-api', [
+      expect.objectContaining({ key: 'synthetic-secret', isEnabled: true })
+    ])
+    account = 'different@example.com'
+    await expect(googleVaultBackup()).rejects.toThrow('Google account changed')
   })
 })
 

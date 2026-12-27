@@ -112,7 +112,19 @@ export const denarStrings = {
     'Use the same Google account, OAuth client and sync passphrase on each device. Automatic sync is optional; manual encrypted copies remain available.',
   'denar.google.chat_auto': 'Automatic chat sync',
   'denar.google.chat_auto_description':
-    'Syncs visible text while Denar is open, approximately every minute. Conflicting edits are kept as separate copies. Local titles, branches, attachments, projects, memory, settings, credentials and deletions are not merged.',
+    'Syncs visible text, activity dates and project folders while Denar is open. Conflicting chats remain separate. Existing project names and assignments are preserved; deletions, attachments, branches, memory, settings and credentials are not automatically merged.',
+  'denar.google.vault_title': 'Encrypted API key backup',
+  'denar.google.vault_description':
+    'Optional, separate from chat sync. Back up compatible enabled API keys using your sync passphrase. Restore only into empty providers with matching HTTPS endpoints. Configure missing providers first.',
+  'denar.google.vault_backup': 'Back up encrypted API keys',
+  'denar.google.vault_restore': 'Restore matching API keys',
+  'denar.google.vault_uploaded':
+    'Encrypted backup verified: {{keys}} keys in {{providers}} providers; {{skipped}} skipped.',
+  'denar.google.vault_restored':
+    'Restored {{keys}} keys in {{providers}} providers; {{skipped}} skipped. Check your providers before use.',
+  'denar.google.vault_cancelled': 'API key transfer cancelled.',
+  'denar.google.vault_empty': 'No encrypted API key backup found.',
+  'denar.google.vault_no_keys': 'No compatible enabled API keys found. Existing cloud backup was not changed.',
   'denar.google.chat_auto_now': 'Sync now',
   'denar.google.chat_auto_running': 'Synchronizing encrypted conversations…',
   'denar.google.chat_auto_error':
