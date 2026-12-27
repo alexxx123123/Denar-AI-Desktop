@@ -8,6 +8,7 @@ on:
       - "resources/denar-updater/**"
       - "scripts/release/denar-portable-update*.mjs"
       - "scripts/release/denar-windows-runtime.ps1"
+      - "scripts/release/denar-microsoft-signature.test.ps1"
       - "scripts/release/denar-native-check.test.cjs"
       - "scripts/packaging/**"
       - "scripts/__tests__/computer-use-runtime-packaging.test.ts"
@@ -63,6 +64,14 @@ jobs:
           key: denar-electron-Windows-x64-${{ hashFiles('pnpm-lock.yaml', '.node-version', 'package.json') }}
       - name: Test portable incremental updater
         run: node --test scripts/release/denar-portable-update.test.mjs scripts/release/denar-native-check.test.cjs
+      - name: Test Microsoft publisher verification (Windows PowerShell)
+        shell: powershell
+        run: ./scripts/release/denar-microsoft-signature.test.ps1
+      - name: Test Microsoft publisher verification and installed runtimes
+        shell: pwsh
+        run: |
+          & ./scripts/release/denar-microsoft-signature.test.ps1
+          & ./scripts/release/denar-windows-runtime.ps1 -AppRoot . -VerifyOnly
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Test packaging and license preservation

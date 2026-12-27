@@ -1,6 +1,7 @@
 # Build-only: package licensed x64 Visual C++ redist files from Visual Studio.
-param([Parameter(Mandatory = $true)][string]$AppRoot)
+param([Parameter(Mandatory = $true)][string]$AppRoot, [switch]$VerifyOnly)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\..\resources\denar-updater\Verify-MicrosoftSignature.ps1')
 $AppRoot = (Resolve-Path -LiteralPath $AppRoot).Path
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (!(Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio installation locator is missing.' }
@@ -33,11 +34,15 @@ foreach ($required in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'
 # Add only redistributable files. Validate the installer independently before shipping it.
 function Confirm-MicrosoftSignature([string]$File) {
     $signature = Get-AuthenticodeSignature -LiteralPath $File
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') {
-        throw "Microsoft Authenticode verification failed: $File ($($signature.Status))"
+    if (!(Test-DenarMicrosoftSignature $signature)) {
+        throw "Microsoft Authenticode verification failed: $File ($($signature.Status)); publisher: $($signature.SignerCertificate.Subject)"
     }
 }
 foreach ($file in $runtime.Values) { Confirm-MicrosoftSignature $file }
+if ($VerifyOnly) {
+    Write-Host "Verified $($runtime.Count) Microsoft CRT/OpenMP libraries from $versionDir"
+    return
+}
 
 $tools = Join-Path $vs 'VC\Tools\MSVC'
 $dumpbin = $null

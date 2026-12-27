@@ -1,5 +1,6 @@
 # Optional one-click recovery; normal Denar AI.exe launch uses app-local CRT files.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Verify-MicrosoftSignature.ps1')
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $exe = Join-Path $root 'Denar AI.exe'
 $probe = Join-Path $PSScriptRoot 'native-check.cjs'
@@ -51,8 +52,8 @@ try {
     if (!(Test-DenarNative)) {
         if (Test-SharedRuntimeCurrent) { throw 'Native check failed although the shared Visual C++ runtime is current. Do not reinstall it unnecessarily.' }
         $signature = Get-AuthenticodeSignature -LiteralPath $installer
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') {
-            throw 'Bundled Microsoft installer did not pass signature verification. No installation attempted.'
+        if (!(Test-DenarMicrosoftSignature $signature)) {
+            throw "Bundled Microsoft installer did not pass signature verification ($($signature.Status)); publisher: $($signature.SignerCertificate.Subject). No installation attempted."
         }
         Write-Host 'A required runtime may be missing or outdated. Windows may ask for administrator approval.'
         $repair = Start-Process -FilePath $installer -ArgumentList '/install','/passive','/norestart' -Verb RunAs -Wait -PassThru
