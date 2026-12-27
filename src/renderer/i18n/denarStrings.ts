@@ -137,6 +137,18 @@ export const denarStrings = {
   'denar.google.chat_cancelled': 'Operation cancelled.',
   'denar.google.full_backup': 'Full profile recovery',
   'denar.google.signin': 'Sign in with Google',
+  'denar.google.onboarding_subtitle': 'Sign in to restore your conversations or set up a new AI provider.',
+  'denar.google.onboarding_signing_in':
+    'Complete Google sign-in in your browser. If asked, select your existing desktop OAuth client file.',
+  'denar.google.onboarding_connected': 'Google account connected',
+  'denar.google.onboarding_sync': 'Unlock, sync and open Denar',
+  'denar.google.onboarding_continue': 'Continue to Denar',
+  'denar.google.onboarding_provider_hint':
+    'Chat sync does not transfer API keys or provider settings. Configure them in Settings or explicitly restore a full profile backup.',
+  'denar.google.onboarding_no_backups': 'No profile backups found for this Google account and OAuth client.',
+  'denar.google.onboarding_error':
+    'Google sign-in or sync did not finish. Check your connection, OAuth client or sync passphrase and try again. Existing data is preserved.',
+
   'denar.google.credentials': 'Google Cloud credentials',
   'denar.google.signout': 'Sign out on this device',
   'denar.google.reset': 'Reset local sign-in',

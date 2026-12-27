@@ -1,5 +1,5 @@
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import { ArrowLeft, Check, KeyRound, Languages } from 'lucide-react'
+import { ArrowLeft, Check, KeyRound, Languages, LogIn } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -21,6 +21,7 @@ import { useDefaultModel, useModels } from '@renderer/hooks/useModel'
 import { useProviders } from '@renderer/hooks/useProvider'
 import { appLanguageOptions, isAppLanguage } from '@renderer/i18n/languages'
 import i18n from '@renderer/i18n/resolver'
+import { ipcApi } from '@renderer/ipc'
 import ModelSettings from '@renderer/pages/settings/ModelSettings/ModelSettings'
 import { ProviderSettingsPage } from '@renderer/pages/settings/ProviderSettings'
 import { toast } from '@renderer/services/toast'
@@ -33,7 +34,9 @@ import { LATEST_PRIVACY_POLICY_VERSION } from '@shared/utils/constants'
 import { defaultLanguage } from '@shared/utils/languages'
 import { isNonChatModel } from '@shared/utils/model'
 
-type OnboardingStep = 'welcome' | 'provider' | 'select-model'
+type OnboardingStep = 'welcome' | 'google' | 'provider' | 'select-model'
+type GoogleAccount = { email: string | null; chatUnlocked: boolean; autoChat: boolean }
+type GoogleSnapshot = { id: string; createdTime: string; size: string }
 type OnboardingCompletionStatus = Exclude<OnboardingProviderSetupStatus, 'pending'>
 type PrivacyChoiceAction = () => void | Promise<void>
 interface OnboardingPageProps {
@@ -71,6 +74,12 @@ export default function OnboardingPage(_props: OnboardingPageProps = {}) {
   const [step, setStep] = useState<OnboardingStep>('welcome')
   const [isCompleting, setIsCompleting] = useState(false)
   const [isUpdatingPrivacy, setIsUpdatingPrivacy] = useState(false)
+  const [googleBusy, setGoogleBusy] = useState(false)
+  const [googleError, setGoogleError] = useState('')
+  const [googleAccount, setGoogleAccount] = useState<GoogleAccount>()
+  const [passphrase, setPassphrase] = useState('')
+  const [snapshots, setSnapshots] = useState<GoogleSnapshot[]>()
+
   const eligibleProviderIds = new Set(
     enabledProviders.filter((provider) => !isManagedCherryProviderId(provider.id)).map((provider) => provider.id)
   )
@@ -183,6 +192,45 @@ export default function OnboardingPage(_props: OnboardingPageProps = {}) {
     [persistPrivacyChoice]
   )
 
+  const runGoogle = async (action: () => Promise<void>) => {
+    setGoogleBusy(true)
+    setGoogleError('')
+    try {
+      await action()
+    } catch {
+      setGoogleError(t('denar.google.onboarding_error'))
+    } finally {
+      setGoogleBusy(false)
+    }
+  }
+  const startGoogle = () =>
+    runGoogle(async () => {
+      if (!(await persistPrivacyChoice())) return
+      const current = await ipcApi.request('app.denar.google.status')
+      const account = current.email ? current : await ipcApi.request('app.denar.google.connect')
+      if (!account.email) throw new Error('Google account not connected')
+      setGoogleAccount(account)
+      setSnapshots(undefined)
+      window.dispatchEvent(new Event('denar-google-account-changed'))
+      setStep('google')
+    })
+
+  const unlockAndSync = () =>
+    runGoogle(async () => {
+      try {
+        if (!googleAccount?.chatUnlocked) await ipcApi.request('app.denar.google.chat_unlock', passphrase)
+      } finally {
+        setPassphrase('')
+      }
+      await ipcApi.request('app.denar.google.chat_auto', true)
+      const account = await ipcApi.request('app.denar.google.status')
+      setGoogleAccount(account)
+      if (!account.autoChat) return
+      await ipcApi.request('app.denar.google.chat_auto_now')
+      window.dispatchEvent(new Event('denar-google-account-changed'))
+      await complete('skipped')
+    })
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-sidebar text-foreground">
       <div
@@ -215,7 +263,7 @@ export default function OnboardingPage(_props: OnboardingPageProps = {}) {
             size="sm"
             className="nodrag text-muted-foreground hover:text-foreground"
             onClick={() => void complete('skipped')}
-            disabled={isCompleting || isUpdatingPrivacy}>
+            disabled={isCompleting || isUpdatingPrivacy || googleBusy}>
             {t('onboarding.skip')}
           </Button>
         </div>
@@ -231,23 +279,142 @@ export default function OnboardingPage(_props: OnboardingPageProps = {}) {
                   <img src={AppLogo} alt="Denar AI" className="size-16 rounded-xl" />
                   <div className="mt-5 flex flex-col gap-2 text-center">
                     <h1 className="m-0 text-2xl font-semibold text-foreground">{t('onboarding.welcome.title')}</h1>
-                    <p className="m-0 text-sm text-muted-foreground">{t('onboarding.welcome.subtitle')}</p>
+                    <p className="m-0 text-sm text-muted-foreground">{t('denar.google.onboarding_subtitle')}</p>
                   </div>
                   <div className="mt-8 flex w-full flex-col gap-3">
                     <Button
                       type="button"
                       size="lg"
                       className="h-11 w-full rounded-xl"
-                      disabled={isUpdatingPrivacy}
+                      loading={googleBusy}
+                      disabled={isUpdatingPrivacy || googleBusy}
+                      onClick={() => void startGoogle()}>
+                      <LogIn size={16} />
+                      {t('denar.google.signin')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="lg"
+                      variant="outline"
+                      className="h-11 w-full rounded-xl"
+                      disabled={isUpdatingPrivacy || googleBusy}
                       onClick={() => void runAfterPrivacyChoice(() => setStep('provider'))}>
                       <KeyRound size={16} />
                       {t('onboarding.welcome.other_provider')}
                     </Button>
                   </div>
+                  {googleError && (
+                    <p role="alert" className="mt-3 text-center text-sm text-destructive">
+                      {googleError}
+                    </p>
+                  )}
+                  {googleBusy && (
+                    <p role="status" className="mt-3 text-center text-sm text-muted-foreground">
+                      {t('denar.google.onboarding_signing_in')}
+                    </p>
+                  )}
                   <p className="mt-4 mb-0 text-center text-xs text-muted-foreground">
                     {t('onboarding.welcome.setup_hint')}
                   </p>
                 </div>
+              </div>
+            )}
+
+            {step === 'google' && googleAccount?.email && (
+              <div className="flex h-full min-h-0 w-full flex-col">
+                <ScrollArea contentProps={{ className: 'flex justify-center px-6 py-8' }} className="min-h-0 flex-1">
+                  <div className="my-auto w-full max-w-[460px] space-y-5">
+                    <div className="space-y-2 text-center">
+                      <Check className="mx-auto size-8 text-foreground" aria-hidden="true" />
+                      <h1 className="text-2xl font-semibold">{t('denar.google.onboarding_connected')}</h1>
+                      <p className="break-all text-sm text-muted-foreground">{googleAccount.email}</p>
+                    </div>
+                    <section className="space-y-3 rounded-xl border border-border p-4">
+                      <h2 className="font-semibold">{t('denar.google.chat_title')}</h2>
+                      <p className="text-sm text-muted-foreground">{t('denar.google.chat_description')}</p>
+                      {!googleAccount.chatUnlocked && (
+                        <>
+                          <label htmlFor="onboarding-sync-passphrase" className="block text-xs text-muted-foreground">
+                            {t('denar.google.chat_passphrase')}
+                          </label>
+                          <input
+                            id="onboarding-sync-passphrase"
+                            type="password"
+                            autoComplete="off"
+                            maxLength={256}
+                            disabled={googleBusy}
+                            className="w-full rounded-md border border-border bg-background p-2 text-sm"
+                            value={passphrase}
+                            onChange={(event) => setPassphrase(event.target.value)}
+                          />
+                        </>
+                      )}
+                      <Button
+                        className="w-full"
+                        disabled={googleBusy || isCompleting || (!googleAccount.chatUnlocked && passphrase.length < 12)}
+                        onClick={() => void unlockAndSync()}>
+                        {t('denar.google.onboarding_sync')}
+                      </Button>
+                    </section>
+                    <section className="space-y-3 rounded-xl border border-border p-4">
+                      <h2 className="font-semibold">{t('denar.google.full_backup')}</h2>
+                      <p className="text-sm text-muted-foreground">{t('denar.google.recovery_hint')}</p>
+                      <Button
+                        variant="outline"
+                        className="w-full"
+                        disabled={googleBusy || isCompleting}
+                        onClick={() =>
+                          void runGoogle(async () => setSnapshots(await ipcApi.request('app.denar.google.list')))
+                        }>
+                        {t('denar.google.list')}
+                      </Button>
+                      {snapshots?.length === 0 && (
+                        <p className="text-sm text-muted-foreground">{t('denar.google.onboarding_no_backups')}</p>
+                      )}
+                      {snapshots?.map((snapshot, index) => (
+                        <div
+                          key={snapshot.id}
+                          className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                          <span className="text-sm">
+                            {index === 0 && t('denar.google.latest') + ' · '}
+                            {new Date(snapshot.createdTime).toLocaleString()} ·{' '}
+                            {(Number(snapshot.size) / 1024 ** 2).toFixed(1)} MB
+                          </span>
+                          <Button
+                            variant="outline"
+                            disabled={googleBusy || isCompleting}
+                            onClick={() =>
+                              void runGoogle(async () => {
+                                await ipcApi.request('app.denar.google.restore', snapshot.id)
+                              })
+                            }>
+                            {t('denar.google.restore')}
+                          </Button>
+                        </div>
+                      ))}
+                    </section>
+                    {googleError && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {googleError}
+                      </p>
+                    )}
+                    {googleBusy && (
+                      <p role="status" className="text-sm text-muted-foreground">
+                        {t('denar.google.busy')}
+                      </p>
+                    )}
+                    <Button
+                      variant="outline"
+                      className="w-full"
+                      disabled={googleBusy || isCompleting}
+                      onClick={() => void complete('skipped')}>
+                      {t('denar.google.onboarding_continue')}
+                    </Button>
+                    <p className="text-center text-xs text-muted-foreground">
+                      {t('denar.google.onboarding_provider_hint')}
+                    </p>
+                  </div>
+                </ScrollArea>
               </div>
             )}
 

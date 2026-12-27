@@ -118,6 +118,8 @@ jobs:
         run: pnpm test:main src/main/ai/streamManager/context/__tests__/denarLocalArithmetic.test.ts src/main/ai/streamManager/__tests__/AiStreamManager.test.ts src/main/ai/tools/__tests__/webLookup.test.ts
       - name: Test conversation mode and context display
         run: pnpm test:renderer src/renderer/components/Avatar/__tests__/denarAvatar.test.ts src/renderer/hooks/__tests__/useDenarGoogleAccount.test.tsx src/renderer/components/chat/DenarConversationMode.test.tsx src/renderer/components/chat/agent/__tests__/AgentContextUsageSummary.test.tsx src/renderer/components/composer/variants/__tests__/ChatComposer.test.tsx src/renderer/pages/home/Tabs/components/topics/__tests__/Topics.test.tsx src/renderer/components/__tests__/ModelSpeedControl.ui.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokenDetailsCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokens.test.tsx src/renderer/components/chat/messages/frame/__tests__/messagePerformance.test.ts src/renderer/components/chat/messages/frame/__tests__/denarResponseImage.test.ts src/renderer/components/chat/messages/markdown/__tests__/DenarDraftCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageMenuBar.editAffordance.test.tsx
+      - name: Test Denar Google welcome screen
+        run: pnpm test:renderer src/renderer/windows/main/onboarding/__tests__/OnboardingPage.test.tsx -t "Denar Google onboarding"
       - name: Test chart readability
         run: pnpm exec vitest run --project ui packages/ui/src/components/composites/chart/charts/__tests__/build-cartesian-option.test.ts
       - name: Test graceful update restart

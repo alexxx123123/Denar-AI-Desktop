@@ -220,6 +220,103 @@ describe('OnboardingPage', () => {
     vi.useRealTimers()
   })
 
+  it('Denar Google onboarding offers real sign-in and opens without a provider', async () => {
+    const account = { email: 'test@example.com', chatUnlocked: false, autoChat: false }
+    cloudMocks.ipcRequest.mockImplementation(async (route: string) => {
+      if (route === 'app.denar.google.status') return { ...account, email: null }
+      if (route === 'app.denar.google.connect') return account
+      throw new Error('Unexpected IPC call: ' + route)
+    })
+    render(<OnboardingPage />)
+    await userEvent.click(screen.getByRole('button', { name: 'denar.google.signin' }))
+    expect(await screen.findByText('test@example.com')).toBeInTheDocument()
+    expect(cloudMocks.ipcRequest).toHaveBeenCalledWith('app.denar.google.connect')
+    await userEvent.click(screen.getByRole('button', { name: 'denar.google.onboarding_continue' }))
+    await waitFor(() =>
+      expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('skipped')
+    )
+    expect(cloudMocks.ipcRequest).not.toHaveBeenCalledWith('app.denar.google.restore', expect.anything())
+  })
+
+  it('Denar Google onboarding unlocks an existing account and requests sync before opening', async () => {
+    let account = { email: 'test@example.com', chatUnlocked: false, autoChat: false }
+    cloudMocks.ipcRequest.mockImplementation(async (route: string, value?: unknown) => {
+      if (route === 'app.denar.google.status') return account
+      if (route === 'app.denar.google.chat_unlock') {
+        expect(value).toBe('existing-passphrase')
+        account = { ...account, chatUnlocked: true }
+        return
+      }
+      if (route === 'app.denar.google.chat_auto') {
+        expect(value).toBe(true)
+        account = { ...account, autoChat: true }
+        return
+      }
+      if (route === 'app.denar.google.chat_auto_now') return
+      throw new Error('Unexpected IPC call: ' + route)
+    })
+    render(<OnboardingPage />)
+    await userEvent.click(screen.getByRole('button', { name: 'denar.google.signin' }))
+    expect(await screen.findByText('test@example.com')).toBeInTheDocument()
+    expect(cloudMocks.ipcRequest).not.toHaveBeenCalledWith('app.denar.google.connect')
+    const sync = screen.getByRole('button', { name: 'denar.google.onboarding_sync' })
+    expect(sync).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('denar.google.chat_passphrase'), 'existing-passphrase')
+    await userEvent.click(sync)
+    await waitFor(() =>
+      expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('skipped')
+    )
+    expect(cloudMocks.ipcRequest).toHaveBeenCalledWith('app.denar.google.chat_auto_now')
+  })
+
+  it('Denar Google onboarding does not sync if the user declines consent', async () => {
+    cloudMocks.ipcRequest.mockImplementation(async (route: string) => {
+      if (route === 'app.denar.google.status') return { email: 'test@example.com', chatUnlocked: true, autoChat: false }
+      if (route === 'app.denar.google.chat_auto') return
+      throw new Error('Unexpected IPC call: ' + route)
+    })
+    render(<OnboardingPage />)
+    await userEvent.click(screen.getByRole('button', { name: 'denar.google.signin' }))
+    const sync = await screen.findByRole('button', { name: 'denar.google.onboarding_sync' })
+    await userEvent.click(sync)
+    await waitFor(() => expect(sync).toBeEnabled())
+    expect(cloudMocks.ipcRequest).not.toHaveBeenCalledWith('app.denar.google.chat_auto_now')
+    expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('pending')
+  })
+
+  it('Denar Google onboarding keeps manual setup available after sign-in failure', async () => {
+    cloudMocks.ipcRequest.mockImplementation(async (route: string) => {
+      if (route === 'app.denar.google.status') return { email: null }
+      throw new Error('Sign-in canceled')
+    })
+    render(<OnboardingPage />)
+    await userEvent.click(screen.getByRole('button', { name: 'denar.google.signin' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('denar.google.onboarding_error')
+    expect(screen.getByRole('button', { name: 'denar.google.signin' })).toBeEnabled()
+    expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('pending')
+    await openProviderSetup()
+  })
+
+  it('Denar Google onboarding never restores a snapshot without explicit selection', async () => {
+    cloudMocks.ipcRequest.mockImplementation(async (route: string) => {
+      if (route === 'app.denar.google.status') return { email: 'test@example.com', chatUnlocked: true, autoChat: false }
+      if (route === 'app.denar.google.list')
+        return [{ id: 'snapshot-id', createdTime: '2026-12-26T10:00:00Z', size: '1048576' }]
+      if (route === 'app.denar.google.restore') return
+      throw new Error('Unexpected IPC call: ' + route)
+    })
+    render(<OnboardingPage />)
+    await userEvent.click(screen.getByRole('button', { name: 'denar.google.signin' }))
+    await screen.findByText('test@example.com')
+    expect(cloudMocks.ipcRequest).not.toHaveBeenCalledWith('app.denar.google.list')
+    await userEvent.click(screen.getByRole('button', { name: 'denar.google.list' }))
+    const restore = await screen.findByRole('button', { name: 'denar.google.restore' })
+    expect(cloudMocks.ipcRequest).not.toHaveBeenCalledWith('app.denar.google.restore', 'snapshot-id')
+    await userEvent.click(restore)
+    await waitFor(() => expect(cloudMocks.ipcRequest).toHaveBeenCalledWith('app.denar.google.restore', 'snapshot-id'))
+    expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('pending')
+  })
+
   it('shows provider setup when choosing another provider', async () => {
     render(<OnboardingPage />)
 
