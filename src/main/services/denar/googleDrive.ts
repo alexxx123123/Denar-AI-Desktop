@@ -26,7 +26,14 @@ import {
   openChat,
   openTitle,
   sealChat,
-  type ChatPayload
+  type ChatPayload,
+  SYNC_META_PREFIX,
+  syncMetaNameSchema,
+  syncMetaIdentity,
+  sealSyncMeta,
+  openSyncMeta,
+  type SyncMeta,
+  type TopicSyncMeta
 } from './chatSync'
 import { configuredFirebase } from './firebaseConfig'
 
@@ -52,6 +59,7 @@ const sessionSchema = z.object({
   lastChatSync: z.string().optional(),
   autoChat: z.boolean().optional(),
   autoChatSeen: z.record(autoChatNameSchema, z.string().regex(/^[a-f0-9]{32}$/i)).optional(),
+  syncMetaSeen: z.array(syncMetaNameSchema).max(5000).optional(),
   autoChatOrigins: z.array(z.uuid()).max(10000).optional(),
   autoChatNewest: z.record(z.uuid(), z.number().int().nonnegative()).optional(),
   autoChatLast: z.string().optional(),
@@ -612,11 +620,19 @@ export async function googleRestore(id: string) {
 const chatFileSchema = snapshotSchema.extend({ name: chatNameSchema, description: z.string().max(4000) })
 type ChatFile = z.infer<typeof chatFileSchema>
 const autoChatFileSchema = snapshotSchema.extend({ name: autoChatNameSchema, description: z.string().max(4000) })
-async function listChatFiles(access: string, automatic = false) {
+const syncMetaFileSchema = snapshotSchema.extend({ name: syncMetaNameSchema, description: z.string().max(4000) })
+type ChatFileMode = boolean | 'metadata'
+function fileSchema(mode: ChatFileMode) {
+  return mode === 'metadata' ? syncMetaFileSchema : mode ? autoChatFileSchema : chatFileSchema
+}
+async function listChatFiles(access: string, automatic: ChatFileMode = false) {
   const url = new URL(DRIVE + '/files')
   url.search = new URLSearchParams({
     spaces: 'appDataFolder',
-    q: "name contains '" + (automatic ? AUTO_CHAT_PREFIX : CHAT_PREFIX) + "' and trashed = false",
+    q:
+      "name contains '" +
+      (automatic === 'metadata' ? SYNC_META_PREFIX : automatic ? AUTO_CHAT_PREFIX : CHAT_PREFIX) +
+      "' and trashed = false",
     fields: 'nextPageToken,files(id,name,createdTime,size,md5Checksum,description)',
     orderBy: 'createdTime desc',
     pageSize: '100'
@@ -625,7 +641,7 @@ async function listChatFiles(access: string, automatic = false) {
   const tokens = new Set<string>()
   for (let page = 0; page < 50; page++) {
     const data = z
-      .object({ files: z.array(automatic ? autoChatFileSchema : chatFileSchema), nextPageToken: z.string().optional() })
+      .object({ files: z.array(fileSchema(automatic)), nextPageToken: z.string().optional() })
       .parse(await (await checkedFetch(url.toString(), { headers: { Authorization: 'Bearer ' + access } })).json())
     for (const file of data.files) if (!result.has(file.name)) result.set(file.name, file)
     if (!data.nextPageToken) return [...result.values()]
@@ -634,6 +650,17 @@ async function listChatFiles(access: string, automatic = false) {
     url.searchParams.set('pageToken', data.nextPageToken)
   }
   throw new Error('Conversation list is too large or incomplete.')
+}
+async function readSyncMetadata(access: string, key: Buffer) {
+  return (await listChatFiles(access, 'metadata')).map((file) => {
+    // The small authenticated record is also the complete file body.
+    if (
+      Number(file.size) !== Buffer.byteLength(file.description) ||
+      createHash('md5').update(file.description).digest('hex') !== file.md5Checksum.toLowerCase()
+    )
+      throw new Error('Sync metadata checksum mismatch.')
+    return { file, data: openSyncMeta(key, file.name, file.description) }
+  })
 }
 function chatKey(session: Session) {
   if (!session.chatKey) throw new Error('Unlock encrypted chat sync first.')
@@ -659,6 +686,7 @@ export async function googleChatUnlock(passphrase: string) {
     const access = await accessToken(session)
     verifiedTitles(key, await listChatFiles(access))
     verifiedTitles(key, await listChatFiles(access, true))
+    await readSyncMetadata(access, key)
     await saveSession({ ...session, chatKey: key.toString('hex') })
   })
 }
@@ -749,7 +777,7 @@ export async function googleChatPull(id: string) {
   })
 }
 
-async function uploadChat(access: string, sealed: ReturnType<typeof sealChat>, automatic = false) {
+async function uploadChat(access: string, sealed: ReturnType<typeof sealChat>, automatic: ChatFileMode = false) {
   const boundary = 'denar_' + randomUUID()
   const meta = JSON.stringify({
     name: sealed.name,
@@ -769,7 +797,7 @@ async function uploadChat(access: string, sealed: ReturnType<typeof sealChat>, a
     '\r\n--' +
     boundary +
     '--\r\n'
-  const uploaded = (automatic ? autoChatFileSchema : chatFileSchema).parse(
+  const uploaded = fileSchema(automatic).parse(
     await (
       await checkedFetch(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime,size,md5Checksum,description',
@@ -827,7 +855,7 @@ export async function googleSetAutoChat(enabled: boolean) {
         title: 'Enable automatic encrypted chat sync?',
         message: 'Sync visible text of all conversations with ' + session.email + '?',
         detail:
-          'Denar will upload existing and future conversation text and import cloud conversations while open. Conflicting text is kept separately. Attachments, tools, settings, credentials and deletions are not synchronized. Use the same passphrase on every device.',
+          'Denar will upload existing and future conversation text, timestamps and project names while open. Conflicting text is kept separately. Attachments, tools, settings, credentials and deletions are not synchronized. Project imports preserve existing local assignments and names. Use the same passphrase on every device.',
         buttons: ['Cancel', 'Enable sync'],
         defaultId: 0,
         cancelId: 0
@@ -861,6 +889,7 @@ async function syncAutoChats(session: Session) {
   const seen = { ...session.autoChatSeen }
   const origins = new Set(session.autoChatOrigins ?? [])
   const newest = { ...session.autoChatNewest }
+  const metaSeen = new Set(session.syncMetaSeen ?? [])
   const counts = {
     uploaded: 0,
     received: 0,
@@ -878,6 +907,7 @@ async function syncAutoChats(session: Session) {
       autoChatSeen: seen,
       autoChatOrigins: [...origins],
       autoChatNewest: newest,
+      syncMetaSeen: [...metaSeen],
       autoChatError: failed,
       autoChatCounts: counts,
       ...(!failed ? { autoChatLast: new Date().toISOString() } : {})
@@ -891,7 +921,40 @@ async function syncAutoChats(session: Session) {
     verifiedTitles(key, manual)
     const { topicService } = await import('@main/data/services/TopicService')
     const { messageService } = await import('@main/data/services/MessageService')
+    const metadata = await readSyncMetadata(access, key)
+    const { groupService } = await import('@main/data/services/GroupService')
+    const metaNames = new Set(metadata.map((entry) => entry.file.name))
+    for (const name of metaSeen) if (!metaNames.has(name)) metaSeen.delete(name)
+    const topicMetadata = new Map<string, { name: string; data: TopicSyncMeta }[]>()
+    for (const { file, data } of metadata) {
+      if (data.kind === 'project') {
+        if (!metaSeen.has(file.name)) {
+          groupService.importDenarProject(data.id, data.name)
+          metaSeen.add(file.name)
+        }
+      } else {
+        const matches = topicMetadata.get(data.version) ?? []
+        matches.push({ name: file.name, data })
+        topicMetadata.set(data.version, matches)
+      }
+    }
     const names = new Set(files.map((file) => file.name))
+    const cloudTimes = new Map(files.map((file) => [file.name, Date.parse(file.createdTime)]))
+    let metaUploaded = 0
+    async function publishMetadata(record: SyncMeta) {
+      const name = syncMetaIdentity(key, record)
+      if (metaNames.has(name)) return
+      if (metaUploaded >= AUTO_BATCH || metaNames.size >= 5000) {
+        counts.remaining = true
+        return
+      }
+      await uploadChat(access, sealSyncMeta(key, record), 'metadata')
+      metaUploaded++
+      metaNames.add(name)
+      metaSeen.add(name)
+      await persist()
+    }
+
     counts.cloudVersions = names.size
     for (const name of Object.keys(seen)) if (!names.has(name)) delete seen[name]
     const excluded = new Set([...files, ...manual].map((file) => copyId(file.name)))
@@ -913,7 +976,8 @@ async function syncAutoChats(session: Session) {
         data,
         copyId(file.name),
         origins.has(data.origin),
-        timestamp >= (newest[data.origin] ?? 0)
+        timestamp >= (newest[data.origin] ?? 0),
+        timestamp
       )
       if (outcome === 'deferred') {
         counts.remaining = true
@@ -932,10 +996,14 @@ async function syncAutoChats(session: Session) {
       await persist()
       return
     }
+    for (const group of groupService.listByEntityType('topic')) {
+      if (group.name.length <= 64 && group.name.trim())
+        await publishMetadata({ kind: 'project', id: group.id, name: group.name })
+    }
     let cursor: string | undefined
     let scanned = 0
     do {
-      const page = topicService.listByCursor({ cursor, limit: 25, sortBy: 'lastActivityAt', sortOrder: 'desc' })
+      const page = topicService.listByCursor({ cursor, limit: 25, sortBy: 'orderKey', sortOrder: 'asc' })
       for (const topic of page.items) {
         if (++scanned > 10000) throw new Error('Local conversation list is too large.')
         if (excluded.has(topic.id) || / \(Google copy\)| \(Sync conflict\)$/.test(topic.name)) continue
@@ -964,26 +1032,76 @@ async function syncAutoChats(session: Session) {
         }
         if (names.has(name)) {
           counts.unchanged++
-          continue
-        }
-        if (counts.uploaded >= AUTO_BATCH) {
-          counts.remaining = true
+        } else {
+          if (counts.uploaded >= AUTO_BATCH) {
+            counts.remaining = true
+            await persist()
+            return
+          }
+          if (names.size >= 5000 || (!origins.has(topic.id) && origins.size >= 10000))
+            throw new Error('Encrypted sync version limit reached.')
+          const uploaded = await uploadChat(access, sealChat(key, data, true), true)
+          names.add(name)
+          counts.cloudVersions = names.size
+          origins.add(topic.id)
+          const timestamp = Date.parse(uploaded.createdTime)
+          if (Number.isSafeInteger(timestamp) && timestamp >= 0) {
+            newest[topic.id] = Math.max(newest[topic.id] ?? 0, timestamp)
+            cloudTimes.set(name, timestamp)
+          }
+          seen[name] = uploaded.md5Checksum
+          counts.uploaded++
           await persist()
-          return
         }
-        if (names.size >= 5000 || (!origins.has(topic.id) && origins.size >= 10000))
-          throw new Error('Encrypted sync version limit reached.')
-        const uploaded = await uploadChat(access, sealChat(key, data, true), true)
-        names.add(name)
-        counts.cloudVersions = names.size
-        origins.add(topic.id)
-        const timestamp = Date.parse(uploaded.createdTime)
-        if (Number.isSafeInteger(timestamp) && timestamp >= 0)
-          newest[topic.id] = Math.max(newest[topic.id] ?? 0, timestamp)
-        seen[name] = uploaded.md5Checksum
-        counts.uploaded++
-        // Persist each successful cloud write to avoid re-importing our own versions.
-        await persist()
+        // Metadata is bound to the exact text version: never move or re-date a conflicting branch.
+        const cloudTime = cloudTimes.get(name)
+        const created = Date.parse(topic.createdAt)
+        const activity = Date.parse(topic.lastActivityAt)
+        if (
+          cloudTime === undefined ||
+          !Number.isSafeInteger(cloudTime) ||
+          !Number.isSafeInteger(created) ||
+          !Number.isSafeInteger(activity)
+        )
+          continue
+        const matching = (topicMetadata.get(name) ?? []).filter(
+          (entry) => entry.data.origin === topic.id && entry.data.lastActivityAt <= cloudTime
+        )
+        const earliest = matching.reduce<TopicSyncMeta | undefined>(
+          (best, entry) =>
+            !best ||
+            entry.data.lastActivityAt < best.lastActivityAt ||
+            (entry.data.lastActivityAt === best.lastActivityAt && entry.data.createdAt < best.createdAt)
+              ? entry.data
+              : best,
+          undefined
+        )
+        const unseen = matching.find((entry) => !metaSeen.has(entry.name))
+        const dates =
+          earliest ?? (created >= cloudTime ? { createdAt: cloudTime, lastActivityAt: cloudTime } : undefined)
+        if (dates || unseen?.data.projectId) {
+          topicService.applyDenarSyncMetadata(topic, dates, unseen?.data.projectId ?? undefined)
+          const current = topicService.getById(topic.id)
+          if (current.activeNodeId !== topic.activeNodeId || current.name !== topic.name) continue
+          for (const entry of matching) metaSeen.add(entry.name)
+          await publishMetadata({
+            kind: 'topic',
+            origin: topic.id,
+            version: name,
+            createdAt: Date.parse(current.createdAt),
+            lastActivityAt: Date.parse(current.lastActivityAt),
+            projectId: current.groupId ?? null
+          })
+        } else {
+          await publishMetadata({
+            kind: 'topic',
+            origin: topic.id,
+            version: name,
+            createdAt: created,
+            lastActivityAt: activity,
+            projectId: topic.groupId ?? null
+          })
+        }
       }
       cursor = page.nextCursor ?? undefined
       // Yield between DB pages to avoid monopolizing Electron's main process.

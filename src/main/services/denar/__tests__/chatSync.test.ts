@@ -2,7 +2,17 @@ import { randomBytes } from 'node:crypto'
 
 import { describe, expect, it } from 'vitest'
 
-import { autoChatIdentity, copyId, deriveChatKey, openChat, openTitle, sealChat, visibleChatText } from '../chatSync'
+import {
+  autoChatIdentity,
+  copyId,
+  deriveChatKey,
+  openChat,
+  openTitle,
+  sealChat,
+  visibleChatText,
+  sealSyncMeta,
+  openSyncMeta
+} from '../chatSync'
 
 const payload = {
   origin: '11111111-1111-4111-8111-111111111111',
@@ -69,6 +79,25 @@ describe('Denar encrypted conversation versions', () => {
     expect(a).toEqual(b)
     expect(a).not.toEqual(await deriveChatKey('other@example.com', 'a long test passphrase'))
     await expect(deriveChatKey('test@example.com', 'short')).rejects.toThrow()
+  })
+  it('encrypts project and timestamp records without changing the legacy chat identity', () => {
+    const key = randomBytes(32)
+    const version = autoChatIdentity(key, payload)
+    const record = {
+      kind: 'topic' as const,
+      origin: payload.origin,
+      version,
+      createdAt: 100,
+      lastActivityAt: 200,
+      projectId: null
+    }
+    const sealed = sealSyncMeta(key, record)
+    expect(sealed.name).toBe(sealSyncMeta(key, record).name)
+    expect(openSyncMeta(key, sealed.name, sealed.body)).toEqual(record)
+    expect(sealed.body).not.toContain(version)
+    expect(() => openSyncMeta(randomBytes(32), sealed.name, sealed.body)).toThrow()
+    expect(() => sealSyncMeta(key, { ...record, createdAt: 300 })).toThrow()
+    expect(autoChatIdentity(key, payload)).toBe(version)
   })
   it('rejects non-text roles and oversized data', () => {
     const key = randomBytes(32)

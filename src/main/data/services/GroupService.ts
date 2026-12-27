@@ -172,6 +172,25 @@ export class GroupService {
     return rowToGroup(inserted as GroupRow)
   }
 
+  /** Import a stable-ID project without renaming or overwriting local groups. */
+  importDenarProject(id: string, name: string): boolean {
+    const inserted = application.get('DbService').withWriteTx((tx) => {
+      if (this.findByIdTx(tx, id)) return false
+      insertWithOrderKey(
+        tx,
+        groupTable,
+        { id, name, entityType: 'topic' },
+        {
+          pkColumn: groupTable.id,
+          scope: eq(groupTable.entityType, 'topic')
+        }
+      )
+      return true
+    })
+    if (inserted) notifyGroupChange('topic', [id], 'membership')
+    return inserted
+  }
+
   /**
    * Create a new group. The new row is appended to the end of its entityType
    * bucket with a fresh fractional-indexing orderKey.

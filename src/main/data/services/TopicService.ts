@@ -344,7 +344,13 @@ export class TopicService {
     return topicRow
   }
 
-  private appendDenarTextTx(tx: DbOrTx, id: string, parentId: string, messages: ChatPayload['messages']) {
+  private appendDenarTextTx(
+    tx: DbOrTx,
+    id: string,
+    parentId: string,
+    messages: ChatPayload['messages'],
+    timestamp = Date.now()
+  ) {
     for (const message of messages) {
       const row = tx
         .insert(messageTable)
@@ -353,6 +359,8 @@ export class TopicService {
           parentId,
           role: message.role,
           status: 'success',
+          createdAt: timestamp,
+          updatedAt: timestamp,
           data: { parts: [{ type: 'text', text: message.text }] }
         })
         .returning({ id: messageTable.id })
@@ -360,7 +368,7 @@ export class TopicService {
       parentId = row.id
     }
     this.setActiveNodeTx(tx, id, parentId)
-    this.advanceLastActivityAtTx(tx, id, Date.now())
+    this.advanceLastActivityAtTx(tx, id, timestamp)
   }
 
   /** Import an immutable text copy without replacing any local conversation, including trash. */
@@ -382,18 +390,20 @@ export class TopicService {
     data: ChatPayload,
     conflictId: string,
     knownOrigin: boolean,
-    allowExtend = true
+    allowExtend = true,
+    timestamp = Date.now()
   ): 'imported' | 'extended' | 'existing' | 'conflict' | 'deferred' | 'deleted' {
     const result = application.get('DbService').withWriteTx((tx) => {
       const topic = tx.select().from(topicTable).where(eq(topicTable.id, data.origin)).get()
       if (!topic) {
         if (knownOrigin) return 'deleted' as const
-        this.createTx(tx, { name: data.title }, data.origin)
+        this.createTx(tx, { name: data.title, createdAt: new Date(timestamp).toISOString() }, data.origin)
         this.appendDenarTextTx(
           tx,
           data.origin,
           getDataService('MessageService').getRootMessageIdTx(tx, data.origin),
-          data.messages
+          data.messages,
+          timestamp
         )
         return 'imported' as const
       }
@@ -423,18 +433,24 @@ export class TopicService {
           tx,
           topic.id,
           topic.activeNodeId ?? getDataService('MessageService').getRootMessageIdTx(tx, topic.id),
-          data.messages.slice(local.length)
+          data.messages.slice(local.length),
+          timestamp
         )
         return 'extended' as const
       }
       if (tx.select({ id: topicTable.id }).from(topicTable).where(eq(topicTable.id, conflictId)).get())
         return 'existing' as const
-      this.createTx(tx, { name: data.title.slice(0, 235) + ' (Sync conflict)' }, conflictId)
+      this.createTx(
+        tx,
+        { name: data.title.slice(0, 235) + ' (Sync conflict)', createdAt: new Date(timestamp).toISOString() },
+        conflictId
+      )
       this.appendDenarTextTx(
         tx,
         conflictId,
         getDataService('MessageService').getRootMessageIdTx(tx, conflictId),
-        data.messages
+        data.messages,
+        timestamp
       )
       return 'conflict' as const
     })
@@ -447,6 +463,44 @@ export class TopicService {
       ])
     }
     return result
+  }
+
+  /** Repair only the exact local snapshot read by the current sync pass. */
+  applyDenarSyncMetadata(
+    snapshot: Pick<Topic, 'id' | 'activeNodeId' | 'createdAt' | 'lastActivityAt' | 'groupId'>,
+    dates: { createdAt: number; lastActivityAt: number } | undefined,
+    projectId?: string
+  ): boolean {
+    const changed = application.get('DbService').withWriteTx((tx) => {
+      const topic = tx.select().from(topicTable).where(eq(topicTable.id, snapshot.id)).get()
+      if (
+        !topic ||
+        topic.deletedAt !== null ||
+        topic.activeNodeId !== snapshot.activeNodeId ||
+        topic.createdAt !== Date.parse(snapshot.createdAt) ||
+        topic.lastActivityAt !== Date.parse(snapshot.lastActivityAt) ||
+        (topic.groupId ?? undefined) !== snapshot.groupId
+      )
+        return false
+      const updates: Partial<typeof topicTable.$inferInsert> = {}
+      if (
+        dates &&
+        dates.createdAt <= topic.createdAt &&
+        dates.lastActivityAt <= topic.lastActivityAt &&
+        (dates.createdAt < topic.createdAt || dates.lastActivityAt < topic.lastActivityAt)
+      ) {
+        updates.createdAt = dates.createdAt
+        updates.lastActivityAt = dates.lastActivityAt
+      }
+      if (!topic.groupId && projectId && groupService.findByIdTx(tx, projectId)?.entityType === 'topic') {
+        updates.groupId = projectId
+      }
+      if (!Object.keys(updates).length) return false
+      tx.update(topicTable).set(updates).where(eq(topicTable.id, topic.id)).run()
+      return true
+    })
+    if (changed) this.notifyReadModelChange([snapshot.id], 'membership')
+    return changed
   }
 
   duplicate(sourceTopicId: string, dto: DuplicateTopicDto): Topic {

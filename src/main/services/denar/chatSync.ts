@@ -127,3 +127,43 @@ export function isChatPrefix(prefix: ChatPayload['messages'], full: ChatPayload[
     prefix.every((message, i) => message.role === full[i].role && message.text === full[i].text)
   )
 }
+
+// Independently versioned encrypted metadata; existing v2 clients still read text.
+export const SYNC_META_PREFIX = 'denar-sync-meta-v1-'
+export const syncMetaNameSchema = z.string().regex(/^denar-sync-meta-v1-[a-f0-9]{64}\.json$/)
+const projectSchema = z.strictObject({ kind: z.literal('project'), id: z.uuidv4(), name: z.string().min(1).max(64) })
+const timeSchema = z.number().int().nonnegative().max(8640000000000000)
+const topicMetaSchema = z
+  .strictObject({
+    kind: z.literal('topic'),
+    origin: z.uuid(),
+    version: autoChatNameSchema,
+    createdAt: timeSchema,
+    lastActivityAt: timeSchema,
+    projectId: z.uuidv4().nullable()
+  })
+  .refine((r) => r.createdAt <= r.lastActivityAt)
+const syncMetaSchema = z.union([projectSchema, topicMetaSchema])
+export type SyncMeta = z.infer<typeof syncMetaSchema>
+export type TopicSyncMeta = Extract<SyncMeta, { kind: 'topic' }>
+
+export function syncMetaIdentity(key: Buffer, input: SyncMeta) {
+  const data = syncMetaSchema.parse(input)
+  return SYNC_META_PREFIX + digest(key, 'sync-meta-v1', JSON.stringify(data)) + '.json'
+}
+
+export function sealSyncMeta(key: Buffer, input: SyncMeta) {
+  const data = syncMetaSchema.parse(input)
+  const name = syncMetaIdentity(key, data)
+  const body = seal(key, name, JSON.stringify(data))
+  if (Buffer.byteLength(body) > 4000) throw new Error('Sync metadata is too large.')
+  return { name, body, description: body }
+}
+
+export function openSyncMeta(key: Buffer, name: string, body: string): SyncMeta {
+  syncMetaNameSchema.parse(name)
+  if (Buffer.byteLength(body) > 4000) throw new Error('Sync metadata is too large.')
+  const data = syncMetaSchema.parse(JSON.parse(open(key, name, body)))
+  if (syncMetaIdentity(key, data) !== name) throw new Error('Sync metadata identity mismatch.')
+  return data
+}

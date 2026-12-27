@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
   messages: vi.fn(),
   importCopy: vi.fn(),
   listTopics: vi.fn(),
-  merge: vi.fn()
+  merge: vi.fn(),
+  repair: vi.fn(),
+  projects: vi.fn(() => []),
+  importProject: vi.fn()
 }))
 vi.mock('@application', () => ({
   application: {
@@ -40,11 +43,15 @@ vi.mock('@main/data/services/TopicService', () => ({
     getById: mocks.topic,
     importDenarTextCopy: mocks.importCopy,
     listByCursor: mocks.listTopics,
-    mergeDenarSyncedText: mocks.merge
+    mergeDenarSyncedText: mocks.merge,
+    applyDenarSyncMetadata: mocks.repair
   }
 }))
+vi.mock('@main/data/services/GroupService', () => ({
+  groupService: { listByEntityType: mocks.projects, importDenarProject: mocks.importProject }
+}))
 vi.mock('@main/data/services/MessageService', () => ({ messageService: { getPathToNode: mocks.messages } }))
-import { openChat, sealChat, deriveChatKey } from '../chatSync'
+import { openChat, sealChat, deriveChatKey, openSyncMeta, sealSyncMeta, autoChatIdentity } from '../chatSync'
 import {
   googleSetAutoChat,
   googleAutoChatNow,
@@ -88,6 +95,8 @@ beforeEach(async () => {
   mocks.browser.mockReset()
   mocks.backup.mockReset()
   mocks.restore.mockReset()
+  mocks.projects.mockReset().mockReturnValue([])
+  mocks.repair.mockReset()
   vi.stubGlobal('fetch', vi.fn())
 })
 afterEach(async () => {
@@ -496,6 +505,87 @@ describe('automatic encrypted sync', () => {
     expect(downloads).toBe(previousDownloads)
     await googleChatLock()
     expect((await googleStatus()).autoChat).toBe(false)
+  })
+  it('backfills encrypted project metadata and original timestamps even for already seen chats', async () => {
+    const key = randomBytes(32)
+    const origin = '11111111-1111-4111-8111-111111111111'
+    const projectId = '22222222-2222-4222-8222-222222222222'
+    const data = { origin, title: 'Private', messages: [{ role: 'user' as const, text: 'Hello' }] }
+    const chat = sealChat(key, data, true)
+    const old = Date.parse('2026-12-24T00:00:00Z')
+    const cloudTime = old + 1000
+    const project = sealSyncMeta(key, { kind: 'project', id: projectId, name: 'Private project' })
+    const meta = sealSyncMeta(key, {
+      kind: 'topic',
+      origin,
+      version: autoChatIdentity(key, data),
+      createdAt: old,
+      lastActivityAt: old,
+      projectId
+    })
+    function file(object: typeof chat) {
+      return {
+        id: createHash('sha256').update(object.name).digest('hex'),
+        name: object.name,
+        description: object.description,
+        createdTime: new Date(cloudTime).toISOString(),
+        size: String(Buffer.byteLength(object.body)),
+        md5Checksum: createHash('md5').update(object.body).digest('hex')
+      }
+    }
+    let topic = {
+      id: origin,
+      name: data.title,
+      activeNodeId: 'node',
+      createdAt: new Date(cloudTime + 10000).toISOString(),
+      lastActivityAt: new Date(cloudTime + 10000).toISOString(),
+      groupId: undefined as string | undefined
+    }
+    mocks.listTopics.mockImplementation(() => ({ items: [topic], nextCursor: null }))
+    mocks.topic.mockImplementation(() => topic)
+    mocks.messages.mockReturnValue([
+      { role: 'user', status: 'success', data: { parts: [{ type: 'text', text: 'Hello' }] } }
+    ])
+    mocks.repair.mockClear().mockImplementation((_snapshot, dates, id) => {
+      topic = {
+        ...topic,
+        createdAt: new Date(dates.createdAt).toISOString(),
+        lastActivityAt: new Date(dates.lastActivityAt).toISOString(),
+        groupId: id ?? topic.groupId
+      }
+      return true
+    })
+    mocks.importProject.mockClear()
+    mocks.projects.mockReturnValue([])
+    await createSession({
+      chatKey: key.toString('hex'),
+      autoChat: true,
+      autoChatSeen: { [chat.name]: file(chat).md5Checksum }
+    })
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const target = String(url)
+      if (target.includes('oauth2.googleapis.com')) return Response.json({ access_token: 'test' })
+      const q = new URL(target).searchParams.get('q') ?? ''
+      return Response.json({
+        files: q.includes('denar-sync-meta-v1-')
+          ? [file(project), file(meta)]
+          : q.includes('denar-autochat-v2-')
+            ? [file(chat)]
+            : []
+      })
+    })
+    await googleAutoChatNow()
+    expect(mocks.importProject).toHaveBeenCalledWith(projectId, 'Private project')
+    expect(mocks.repair).toHaveBeenCalledWith(
+      expect.objectContaining({ id: origin }),
+      expect.objectContaining({ createdAt: old }),
+      projectId
+    )
+    expect(topic.groupId).toBe(projectId)
+    expect(openSyncMeta(key, meta.name, meta.body)).toMatchObject({ projectId })
+    await googleAutoChatNow()
+    expect(mocks.importProject).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('upload/drive'))).toBe(false)
   })
   it('refuses a corrupt remote version before publishing local data', async () => {
     const key = randomBytes(32)

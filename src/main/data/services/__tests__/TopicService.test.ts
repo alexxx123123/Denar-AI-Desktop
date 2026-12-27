@@ -14,6 +14,7 @@ import { pinTable } from '@data/db/schemas/pin'
 import { entityTagTable, tagTable } from '@data/db/schemas/tagging'
 import { topicTable } from '@data/db/schemas/topic'
 import { fileRefService } from '@data/services/FileRefService'
+import { groupService } from '@data/services/GroupService'
 import { messageService } from '@data/services/MessageService'
 import { TopicService, topicService } from '@data/services/TopicService'
 
@@ -89,6 +90,33 @@ describe('TopicService', () => {
     expect(
       topicService.mergeDenarSyncedText({ ...data, origin: '33333333-3333-4333-8333-333333333333' }, conflict, true)
     ).toBe('deleted')
+  })
+
+  it('orders imported chats by original activity and repairs already imported copies without overwriting assignments', () => {
+    const older = '11111111-1111-4111-8111-111111111111'
+    const newer = '22222222-2222-4222-8222-222222222222'
+    const group = '33333333-3333-4333-8333-333333333333'
+    const conflict = '44444444-4444-4444-8444-444444444444'
+    const data = { title: 'Synced', messages: [{ role: 'user' as const, text: 'Question' }] }
+    expect(topicService.mergeDenarSyncedText({ ...data, origin: newer }, conflict, false, true, 2000)).toBe('imported')
+    expect(topicService.mergeDenarSyncedText({ ...data, origin: older }, conflict, false, true, 1000)).toBe('imported')
+    expect(topicService.listByCursor({ sortBy: 'lastActivityAt', sortOrder: 'desc' }).items.map((t) => t.id)).toEqual([
+      newer,
+      older
+    ])
+    expect(topicService.getById(older).lastActivityAt).toBe(new Date(1000).toISOString())
+    expect(groupService.importDenarProject(group, 'Project')).toBe(true)
+    expect(groupService.importDenarProject(group, 'Different')).toBe(false)
+    expect(
+      topicService.applyDenarSyncMetadata(topicService.getById(older), { createdAt: 500, lastActivityAt: 750 }, group)
+    ).toBe(true)
+    expect(topicService.getById(older)).toMatchObject({
+      groupId: group,
+      createdAt: new Date(500).toISOString(),
+      lastActivityAt: new Date(750).toISOString()
+    })
+    expect(groupService.getById(group).name).toBe('Project')
+    expect(topicService.applyDenarSyncMetadata(topicService.getById(older), undefined, conflict)).toBe(false)
   })
 
   describe('search', () => {
