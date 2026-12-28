@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import type { McpServer } from '../../../data/types/mcpServer'
 import {
+  applyMcpBulkToolSettings,
+  resolveMcpSourceToolSettings,
   isMcpToolDisabledBySource,
   isMcpToolForcePromptBySource,
   resolveMcpSourceSkillAccess,
@@ -71,5 +73,42 @@ describe('mcpSourcePolicy', () => {
       enabled: true,
       approval: 'prompt'
     })
+  })
+})
+
+describe('bulk permissions', () => {
+  const initial = {
+    ...server,
+    toolSettings: {
+      'mcp__docs__*': { autoApprove: false },
+      [tool.id]: { autoApprove: false },
+      search_docs: { enabled: false }
+    }
+  }
+  const future = { name: 'new_tool' }
+  it('clears wildcard and hashed restrictions only for the requested field', () => {
+    const updated = { ...initial, toolSettings: applyMcpBulkToolSettings(initial, 'autoApprove', true) }
+    expect(resolveMcpSourceToolSettings(updated, tool)).toEqual({ enabled: false, autoApprove: true })
+    expect(resolveMcpSourceToolSettings(updated, future)).toEqual({ enabled: true, autoApprove: true })
+    expect(initial.toolSettings['mcp__docs__*'].autoApprove).toBe(false)
+  })
+  it('keeps unknown and later tools manual, but allows exact approvals and resets', () => {
+    const updated = { ...initial, toolSettings: applyMcpBulkToolSettings(initial, 'autoApprove', false, [tool]) }
+    expect(resolveMcpSourceToolSettings(updated, tool).autoApprove).toBe(true)
+    expect(resolveMcpSourceToolSettings(updated, future).autoApprove).toBe(false)
+    updated.toolSettings[future.name] = { autoApprove: true }
+    expect(resolveMcpSourceToolSettings(updated, future).autoApprove).toBe(true)
+    delete updated.toolSettings[future.name]
+    expect(resolveMcpSourceToolSettings(updated, future).autoApprove).toBe(false)
+    const manual = { ...updated, toolSettings: applyMcpBulkToolSettings(updated, 'autoApprove', false) }
+    expect(resolveMcpSourceToolSettings(manual, tool).autoApprove).toBe(false)
+  })
+  it('bulk disabling and enabling preserves approvals and supports subsequent overrides', () => {
+    const disabled = { ...initial, toolSettings: applyMcpBulkToolSettings(initial, 'enabled', false) }
+    expect(resolveMcpSourceToolSettings(disabled, future)).toEqual({ enabled: false, autoApprove: false })
+    disabled.toolSettings[future.name] = { enabled: true }
+    expect(resolveMcpSourceToolSettings(disabled, future)).toEqual({ enabled: true, autoApprove: false })
+    const enabled = { ...disabled, toolSettings: applyMcpBulkToolSettings(disabled, 'enabled', true) }
+    expect(resolveMcpSourceToolSettings(enabled, tool)).toEqual({ enabled: true, autoApprove: false })
   })
 })

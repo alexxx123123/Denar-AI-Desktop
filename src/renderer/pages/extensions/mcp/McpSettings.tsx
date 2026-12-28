@@ -35,6 +35,7 @@ import { openExternalWebsite } from '@renderer/services/website'
 import { formatMcpError } from '@renderer/utils/error'
 import { cn } from '@renderer/utils/style'
 import { isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
+import type { McpBulkToolChange, McpToolAccessChange } from '@shared/data/api/schemas/mcpServers'
 import type { UpdateMcpServerDto } from '@shared/data/api/schemas/mcpServers'
 import type { McpServer, McpServerType } from '@shared/data/types/mcpServer'
 import type { McpPrompt, McpResource, McpResourceTemplate, McpTool } from '@shared/types/mcp'
@@ -91,6 +92,8 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
   const [loadingServer, setLoadingServer] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<TabKey>('settings')
   const [toolSearchText, setToolSearchText] = useState('')
+  const [accessBusy, setAccessBusy] = useState(false)
+  const accessLock = useRef(false)
   const tools =
     useSharedCacheValue(serverId ? mcpToolsCacheKey(serverId) : mcpToolsCacheKey('__draft__')) ?? EMPTY_MCP_TOOLS
   const runtimeStatus = useMcpRuntimeStatus(server?.id, Boolean(server?.isActive))
@@ -497,16 +500,31 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
   }, [navigate, search.autoEnable, server])
 
   const { trigger: patchAccess } = useMutation('PATCH', '/mcp-servers/:id/tool-access', { refresh: ['/mcp-servers'] })
-  const changeAccess = async (tool: McpTool, field: 'enabled' | 'autoApprove', value: boolean | null) => {
+  const saveAccess = async (body: McpToolAccessChange) => {
+    if (accessLock.current) return
+    accessLock.current = true
+    setAccessBusy(true)
     try {
-      await patchAccess({
-        params: { id: server.id },
-        body: { kind: 'tool', server: server.name, name: tool.name, field, value }
-      })
-    } catch {
-      toast.error({ title: t('common.save_failed') })
+      if (body.kind === 'tool-bulk' && body.field === 'autoApprove' && body.value === 'all') {
+        const confirmed = await popup.confirm({
+          title: t('denar.mcp.bulk.confirm_title'),
+          content: t('denar.mcp.bulk.confirm_body'),
+          centered: true,
+          okButtonProps: { danger: true }
+        })
+        if (!confirmed) return
+      }
+      await patchAccess({ params: { id: server.id }, body })
+    } catch (error) {
+      toast.errorFromException(error, { category: 'mcp', mcpServer: server })
+    } finally {
+      accessLock.current = false
+      setAccessBusy(false)
     }
   }
+  const changeAccess = (tool: McpTool, field: 'enabled' | 'autoApprove', value: boolean | null) =>
+    saveAccess({ kind: 'tool', server: server.name, name: tool.name, field, value })
+  const changeBulkAccess = (change: McpBulkToolChange) => saveAccess(change)
   const authRequired = server.isActive && runtimeStatus.state === 'error' && Boolean(runtimeStatus.authRequired)
   const runtimeError = server.isActive && runtimeStatus.state === 'error' ? runtimeStatus.lastError : undefined
   const authorizing = server.isActive && runtimeStatus.state === 'connecting' && runtimeStatus.authorizing
@@ -614,7 +632,14 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
               description={runtimeError}
             />
           ) : (
-            <McpToolsSection tools={tools} server={server} searchText={toolSearchText} onChange={changeAccess} />
+            <McpToolsSection
+              tools={tools}
+              server={server}
+              searchText={toolSearchText}
+              onChange={changeAccess}
+              onBulkChange={changeBulkAccess}
+              busy={accessBusy}
+            />
           )}
         </>
       )

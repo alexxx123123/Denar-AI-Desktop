@@ -20,12 +20,14 @@ import type { DbOrTx, DbType } from '@data/db/types'
 import { agentService } from '@data/services/AgentService'
 import { pluginComponentService } from '@data/services/PluginComponentService'
 import { loggerService } from '@logger'
-import { protectGitHubHeaders, resolveGitHubHeaders } from '@main/ai/mcp/oauth/denarGitHubCredential'
 import { Emitter } from '@main/core/lifecycle'
+import { protectGitHubHeaders, resolveGitHubHeaders } from '@main/utils/denarGitHubCredential'
 import { defaultAppHeaders, mergeHeaders } from '@main/utils/http'
+import { isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
+import { applyMcpBulkToolSettings } from '@shared/ai/tools/mcpSourcePolicy'
 import { DataApiErrorFactory, ErrorCode } from '@shared/data/api/errors'
 import type {
-  ComponentChange,
+  McpToolAccessChange,
   CreateMcpServerDto,
   InstallMcpServerPresetDto,
   ListMcpServersQuery,
@@ -453,11 +455,37 @@ export class McpServerService {
     })
   }
 
-  updateToolAccess(id: string, change: Extract<ComponentChange, { kind: 'tool' }>) {
+  updateToolAccess(id: string, change: McpToolAccessChange) {
     const result = application.get('DbService').withWriteTx((tx) => {
       const server = this.readById(tx, id)
       if (server.name !== change.server) throw DataApiErrorFactory.invalidOperation('MCP access', 'Server name changed')
-      mcpToolService.patchExternalTx(tx, server, change)
+      if (change.kind === 'tool') {
+        mcpToolService.patchExternalTx(tx, server, change)
+      } else {
+        const readOnly = change.field === 'autoApprove' && change.value === 'read-only'
+        const catalog = readOnly
+          ? application.get('McpCatalogService').listTools(id, { includeDisabled: true, audience: 'model' })
+          : []
+        if (readOnly && !catalog.length)
+          throw DataApiErrorFactory.invalidOperation(
+            'MCP access',
+            'Connect and discover tools before selecting read-only approval'
+          )
+        const officialReadOnly = server.type !== 'stdio' && isDenarGitHubReadOnlyEndpoint(server.baseUrl)
+        const exceptions = catalog.filter(
+          (tool) =>
+            tool.annotations?.destructiveHint !== true && (officialReadOnly || tool.annotations?.readOnlyHint === true)
+        )
+        const value = change.field === 'enabled' ? change.value : change.value === 'all'
+        const settings = applyMcpBulkToolSettings(server, change.field, value, exceptions)
+        // Resource reads share the source policy but are not part of the Tools tab.
+        const resourceName = 'resources/read'
+        settings[resourceName] = {
+          ...settings[resourceName],
+          [change.field]: mcpToolService.resolveExternal(server, { name: resourceName })[change.field]
+        }
+        mcpToolService.replaceTx(tx, id, settings)
+      }
       return this.readById(tx, id)
     })
     this.notifyAvailabilityChanged([id], 'updated')

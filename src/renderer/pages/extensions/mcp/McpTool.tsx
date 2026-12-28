@@ -4,8 +4,9 @@ import '@cherrystudio/ui/components/composites/markdown/styles'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Badge, ColFlex, Flex, Markdown, RequiredMark, Tooltip } from '@cherrystudio/ui'
+import { Badge, Button, ColFlex, Flex, Markdown, RequiredMark, Switch, Tooltip } from '@cherrystudio/ui'
 import { resolveMcpSourceToolSettings } from '@shared/ai/tools/mcpSourcePolicy'
+import type { McpBulkToolChange } from '@shared/data/api/schemas/mcpServers'
 import type { McpServer } from '@shared/data/types/mcpServer'
 import type { McpTool } from '@shared/types/mcp'
 import { mcpToolTitle } from '@shared/utils/mcp'
@@ -17,6 +18,8 @@ interface McpToolsSectionProps {
   server: McpServer
   searchText: string
   onChange: (tool: McpTool, field: 'enabled' | 'autoApprove', value: boolean | null) => void
+  onBulkChange?: (change: McpBulkToolChange) => void
+  busy?: boolean
 }
 
 const MAX_NESTING_DEPTH = 5
@@ -35,7 +38,7 @@ type SchemaProperties = Record<string, SchemaProperty>
 const getToolSchemaProperties = (tool: McpTool): SchemaProperties | undefined =>
   tool.inputSchema?.properties as SchemaProperties | undefined
 
-const McpToolsSection = ({ tools, server, searchText, onChange }: McpToolsSectionProps) => {
+const McpToolsSection = ({ tools, server, searchText, onChange, onBulkChange, busy }: McpToolsSectionProps) => {
   const { t } = useTranslation()
   const [expandedRowKeys, setExpandedRowKeys] = useState<Key[]>([])
 
@@ -165,23 +168,93 @@ const McpToolsSection = ({ tools, server, searchText, onChange }: McpToolsSectio
     )
   }, [searchText, tools])
 
+  const choices = tools.map((tool) => resolveMcpSourceToolSettings(server, tool))
+  const enabledCount = choices.filter((choice) => choice.enabled).length
+  const approvedCount = choices.filter((choice) => choice.autoApprove).length
+  const future = resolveMcpSourceToolSettings(server, { name: '@denar/future-tool' })
+  const allEnabled = tools.length > 0 && enabledCount === tools.length && future.enabled
+  const allApproved = tools.length > 0 && approvedCount === tools.length && future.autoApprove
   return (
-    <McpPermissionTable
-      data={filteredTools}
-      nameLabel={t('settings.mcp.tools.availableTools')}
-      enableLabel={t('settings.mcp.tools.enable')}
-      getSettings={(tool) => resolveMcpSourceToolSettings(server, tool)}
-      onChange={onChange}
-      onReset={(tool, field) => onChange(tool, field, null)}
-      emptyText={searchText ? t('common.no_results') : t('settings.mcp.tools.noToolsAvailable')}
-      expandedRowKeys={expandedRowKeys}
-      onExpandedRowChange={setExpandedRowKeys}
-      renderExpandedRow={(tool) => renderToolProperties(tool)}
-      getCanExpand={(tool) => {
-        const properties = getToolSchemaProperties(tool)
-        return Boolean(tool.description) || Boolean(properties && Object.keys(properties).length)
-      }}
-    />
+    <ColFlex className="gap-3">
+      {onBulkChange && (
+        <ColFlex className="gap-2 rounded-md border border-border p-3">
+          <Flex className="flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2">
+              <Switch
+                checked={allEnabled}
+                disabled={busy || !tools.length}
+                onCheckedChange={(value) =>
+                  onBulkChange({ kind: 'tool-bulk', server: server.name, field: 'enabled', value })
+                }
+              />
+              {t('denar.mcp.bulk.enable_all')} ({enabledCount}/{tools.length})
+            </label>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !tools.length}
+              onClick={() => onBulkChange({ kind: 'tool-bulk', server: server.name, field: 'enabled', value: false })}>
+              {t('denar.mcp.bulk.disable_all')}
+            </Button>
+          </Flex>
+          <Flex className="flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2">
+              <Switch
+                checked={allApproved}
+                disabled={busy || !tools.length}
+                onCheckedChange={(checked) =>
+                  onBulkChange({
+                    kind: 'tool-bulk',
+                    server: server.name,
+                    field: 'autoApprove',
+                    value: checked ? 'all' : 'manual'
+                  })
+                }
+              />
+              {t('denar.mcp.bulk.approve_all')} ({approvedCount}/{tools.length})
+            </label>
+            <Flex className="flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !tools.length}
+                onClick={() =>
+                  onBulkChange({ kind: 'tool-bulk', server: server.name, field: 'autoApprove', value: 'manual' })
+                }>
+                {t('denar.mcp.bulk.manual')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !tools.length}
+                onClick={() =>
+                  onBulkChange({ kind: 'tool-bulk', server: server.name, field: 'autoApprove', value: 'read-only' })
+                }>
+                {t('denar.mcp.bulk.read_only')}
+              </Button>
+            </Flex>
+          </Flex>
+          <span className="text-muted-foreground text-xs">{t('denar.mcp.bulk.help')}</span>
+        </ColFlex>
+      )}
+      <McpPermissionTable
+        disabled={busy}
+        data={filteredTools}
+        nameLabel={t('settings.mcp.tools.availableTools')}
+        enableLabel={t('settings.mcp.tools.enable')}
+        getSettings={(tool) => resolveMcpSourceToolSettings(server, tool)}
+        onChange={onChange}
+        onReset={(tool, field) => onChange(tool, field, null)}
+        emptyText={searchText ? t('common.no_results') : t('settings.mcp.tools.noToolsAvailable')}
+        expandedRowKeys={expandedRowKeys}
+        onExpandedRowChange={setExpandedRowKeys}
+        renderExpandedRow={(tool) => renderToolProperties(tool)}
+        getCanExpand={(tool) => {
+          const properties = getToolSchemaProperties(tool)
+          return Boolean(tool.description) || Boolean(properties && Object.keys(properties).length)
+        }}
+      />
+    </ColFlex>
   )
 }
 

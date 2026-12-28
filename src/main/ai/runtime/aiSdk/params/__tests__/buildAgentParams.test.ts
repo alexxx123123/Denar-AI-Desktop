@@ -4848,7 +4848,28 @@ describe('Smart Auto connected tools', () => {
         expect(result.tools?.[lookupId]).toBeDefined()
         expect(result.mcpToolIds.has(otherId)).toBe(false)
         expect(typeof result.tools?.[lookupId].needsApproval).toBe('function')
-        expect(await (result.tools![lookupId].needsApproval as () => boolean)()).toBe(true)
+        expect((result.tools![lookupId].needsApproval as () => boolean)()).toBe(true)
+        const followup = await resolveTools(
+          {
+            conversation: CONVERSATION,
+            assistantId: bound ? assistant.id : undefined,
+            messages: [
+              {
+                id: 'request',
+                role: 'user',
+                parts: [{ type: 'text', text: 'Use GitHub to list my repositories. Do not modify anything.' }]
+              },
+              { id: 'reply', role: 'assistant', parts: [{ type: 'text', text: 'No repositories found.' }] },
+              { id: 'check', role: 'user', parts: [{ type: 'text', text: 'are you usre' }] }
+            ]
+          },
+          bound ? assistant : undefined,
+          makeModel(),
+          false,
+          []
+        )
+        expect(followup.mcpToolIds.has(lookupId)).toBe(true)
+        expect(followup.mcpToolIds.has(otherId)).toBe(false)
       } finally {
         spy.mockRestore()
         registry.deregister(lookupId)

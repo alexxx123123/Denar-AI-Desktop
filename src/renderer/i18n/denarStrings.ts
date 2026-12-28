@@ -50,6 +50,16 @@ export const denarStrings = {
   'denar.recovery.unknown':
     'Review the error details and any actions already completed before retrying. Do not assume the entire task succeeded.',
 
+  'denar.mcp.bulk.enable_all': 'Enable all tools',
+  'denar.mcp.bulk.disable_all': 'Disable all',
+  'denar.mcp.bulk.approve_all': 'Auto approve all tools',
+  'denar.mcp.bulk.manual': 'Always ask',
+  'denar.mcp.bulk.read_only': 'Approve read-only',
+  'denar.mcp.bulk.help':
+    'Applies to this plugin, including hidden search results. Read-only uses the official read-only GitHub endpoint or server-declared read-only tools; unknown and newly discovered tools require approval. Individual overrides remain available.',
+  'denar.mcp.bulk.confirm_title': 'Allow all tools without asking?',
+  'denar.mcp.bulk.confirm_body':
+    'This plugin can run enabled tools, including future tools, without individual approval. Depending on its account permissions, it may read, send, change or delete data. Only enable this for a plugin you trust. You can turn it off at any time.',
   'denar.tools.all': 'All tools',
   'denar.google.menu': 'Google Drive sync',
   'denar.google.connected_short': 'Connected',

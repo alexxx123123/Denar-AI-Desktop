@@ -127,6 +127,11 @@ jobs:
         run: pnpm test:renderer src/renderer/components/app/__tests__/DenarSidebar.test.tsx src/renderer/pages/marketplace/__tests__/DenarIntegrationDirectory.test.tsx src/renderer/pages/marketplace/__tests__/MarketplaceMcp.test.tsx src/renderer/components/chat/messages/blocks/__tests__/ErrorBlock.test.tsx
       - name: Test Denar Google welcome screen
         run: pnpm test:renderer src/renderer/windows/main/onboarding/__tests__/OnboardingPage.test.tsx -t "Denar Google onboarding"
+      - name: Test bulk MCP permissions and routing UI
+        run: |
+          pnpm test:shared src/shared/ai/tools/__tests__/mcpSourcePolicy.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test:renderer src/renderer/pages/extensions/mcp/__tests__/McpTool.test.tsx
       - name: Test chart readability
         run: pnpm exec vitest run --project ui packages/ui/src/components/composites/chart/charts/__tests__/build-cartesian-option.test.ts
       - name: Test graceful update restart

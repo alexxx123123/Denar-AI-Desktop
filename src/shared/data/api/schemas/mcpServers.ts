@@ -29,6 +29,24 @@ export {
   McpToolChangeSchema
 }
 
+export const McpBulkToolChangeSchema = z.discriminatedUnion('field', [
+  z.strictObject({
+    kind: z.literal('tool-bulk'),
+    server: z.string().min(1),
+    field: z.literal('enabled'),
+    value: z.boolean()
+  }),
+  z.strictObject({
+    kind: z.literal('tool-bulk'),
+    server: z.string().min(1),
+    field: z.literal('autoApprove'),
+    value: z.enum(['manual', 'read-only', 'all'])
+  })
+])
+export type McpBulkToolChange = z.infer<typeof McpBulkToolChangeSchema>
+export const McpToolAccessChangeSchema = z.union([McpToolChangeSchema, McpBulkToolChangeSchema])
+export type McpToolAccessChange = z.infer<typeof McpToolAccessChangeSchema>
+
 /**
  * Mutable MCP server fields — explicit whitelist of everything a client may write.
  * Anything not listed here (id, createdAt, updatedAt, future auto-managed columns)
@@ -124,7 +142,7 @@ export type ReorderMcpServersBody = z.infer<typeof ReorderMcpServersSchema>
  */
 export type McpServerSchemas = {
   '/mcp-servers/:id/tool-access': {
-    PATCH: { params: { id: string }; body: McpToolChange; response: McpServer }
+    PATCH: { params: { id: string }; body: McpToolAccessChange; response: McpServer }
   }
 
   /**

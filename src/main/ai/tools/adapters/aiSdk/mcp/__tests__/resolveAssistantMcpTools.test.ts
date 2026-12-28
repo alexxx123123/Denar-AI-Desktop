@@ -124,6 +124,9 @@ describe('resolveAssistantMcpToolIds', () => {
     expect(await resolveAssistantMcpToolIds(undefined, undefined, query)).toEqual(['profile', 'repos'])
     expect(warmMock).not.toHaveBeenCalledWith(SERVER.id)
     expect(await resolveAssistantMcpToolIds('a1')).toEqual([])
+    expect(await resolveAssistantMcpToolIds(undefined, undefined, 'List my local repositories on disk')).toEqual([])
+    getByIdMock.mockReturnValue(assistant({ mcpServerIds: ['github'], settings: { mcpMode: 'manual' } }))
+    expect(await resolveAssistantMcpToolIds('a1', undefined, query)).toEqual(['profile', 'repos'])
   })
 
   it('discovers other connected MCP servers by name but keeps unrelated turns, manual overrides and disabled mode scoped', async () => {

@@ -5,6 +5,7 @@ import type { DbOrTx } from '@data/db/types'
 import { buildMcpToolWireId } from '@main/utils/mcpToolId'
 import {
   buildMcpWireWildcard,
+  MCP_BULK_DEFAULT,
   resolveMcpSourceToolSettings,
   type McpPolicyTool
 } from '@shared/ai/tools/mcpSourcePolicy'
@@ -88,7 +89,13 @@ function patchTx(tx: DbOrTx, serverId: string, change: Change) {
 
 function patchExternalTx(tx: DbOrTx, server: McpServer, change: Change) {
   const wildcard = buildMcpWireWildcard(server.name)
-  if (change.value === true && server.toolSettings?.[wildcard]?.[change.field] === false)
+  if (change.name === MCP_BULK_DEFAULT || change.name === wildcard)
+    throw DataApiErrorFactory.invalidOperation('MCP access', 'Reserved policy key')
+  if (
+    change.value === true &&
+    server.toolSettings?.[wildcard]?.[change.field] === false &&
+    server.toolSettings?.[MCP_BULK_DEFAULT]?.[change.field] !== false
+  )
     throw DataApiErrorFactory.invalidOperation('MCP access', 'Server wildcard applies to all tools')
   // The hashed ID belongs to one tool. Keep the lossy legacy alias for its other possible owners.
   const id = buildMcpToolWireId({ serverId: server.id, serverName: server.name, toolName: change.name })

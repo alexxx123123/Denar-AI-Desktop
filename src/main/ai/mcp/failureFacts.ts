@@ -8,11 +8,12 @@ import {
   UnauthorizedError
 } from '@modelcontextprotocol/client'
 
+import { McpConfigurationError } from '@main/utils/mcpConfigurationError'
 import type { FailureFacts } from '@shared/types/errorReporting'
 import { classifyErrorCategory } from '@shared/utils/errorCategory'
 import { isCancellation } from '@shared/utils/errorReporting'
 
-export class McpConfigurationError extends Error {}
+export { McpConfigurationError }
 
 export function isUnsupportedMcpRegistration(error: unknown): boolean {
   return errorCauses(error).some(

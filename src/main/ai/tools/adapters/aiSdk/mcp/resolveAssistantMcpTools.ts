@@ -122,7 +122,10 @@ function smartServerMatches(query: string, servers: McpServer[]): McpServer[] {
   const known = DENAR_INTEGRATIONS.flatMap((integration) => {
     const explicit = text.includes(' ' + words(integration.name) + ' ')
     const repositories =
-      integration.id === 'github' && /\b(?:my|our)\b/i.test(positive) && /\b(?:repos|repositories)\b/i.test(positive)
+      integration.id === 'github' &&
+      /\b(?:my|our)\b/i.test(positive) &&
+      /\b(?:repos|repositories)\b/i.test(positive) &&
+      !/\b(?:local|on disk|on my (?:computer|pc|machine)|working tree)\b/i.test(positive)
     const server = explicit || repositories ? findDenarIntegrationServer(integration, servers) : undefined
     return server ? [server] : []
   })
@@ -138,7 +141,7 @@ function selectSmartTools<T extends { name: string }>(query: string, tools: T[])
   )
     return tools
   const subjects = positive.toLowerCase().match(/\b[a-z]{3,}\b/g) ?? []
-  const normalize = (word: string) => word.replace(/repositories|repos/g, 'repo').replace(/s$/, '')
+  const normalize = (word: string) => word.replace(/^(?:repositories|repository|repos|repo)$/, 'repo').replace(/s$/, '')
   const generic = new Set([
     'use',
     'list',
@@ -197,8 +200,9 @@ export async function resolveAssistantMcpToolIds(
   const eligible = assistant
     ? resolveServersForAssistant(assistant, smartDiscovery ? 'auto' : mode)
     : mcpServerService.list({ isActive: true }).items.filter((server) => !isBrowserMcpServer(server))
-  const matched = smartDiscovery && smartQuery ? smartServerMatches(smartQuery, eligible) : []
-  const servers = matched.length ? matched : mode === 'manual' && smartDiscovery ? [] : eligible
+  // Manual selection remains the authorization scope; a matching request may still narrow its tools.
+  const matched = smartQuery ? smartServerMatches(smartQuery, eligible) : []
+  const servers = smartDiscovery && matched.length ? matched : mode === 'manual' && smartDiscovery ? [] : eligible
   if (servers.length === 0) return []
 
   const listServer = async (server: McpServer) => {

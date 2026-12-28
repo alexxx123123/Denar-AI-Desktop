@@ -4,6 +4,7 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { beforeEach, expect, it, vi } from 'vitest'
 
+import { denarStrings } from '@renderer/i18n/denarStrings'
 import en from '@renderer/i18n/locales/en-us.json'
 import type { McpServer } from '@shared/data/types/mcpServer'
 import type { McpTool } from '@shared/types/mcp'
@@ -14,7 +15,11 @@ vi.unmock('react-i18next')
 import McpToolsSection from '../McpTool'
 
 const i18n = createInstance()
-await i18n.init({ lng: 'en-US', keySeparator: false, resources: { 'en-US': { translation: en } } })
+await i18n.init({
+  lng: 'en-US',
+  keySeparator: false,
+  resources: { 'en-US': { translation: { ...en, ...denarStrings } } }
+})
 
 const tool: McpTool = {
   id: 'search-tool',
@@ -106,4 +111,37 @@ it('searches MCP titles, keeps wire names visible and falls back to annotation t
   expect(server.toolSettings?.search.enabled).toBe(false)
   view.rerender(panel('search', { ...entry, title: '  ' }))
   expect(screen.getByText('Explore library')).toBeVisible()
+})
+
+it('bulk controls apply to the plugin rather than the filtered search results', async () => {
+  const callback = vi.fn()
+  const user = userEvent.setup()
+  render(
+    <I18nextProvider i18n={i18n}>
+      <McpToolsSection tools={[tool]} server={server} searchText="hidden" onChange={vi.fn()} onBulkChange={callback} />
+    </I18nextProvider>
+  )
+  await user.click(screen.getByRole('switch', { name: /Auto approve all tools/ }))
+  expect(callback).toHaveBeenLastCalledWith({
+    kind: 'tool-bulk',
+    server: server.name,
+    field: 'autoApprove',
+    value: 'all'
+  })
+  await user.click(screen.getByRole('button', { name: 'Disable all' }))
+  expect(callback).toHaveBeenLastCalledWith({ kind: 'tool-bulk', server: server.name, field: 'enabled', value: false })
+  await user.click(screen.getByRole('button', { name: 'Approve read-only' }))
+  expect(callback).toHaveBeenLastCalledWith({
+    kind: 'tool-bulk',
+    server: server.name,
+    field: 'autoApprove',
+    value: 'read-only'
+  })
+  await user.click(screen.getByRole('button', { name: 'Always ask' }))
+  expect(callback).toHaveBeenLastCalledWith({
+    kind: 'tool-bulk',
+    server: server.name,
+    field: 'autoApprove',
+    value: 'manual'
+  })
 })

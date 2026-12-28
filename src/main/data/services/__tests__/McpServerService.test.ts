@@ -1,4 +1,5 @@
 import { setupTestDatabase } from '@test-helpers/db'
+import { MockApplicationUtils } from '@test-mocks/main/application'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -9,6 +10,7 @@ import { mcpServerService } from '@data/services/McpServerService'
 import { mcpToolService } from '@data/services/McpToolService'
 import { pluginComponentService } from '@data/services/PluginComponentService'
 import { pluginInstallationService } from '@data/services/PluginInstallationService'
+import type * as credentialModule from '@main/utils/denarGitHubCredential'
 import { buildMcpToolWireId } from '@main/utils/mcpToolId'
 import { DENAR_GITHUB_READONLY_ENDPOINT } from '@shared/ai/denarIntegrationCatalog'
 import { DataApiError, ErrorCode } from '@shared/data/api/errors'
@@ -19,8 +21,8 @@ import {
 } from '@shared/data/api/schemas/mcpServers'
 import { BuiltinMcpServerNames } from '@shared/utils/mcp'
 
-vi.mock('@main/ai/mcp/oauth/denarGitHubCredential', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@main/ai/mcp/oauth/denarGitHubCredential')>()
+vi.mock('@main/utils/denarGitHubCredential', async (importOriginal) => {
+  const actual = await importOriginal<typeof credentialModule>()
   const vault = new Map<string, string>()
   const cipher = {
     available: () => true,
@@ -142,6 +144,66 @@ describe('McpServerService', () => {
     const updated = mcpServerService.updateToolAccess(server.id, { ...change, value: null })
     expect(updated.toolSettings?.read).toBeUndefined()
     expect(mcpToolService.resolveExternal(updated, { name: 'read' }).autoApprove).toBe(false)
+  })
+
+  it('persists bulk access atomically, including overrides and future tools', async () => {
+    const server = mcpServerService.create({
+      name: 'docs',
+      command: 'npx',
+      toolSettings: { 'mcp__docs__*': { autoApprove: false }, read: { enabled: false } }
+    })
+    const patch = mcpServerHandlers['/mcp-servers/:id/tool-access'].PATCH
+    const params = { id: server.id }
+    const bulk = { kind: 'tool-bulk', server: server.name } as const
+    await patch({ params, body: { ...bulk, field: 'autoApprove', value: 'all' } })
+    let saved = mcpServerService.getById(server.id)
+    expect(mcpToolService.resolveExternal(saved, { name: 'read' })).toEqual({ enabled: false, autoApprove: true })
+    await patch({ params, body: { ...bulk, field: 'enabled', value: true } })
+    await patch({ params, body: { ...bulk, field: 'autoApprove', value: 'manual' } })
+    saved = mcpServerService.getById(server.id)
+    expect(mcpToolService.resolveExternal(saved, { name: 'future' })).toEqual({ enabled: true, autoApprove: false })
+    await patch({
+      params,
+      body: { kind: 'tool', server: server.name, name: 'read', field: 'autoApprove', value: true }
+    })
+    saved = mcpServerService.getById(server.id)
+    expect(mcpToolService.resolveExternal(saved, { name: 'read' }).autoApprove).toBe(true)
+    expect(mcpToolService.resolveExternal(saved, { name: 'future' }).autoApprove).toBe(false)
+    await patch({
+      params,
+      body: { kind: 'tool', server: server.name, name: 'read', field: 'autoApprove', value: null }
+    })
+    expect(mcpToolService.resolveExternal(mcpServerService.getById(server.id), { name: 'read' }).autoApprove).toBe(
+      false
+    )
+  })
+
+  it('auto approves only discovered read-only tools, and makes no changes on empty discovery', () => {
+    const server = mcpServerService.create({
+      name: 'docs',
+      command: 'npx',
+      toolSettings: { 'mcp__docs__*': { autoApprove: false }, read: { enabled: false } }
+    })
+    const listTools = vi.fn().mockReturnValue([])
+    MockApplicationUtils.setService('McpCatalogService', { listTools })
+    const change = { kind: 'tool-bulk', server: server.name, field: 'autoApprove', value: 'read-only' } as const
+    try {
+      expect(() => mcpServerService.updateToolAccess(server.id, change)).toThrow()
+      expect(mcpServerService.getById(server.id).toolSettings).toEqual(server.toolSettings)
+      listTools.mockReturnValue([
+        { name: 'read', annotations: { readOnlyHint: true } },
+        { name: 'unknown' },
+        { name: 'contradictory', annotations: { readOnlyHint: true, destructiveHint: true } },
+        { name: 'write', annotations: { readOnlyHint: false } }
+      ])
+      mcpServerService.updateToolAccess(server.id, change)
+      const saved = mcpServerService.getById(server.id)
+      expect(mcpToolService.resolveExternal(saved, { name: 'read' })).toEqual({ enabled: false, autoApprove: true })
+      for (const name of ['unknown', 'contradictory', 'write', 'future'])
+        expect(mcpToolService.resolveExternal(saved, { name }).autoApprove).toBe(false)
+    } finally {
+      MockApplicationUtils.resetServices()
+    }
   })
 
   describe('importMany', () => {

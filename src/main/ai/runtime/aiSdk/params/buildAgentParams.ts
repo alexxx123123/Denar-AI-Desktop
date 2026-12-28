@@ -430,7 +430,14 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     .join(' ')
   const connectorGuidance =
     mcpToolIds.size || mcpResourceServerIds.size
-      ? 'Use the appropriate connected MCP tools for requested account data, not local Git or a public web lookup. Report only verified results and explain actual permission or tool errors.'
+      ? [
+          'Use the appropriate connected MCP tools for requested account data, not local Git or a public web lookup. Report only verified results and explain actual permission or tool errors.',
+          isRepositoryLookup(mcpRoutingQuery(request.messages))
+            ? 'For GitHub repository discovery, use the signed-in account identity to run repository search with user:<login> and the requested name. If that yields no matches, try the owner-only search and filter returned repository names. A profile or repository count alone does not verify a list. Distinguish no matching accessible repositories from missing private-repository permissions or a failed search.'
+            : undefined
+        ]
+          .filter(Boolean)
+          .join(' ')
       : lastUserText && /\b(?:connected|connect)\b.*\b(?:plugin|connector|mcp)\b/i.test(lastUserText)
         ? 'No connected MCP tools are exposed on this turn. Do not infer that an account is disconnected; explain that the needed tool was not available to this request.'
         : undefined
@@ -661,6 +668,36 @@ function canModelConsumeTools(model: Model): boolean {
   return isFunctionCallingModel(model)
 }
 
+function isRepositoryLookup(text?: string): boolean {
+  const query = text?.replace(/\b(?:do not|don't|never)\s+[^.!?]*/gi, '') ?? ''
+  return (
+    /\b(?:github|my|our)\b/i.test(query) &&
+    /\b(?:repos|repositories|repository)\b/i.test(query) &&
+    /\b(?:list|find|show|search)\b/i.test(query) &&
+    !/\b(?:local|on disk|and then|create|update|delete|merge|modify|write|edit|publish|deploy|chart|image|visual|diagram|table)\b/i.test(
+      query
+    )
+  )
+}
+
+function mcpRoutingQuery(messages: BuildAgentParamsInput['request']['messages']): string | undefined {
+  const users = messages?.filter((message) => message.role === 'user') ?? []
+  const text = (message: (typeof users)[number] | undefined) =>
+    message?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(' ')
+  const latest = text(users.at(-1))
+  const previous = text(users.at(-2))
+  // A short verification follow-up may reuse a read lookup, never a previous write request.
+  if (
+    latest &&
+    /^(?:are you (?:sure|usre|suer)|really|double[- ]check|check again|verify (?:that|it|again)|try again)[?! .]*$/i.test(
+      latest.trim()
+    ) &&
+    isRepositoryLookup(previous)
+  )
+    return previous
+  return latest
+}
+
 /**
  * Pre-tool-resolution signals — feed the web-tool routing and are reused by `resolveTools`.
  *
@@ -682,14 +719,13 @@ async function resolveRequestToolSignals(
 }> {
   let mcpIdList = request.mcpToolIds
   if (!mcpIdList) {
-    const lastUser = request.messages?.findLast((message) => message.role === 'user')
     const smartQuery =
       !request.oneShot &&
       !request.utilityTask &&
       request.conversation.topicId &&
       !request.callOverrides?.tools &&
       application.get('PreferenceService').get('chat.smart_auto.enabled') === true
-        ? lastUser?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(' ')
+        ? mcpRoutingQuery(request.messages)
         : undefined
     mcpIdList = smartQuery
       ? await resolveAssistantMcpToolIds(request.assistantId, undefined, smartQuery)
@@ -717,6 +753,11 @@ async function resolveRequestToolSignals(
     // one-shot window cannot send the message a Button fills in.
     genUiEnabled: Boolean(
       !request.omitInlineUi &&
+      !(
+        application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
+        mcpIdList?.length &&
+        isRepositoryLookup(mcpRoutingQuery(request.messages))
+      ) &&
       request.conversation.topicId &&
       !request.oneShot &&
       assistant &&
