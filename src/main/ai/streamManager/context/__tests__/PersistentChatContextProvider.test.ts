@@ -181,6 +181,37 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
       expect(MockMainPreferenceServiceUtils.getPreferenceValue('chat.shared_memory.items')).toContain('otter')
     })
 
+    it.each([
+      { automatic: true, reasoning: 'default' as const, expected: true },
+      { automatic: false, reasoning: 'default' as const, expected: false },
+      { automatic: true, reasoning: 'high' as const, expected: false }
+    ])(
+      'captures only opted-in Smart Auto chat without intercepting the reply ($automatic, $reasoning)',
+      async ({ automatic, reasoning, expected }) => {
+        MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.enabled', true)
+        MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.auto_capture', automatic)
+        MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.items', '[]')
+        const prompt = 'My favourite animal is otter.'
+        const prepared = await provider.prepareDispatch(
+          makeSubscriber(),
+          {
+            trigger: 'submit-message',
+            topicId: 'topic-1',
+            parentAnchorId: 'a1',
+            mentionedModelIds: [MODEL_ID],
+            reasoningEffort: reasoning,
+            userMessageParts: [{ type: 'text', text: prompt }]
+          },
+          { hasLiveStream: false }
+        )
+        expect(prepared.models[0].request.localReply).toBeUndefined()
+        expect(flatten(prepared.models[0].request.messages!).at(-1)).toEqual({ role: 'user', text: prompt })
+        expect(
+          String(MockMainPreferenceServiceUtils.getPreferenceValue('chat.shared_memory.items')).includes('otter')
+        ).toBe(expected)
+      }
+    )
+
     it('projects independent code generation and keeps medium reasoning without tools', async () => {
       vi.mocked(resolveModels).mockReturnValueOnce([
         {

@@ -1,4 +1,4 @@
-import { isStandaloneMemoryCommand } from '@shared/ai/denarMemory'
+import { isAutomaticMemoryStatement, isStandaloneMemoryCommand } from '@shared/ai/denarMemory'
 import {
   isStandaloneWeather,
   isPreviousTextTask,
@@ -61,6 +61,7 @@ function visibleAnswer(row: CompactionRow): CompactionRow | undefined {
 function isBoundedMemoryFact(row: CompactionRow): boolean {
   if (row.role !== 'user' || row.parts.length !== 1 || row.parts[0].type !== 'text') return false
   const text = row.parts[0].text?.trim() ?? ''
+  if (isAutomaticMemoryStatement(text)) return true
   if (!isStandaloneMemoryCommand(text) || text.length > 220) return false
   const fact =
     /^(?:remember|forget)(?: (?:globally|for this project))? that (my [\p{L} -]{1,48} (?:is|are) [^\r\n]+)$/iu.exec(
@@ -330,10 +331,9 @@ export function projectSmartHistory(rows: CompactionRow[], mode: SmartContextMod
       projected.push(row)
       continue
     }
-    const lastTool = row.parts.findLastIndex(isResearchTool)
-    const parts = row.parts.slice(lastTool + 1).filter((part) => part.type === 'text' && part.text?.trim())
-    if (!parts.length) return undefined
-    projected.push({ ...row, parts })
+    const answer = visibleAnswer(row)
+    if (!answer) return undefined
+    projected.push(answer)
   }
   return [...projected, latest]
 }

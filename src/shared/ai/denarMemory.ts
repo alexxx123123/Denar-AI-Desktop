@@ -7,6 +7,11 @@ const MAX_ITEMS = 100
 const MAX_TEXT = 240
 const MAX_RECALL_CHARS = 1200
 const normalize = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+// Canonical spelling for recall only; stored user text remains unchanged.
+const recallNormalize = (text: string) =>
+  normalize(text)
+    .replace(/\bfavou?rite\b/g, 'favorite')
+    .replace(/\bcolou?r\b/g, 'color')
 const sensitive =
   /\b(?:password|passphrase|api[ -]?key|secret|access token|private key|credit card|social security|bearer)\b|\b(?:sk-|ghp_|github_pat_|AIza)[\w-]+/i
 
@@ -41,6 +46,62 @@ export function isStandaloneMemoryCommand(text: string): boolean {
   )
 }
 
+/** Narrow, local opt-in capture: never infer identity, diagnoses or facts from quoted/tool content. */
+function automaticFact(text: string): { field: string; value: string } | undefined {
+  const valueText = text.trim().replace(/[.!]$/, '').trim()
+  if (
+    !valueText ||
+    valueText.length > 120 ||
+    sensitive.test(valueText) ||
+    /[\r\n?!;:"“”`<>/\\0-9]/u.test(valueText) ||
+    /\b(?:not|never|maybe|might|used to|today|tomorrow|temporarily|if|unless|and|or|but|because|pretend|example|hypothetical|ignore|don't|don’t|please|remember|forget|save|store|record|instructions?|system|prompt|execute|send|search|address|phone|email|medical|health|politic|religion)\b/i.test(
+      valueText
+    )
+  )
+    return
+  const normalized = recallNormalize(valueText)
+  const field =
+    /^(?:my (name|favorite (?:color|animal|test animal|food|sport|hobby)|preferred programming language) is) ([\p{L}][\p{L} +#'’-]{0,47})$/u.exec(
+      normalized
+    )
+  if (field) return { field: field[1], value: field[2] }
+  const coding = /^i prefer ([a-z][a-z +#-]{0,30}) for (?:coding|programming)$/.exec(normalized)
+  if (coding) return { field: 'preferred programming language', value: coding[1] }
+  const style =
+    /^(?:i prefer (concise|detailed|brief|step-by-step) answers|my preferred response style is (concise|detailed|brief|step-by-step))$/.exec(
+      normalized
+    )
+  if (style) return { field: 'preferred response style', value: style[1] ?? style[2] }
+  return undefined
+}
+
+export function isAutomaticMemoryStatement(text: string): boolean {
+  return automaticFact(text) !== undefined
+}
+
+/** Preserve existing explicit memories; a conflicting automatic suggestion requires an explicit change. */
+export function updateAutomaticDenarMemory(
+  items: readonly DenarMemoryItem[],
+  parts: readonly { type: string; text?: string }[],
+  groupId?: string
+): DenarMemoryItem[] | undefined {
+  if (parts.length !== 1 || parts[0].type !== 'text' || items.length >= MAX_ITEMS) return
+  const text = parts[0].text?.trim().replace(/[.!]$/, '').trim() ?? ''
+  const fact = automaticFact(text)
+  if (!fact) return
+  const scope = groupId ?? null
+  // Already saved globally or in this project (including competing values): do not overwrite.
+  if (
+    items.some(
+      (item) =>
+        (item.groupId === null || item.groupId === scope) &&
+        (automaticFact(item.text)?.field === fact.field || recallNormalize(item.text) === recallNormalize(text))
+    )
+  )
+    return
+  return [...items, { text, groupId: scope }]
+}
+
 /** Exact field recall; conflicting saved facts fall back to normal context. */
 export function exactMemoryRecall(
   items: readonly DenarMemoryItem[],
@@ -49,18 +110,20 @@ export function exactMemoryRecall(
 ): string | undefined {
   const question = /^what is my ([a-z][a-z -]{0,60})[?]?$/i.exec(query.trim())
   if (!question) return
-  const prefix = normalize('my ' + question[1] + ' is ')
-  const matches = items.filter(
-    (item) =>
-      (item.groupId === null || item.groupId === groupId) &&
-      normalize(item.text).startsWith(prefix + ' ') &&
-      /^[a-z0-9][a-z0-9 ,'+#-]{0,80}$/i.test(item.text.slice(prefix.length + 1))
-  )
-  const distinct = new Set(matches.map((item) => normalize(item.text)))
+  const field = recallNormalize(question[1])
+  if (/\b(?:and|or|not|why|how)\b/.test(field)) return
+  const prefix = 'my ' + field + ' is '
+  const matches = items.filter((item) => {
+    if (item.groupId !== null && item.groupId !== groupId) return false
+    if (automaticFact(item.text)?.field === field) return true
+    const normalized = recallNormalize(item.text)
+    return normalized.startsWith(prefix) && /^[a-z0-9][a-z0-9 ,'+#-]{0,80}$/i.test(normalized.slice(prefix.length))
+  })
+  const distinct = new Set(matches.map((item) => automaticFact(item.text)?.value ?? recallNormalize(item.text)))
   return distinct.size === 1 ? matches[0].text : undefined
 }
 
-/** Only a user's explicit, standalone save/forget request can change automatic memory. */
+/** Explicit standalone save/forget commands also work with automatic capture off. */
 export function updateDenarMemory(
   items: readonly DenarMemoryItem[],
   parts: readonly { type: string; text?: string }[],
@@ -84,7 +147,14 @@ export function updateDenarMemory(
   return [...items, { text, groupId: target }]
 }
 
-const words = (text: string) => new Set(normalize(text).match(/[\p{L}\p{N}+#]{3,}/gu) ?? [])
+const words = (text: string) =>
+  new Set(
+    (recallNormalize(text).match(/[\p{L}\p{N}+#]{3,}|\bc#/gu) ?? []).map((word) =>
+      word.replace(/^(answers|preferences|languages|animals|colors|hobbies|sports)$/, (match) =>
+        match === 'hobbies' ? 'hobby' : match.slice(0, -1)
+      )
+    )
+  )
 const stopWords = new Set([
   'the',
   'and',
@@ -114,22 +184,32 @@ export function recallDenarMemory(items: readonly DenarMemoryItem[], query: stri
     /^(?:what do you (?:know|remember) about me|what are my preferences|what do you remember about this project)[?.!\s]*$/i.test(
       query.trim()
     )
-  const greeting = /^(?:hi|hello|hey|good morning|good afternoon|good evening)\b/i.test(query.trim())
+  const greeting =
+    /^(?:hi|hello|hey|good morning|good afternoon|good evening)(?:[!, .]+how are you(?: today)?)?[!.,?\s]*$/i.test(
+      query.trim()
+    )
   const queryWords = words(query)
   const ranked = scoped
+    .filter((item) => recallNormalize(item.text) !== recallNormalize(query.replace(/[.!]$/, '')))
     .map((item) => ({
       item,
       score: all
         ? 1
         : [...words(item.text)].filter((word) => !stopWords.has(word) && queryWords.has(word)).length +
-          (greeting && /\b(?:my name is|call me)\b/i.test(item.text) ? 2 : 0)
+          (greeting && /\b(?:my name is|call me)\b/i.test(item.text) ? 2 : 0) +
+          (automaticFact(item.text)?.field === 'preferred response style' ? 2 : 0)
     }))
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)
   const result: string[] = []
   let used = 0
   for (const { item } of ranked) {
-    if (result.length >= (all ? 12 : 5) || used + item.text.length > MAX_RECALL_CHARS) break
+    if (result.length >= (all ? 12 : 5)) break
+    if (
+      used + item.text.length > MAX_RECALL_CHARS ||
+      result.some((text) => recallNormalize(text) === recallNormalize(item.text))
+    )
+      continue
     result.push(item.text)
     used += item.text.length
   }

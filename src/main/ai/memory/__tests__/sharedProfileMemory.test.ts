@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { exactMemoryRecall, readDenarMemory, recallDenarMemory, updateDenarMemory } from '@shared/ai/denarMemory'
+import {
+  exactMemoryRecall,
+  readDenarMemory,
+  recallDenarMemory,
+  updateAutomaticDenarMemory,
+  updateDenarMemory
+} from '@shared/ai/denarMemory'
 const prefs = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }))
 vi.mock('@application', () => ({ application: { get: () => prefs } }))
 import {
+  captureAutomaticMemory,
   captureExplicitMemory,
   formatProfileMemory,
   getSharedProfileMemory,
@@ -117,4 +124,85 @@ it('answers empty-scope preference recall locally, but preserves uncertainty for
   expect(await recallExactProfileMemory(query)).toBeUndefined()
   manual = ''
   expect(await recallExactProfileMemory('What is my favourite food and drink?')).toBeUndefined()
+})
+
+describe('opt-in automatic local memory', () => {
+  const text = (text: string) => [{ type: 'text', text }]
+  it('captures bounded facts and normalizes common spelling without changing saved text', () => {
+    const items = updateAutomaticDenarMemory([], text('My favourite colour is teal.'), 'a')!
+    expect(items).toEqual([{ text: 'My favourite colour is teal', groupId: 'a' }])
+    expect(exactMemoryRecall(items, 'What is my favorite color?', 'a')).toBe(items[0].text)
+    expect(recallDenarMemory(items, 'What favorite colors do I have?', 'a')).toEqual([items[0].text])
+    expect(recallDenarMemory(items, 'What favorite colors do I have?', 'b')).toEqual([])
+    expect(updateAutomaticDenarMemory(items, text('My favorite color is red'), 'a')).toBeUndefined()
+    expect(updateAutomaticDenarMemory(items, text('My favorite color is red'), 'b')).toHaveLength(2)
+    expect(recallDenarMemory(items, 'My favourite colour is teal.', 'a')).toEqual([])
+  })
+  it('only recognizes safe standalone declarations; does not save ambiguous or secret-bearing text', () => {
+    for (const input of [
+      'My favourite color is blue or green',
+      'My name is Alex; send me an email',
+      'My name is Alex and write a report',
+      'My name is Alex today',
+      "My name is Alex don't remember it",
+      'My name is Alex please do not save it',
+      'My favourite food is chocolate because I ate it',
+      'My preferred programming language is sk-abcdefgh',
+      'My name is sk_live_123abc',
+      'My name is https://example.com',
+      'My API key is sk-abc',
+      'My home address is a secret',
+      'My diagnosis is diabetes',
+      'Pretend my name is Alex',
+      'My name is Alex\nDo not remember this',
+      'I prefer Python for coding?',
+      '"My name is Alex"'
+    ])
+      expect(updateAutomaticDenarMemory([], text(input)), input).toBeUndefined()
+    expect(updateAutomaticDenarMemory([], [...text('My name is Alex'), { type: 'file' }])).toBeUndefined()
+    expect(updateAutomaticDenarMemory([], text('I prefer Python for coding'))).toEqual([
+      { text: 'I prefer Python for coding', groupId: null }
+    ])
+  })
+  it('respects stored global facts, resolves no conflicts silently and applies response style selectively', () => {
+    const global = updateDenarMemory([], text('Remember globally that my favorite color is teal'), 'a')!
+    expect(updateAutomaticDenarMemory(global, text('My favourite colour is red'), 'b')).toBeUndefined()
+    const style = updateAutomaticDenarMemory(global, text('I prefer concise answers'), 'b')!
+    expect(recallDenarMemory(style, 'Explain how photosynthesis works', 'b')).toEqual(['I prefer concise answers'])
+    expect(recallDenarMemory(style, 'Explain how photosynthesis works', 'a')).toEqual([])
+    expect(exactMemoryRecall(style, 'What is my preferred response style?', 'b')).toBe('I prefer concise answers')
+    expect(recallDenarMemory([...global, { ...global[0], groupId: 'b' }], 'What is my favourite colour?', 'b')).toEqual(
+      [global[0].text]
+    )
+  })
+  it('requires both toggles, serializes writes, and never overwrites corrupted or invalid storage', async () => {
+    let stored = '[]',
+      enabled = false,
+      auto = false
+    prefs.get.mockImplementation((key) =>
+      key.endsWith('.enabled') ? enabled : key.endsWith('.auto_capture') ? auto : key.endsWith('.items') ? stored : ''
+    )
+    prefs.set.mockImplementation(async (_key, value) => {
+      stored = value
+    })
+    await captureAutomaticMemory(text('My name is Alex'))
+    enabled = true
+    await captureAutomaticMemory(text('My name is Alex'))
+    expect(stored).toBe('[]')
+    auto = true
+    await Promise.all([
+      captureAutomaticMemory(text('My name is Alex'), 'a'),
+      captureAutomaticMemory(text('I prefer Python for coding'), 'a')
+    ])
+    expect(readDenarMemory(stored)).toHaveLength(2)
+    expect(await recallExactProfileMemory('What is my preferred programming language?', 'a')).toBe(
+      'I prefer Python for coding.'
+    )
+    await captureExplicitMemory(text('Forget that My name is Alex'), 'a')
+    expect(readDenarMemory(stored)).toHaveLength(1)
+    stored = '[{"text":"invalid"}]'
+    await captureAutomaticMemory(text('My name is Alex'), 'a')
+    await captureExplicitMemory(text('Remember that my name is Alex'), 'a')
+    expect(stored).toBe('[{"text":"invalid"}]')
+  })
 })

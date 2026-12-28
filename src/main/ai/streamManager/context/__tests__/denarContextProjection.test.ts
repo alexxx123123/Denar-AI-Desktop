@@ -255,3 +255,37 @@ it('projects misspelled weather questions without rewriting the original or drop
   expect(JSON.stringify(rows)).toBe(before)
   expect(projectSmartHistory([user('directive', 'Always answer in Celsius'), ...rows], 'standalone')).toBeUndefined()
 })
+
+it('retains naturally stated durable facts without bringing back old web traces', () => {
+  const fact = user('f1', 'My favourite animal is otter.')
+  const ack: CompactionRow = { id: 'f2', role: 'assistant', parts: [{ type: 'text', text: 'Noted.' }] }
+  const latest = user('new', 'Calculate 2 + 3')
+  expect(
+    projectSmartHistory([fact, ack, user('u1', 'Compare Samsung phones'), research, latest], 'standalone')
+  ).toEqual([fact, ack, latest])
+})
+
+it('retains rendered comparison data in an ordinary text follow-up without replaying raw tool output', () => {
+  const question = user('u1', 'Compare Samsung phones')
+  const answer: CompactionRow = {
+    id: 'a1',
+    role: 'assistant',
+    parts: [
+      { type: 'tool-web_search', state: 'output-available', output: 'large raw browser data '.repeat(5000) },
+      {
+        type: 'tool-render_ui',
+        state: 'output-available',
+        input: { elements: [{ type: 'Metric', label: 'S25 Ultra', value: '5000 mAh' }] }
+      },
+      { type: 'text', text: 'The S25 Ultra is the newer phone.' }
+    ]
+  }
+  const latest = user('u2', 'Going back to the Samsung phones, which has the best camera and why?')
+  const rows = [question, answer, latest]
+  const before = JSON.stringify(rows)
+  const projected = projectSmartHistory(rows, 'text-followup')
+  expect(JSON.stringify(projected)).toContain('5000 mAh')
+  expect(JSON.stringify(projected)).not.toContain('large raw browser data')
+  expect(JSON.stringify(rows)).toBe(before)
+  expect(JSON.stringify(projected).length).toBeLessThan(before.length / 100)
+})

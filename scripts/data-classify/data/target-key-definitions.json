@@ -6,6 +6,13 @@
   },
   "definitions": [
     {
+      "targetKey": "topic.naming.enabled",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Keep AI-generated titles opt-in to avoid extra API requests"
+    },
+    {
       "targetKey": "chat.smart_auto.enabled",
       "type": "boolean",
       "defaultValue": true,
@@ -25,6 +32,13 @@
       "defaultValue": false,
       "status": "classified",
       "description": "Block new normal chat submits at recorded daily token threshold"
+    },
+    {
+      "targetKey": "chat.shared_memory.auto_capture",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Opt-in local capture of narrow durable first-person facts in Smart Auto chat"
     },
     {
       "targetKey": "chat.shared_memory.items",

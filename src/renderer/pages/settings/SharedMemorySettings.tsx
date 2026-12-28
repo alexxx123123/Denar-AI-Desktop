@@ -8,6 +8,7 @@ import { readDenarMemory } from '@shared/ai/denarMemory'
 export function SharedMemorySettings() {
   const { t } = useTranslation()
   const [enabled, setEnabled] = usePreference('chat.shared_memory.enabled')
+  const [autoCapture, setAutoCapture] = usePreference('chat.shared_memory.auto_capture')
   const [memory, setMemory] = usePreference('chat.shared_memory.text')
   const [itemsRaw, setItemsRaw] = usePreference('chat.shared_memory.items')
   const items = useMemo(() => readDenarMemory(itemsRaw), [itemsRaw])
@@ -29,6 +30,18 @@ export function SharedMemorySettings() {
         <Switch checked={enabled} onCheckedChange={(value) => void setEnabled(value)} />
       </div>
       <p className="text-sm text-muted-foreground">{t('denar.memory.description')}</p>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h3 className="font-medium text-sm">{t('denar.memory.auto_capture')}</h3>
+          <p className="text-xs text-muted-foreground">{t('denar.memory.auto_capture_hint')}</p>
+        </div>
+        <Switch
+          checked={enabled && autoCapture}
+          disabled={!enabled}
+          aria-label={t('denar.memory.auto_capture')}
+          onCheckedChange={(value) => void setAutoCapture(value)}
+        />
+      </div>
       <textarea
         aria-label={t('denar.memory.title')}
         className="min-h-32 w-full rounded-md border border-border bg-background p-3 text-sm"

@@ -1,9 +1,11 @@
 import { application } from '@application'
 import {
   exactMemoryRecall,
+  isAutomaticMemoryStatement,
   isStandaloneMemoryCommand,
   readDenarMemory,
   recallDenarMemory,
+  updateAutomaticDenarMemory,
   updateDenarMemory
 } from '@shared/ai/denarMemory'
 
@@ -66,7 +68,10 @@ export async function captureExplicitMemory(
   const write = pendingMemoryWrite.then(async () => {
     const prefs = application.get('PreferenceService')
     if (!prefs.get('chat.shared_memory.enabled')) return 'Shared memory is disabled. Nothing was changed.'
-    const items = readDenarMemory(prefs.get('chat.shared_memory.items'))
+    const raw = prefs.get('chat.shared_memory.items')
+    const items = readDenarMemory(raw)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length !== items.length) throw new Error('Invalid saved memory')
     const next = updateDenarMemory(items, parts, groupId)
     if (!next)
       return 'No saved memory changed. It may already be saved, not exist in this scope, or be unsuitable for memory.'
@@ -84,6 +89,26 @@ export async function captureExplicitMemory(
   } catch {
     return 'Could not update shared memory. Check your memory settings.'
   }
+}
+
+/** Only persistent normal-chat submits call this opt-in path. Never run an AI extractor. */
+export async function captureAutomaticMemory(
+  parts: readonly { type: string; text?: string }[],
+  groupId?: string
+): Promise<void> {
+  if (parts.length !== 1 || parts[0].type !== 'text' || !isAutomaticMemoryStatement(parts[0].text ?? '')) return
+  const write = pendingMemoryWrite.then(async () => {
+    const prefs = application.get('PreferenceService')
+    if (!prefs.get('chat.shared_memory.enabled') || !prefs.get('chat.shared_memory.auto_capture')) return
+    const raw = prefs.get('chat.shared_memory.items')
+    const items = readDenarMemory(raw)
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length !== items.length) return
+    const next = updateAutomaticDenarMemory(items, parts, groupId)
+    if (next) await prefs.set('chat.shared_memory.items', JSON.stringify(next))
+  })
+  pendingMemoryWrite = write.catch(() => undefined)
+  await pendingMemoryWrite
 }
 
 export async function recallExactProfileMemory(query: string, groupId?: string): Promise<string | undefined> {

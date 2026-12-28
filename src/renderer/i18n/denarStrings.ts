@@ -84,6 +84,9 @@ export const denarStrings = {
     'Optional profile-wide memory for chats and agents. Saved locally and included in profile backups. Enabled memory can be sent to the selected model, including agent tasks. For standalone arithmetic, Smart Auto can omit clearly unrelated profile facts while preserving instructions. Do not put passwords, API keys, or sensitive data here.',
   'denar.memory.placeholder': 'Add durable preferences, facts and instructions you want Denar to remember.',
   'denar.memory.save': 'Save memory',
+  'denar.memory.auto_capture': 'Automatically save simple preferences',
+  'denar.memory.auto_capture_hint':
+    'Optional. In normal Smart Auto chats, Denar can save a directly stated name, favourite, coding preference or answer style locally without a separate AI request. Review or delete saved facts below. Other chats, files and tool output are not automatically scanned.',
   'denar.memory.saved_items': 'Saved chat memories',
   'denar.memory.capture_hint':
     'Say “Remember that …” in chat to save a fact. In a folder, it stays in that folder; say “Remember globally that …” to share across folders. Delete saved facts here. Never save secrets. Recall uses local keyword matching.',
