@@ -32,6 +32,8 @@ import { getProviderById, getProviderForCapability, isPermanentWebSearchConfigEr
 import { mergeHeaders } from '@main/utils/http'
 import { FS_READ_TOOL_NAME } from '@shared/ai/builtinTools'
 import type { CompactionSink } from '@shared/ai/compaction'
+import { detectDenarReadIntegration } from '@shared/ai/denarIntegrationCatalog'
+import type { DenarMemoryMatchReason } from '@shared/ai/denarMemory'
 import { isStandaloneArithmetic, isExplicitVisualOnly, isStandaloneWeather } from '@shared/ai/denarSmartPolicy'
 import type { WebSearchCapability } from '@shared/data/preference/preferenceTypes'
 import { isCodexProviderId } from '@shared/data/presets/codex'
@@ -149,6 +151,8 @@ export interface BuiltAgentParams {
   tools: ToolSet | undefined
   plugins: AiPlugin<any, any>[]
   system: string | undefined
+  denarMemoryText?: string
+  denarMemoryMatches?: DenarMemoryMatchReason[]
   options: AgentOptions
   /** Hook contributions from features — caller composes with its own internal hooks. */
   hookParts: ReadonlyArray<Partial<AgentLoopHooks>>
@@ -434,6 +438,18 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             citableTools,
             webSearchEnabled: finalWebToolRoutes.webSearch !== 'none',
             mcpInstructions,
+            reportTaskOutcome: Boolean(
+              request.conversation.topicId &&
+              !request.utilityTask &&
+              !request.oneShot &&
+              (finalWebToolRoutes.webSearch !== 'none' ||
+                Object.keys(tools ?? {}).some((name) => name !== GEN_UI_TOOL_NAME) ||
+                detectDenarReadIntegration(
+                  request.messages
+                    ?.findLast((message) => message.role === 'user')
+                    ?.parts.find((part) => part.type === 'text')?.text ?? ''
+                ))
+            ),
             draftPresentation: request.draftPresentation,
             compactInlineUi: request.compactInlineUi,
             smartPublicLookup: request.smartPublicLookup,
@@ -444,6 +460,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
           })
   // Only the application's own persistent chat receives profile memory; never probes or API callers.
   let sharedMemory = ''
+  const denarMemoryMatches: DenarMemoryMatchReason[] = []
   if (
     request.contextOwner !== 'caller' &&
     !request.utilityTask &&
@@ -461,7 +478,8 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
         sharedMemory = getSharedProfileMemory(
           request.omitInlineUi === true && lastUser !== undefined && isStandaloneArithmetic(lastUser.parts),
           lastUser?.parts.length === 1 && lastUser.parts[0].type === 'text' ? lastUser.parts[0].text : '',
-          topic.groupId
+          topic.groupId,
+          (reason) => denarMemoryMatches.push(reason)
         )
       }
     } catch {
@@ -552,6 +570,8 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       providerErrorBoundaryPlugin
     ],
     system: completeSystem,
+    denarMemoryText: sharedMemory,
+    denarMemoryMatches,
     options,
     hookParts,
     nativeFileSupport,
@@ -649,7 +669,23 @@ async function resolveRequestToolSignals(
 }> {
   let mcpIdList = request.mcpToolIds
   if (!mcpIdList && request.assistantId) {
-    mcpIdList = await resolveAssistantMcpToolIds(request.assistantId)
+    const initial =
+      request.messages?.length === 1 && request.messages[0].role === 'user' ? request.messages[0].parts : undefined
+    const preferredIntegration =
+      initial?.length === 1 &&
+      initial[0].type === 'text' &&
+      !request.oneShot &&
+      !request.utilityTask &&
+      request.conversation.topicId &&
+      !assistant?.prompt?.trim() &&
+      !assistant?.knowledgeBaseIds?.length &&
+      !request.callOverrides?.tools
+        ? detectDenarReadIntegration(initial[0].text)
+        : undefined
+    mcpIdList =
+      preferredIntegration && application.get('PreferenceService').get('chat.smart_auto.enabled') === true
+        ? await resolveAssistantMcpToolIds(request.assistantId, preferredIntegration)
+        : await resolveAssistantMcpToolIds(request.assistantId)
   }
   return {
     mcpToolIds: new Set(mcpIdList ?? []),

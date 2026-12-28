@@ -1584,6 +1584,7 @@ export class MessageService {
       const stats: MessageStats | null = row.stats ? { ...row.stats } : null
       if (stats) {
         delete stats.runtimeTiming
+        delete stats.denarInputSteps
         delete stats.contextTokens
         delete stats.timeFirstTokenMs
         delete stats.timeCompletionMs

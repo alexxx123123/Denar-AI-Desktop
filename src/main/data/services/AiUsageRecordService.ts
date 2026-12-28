@@ -2035,6 +2035,7 @@ export function mergeMessageRuntimeStats(
     delete merged.timeCompletionMs
     delete merged.timeThinkingMs
   }
+  if (incoming?.denarInputSteps) merged.denarInputSteps = incoming.denarInputSteps
   if (incoming?.contextTokens !== undefined) {
     merged.contextTokens = incoming.contextTokens
   }
@@ -2055,6 +2056,7 @@ export function mergeMessageUsageProjection(
   const normalizedMessageOwned: MessageOwnedStats = messageOwned.runtimeTiming
     ? {
         runtimeTiming: messageOwned.runtimeTiming,
+        ...(messageOwned.denarInputSteps ? { denarInputSteps: messageOwned.denarInputSteps } : {}),
         ...(messageOwned.contextTokens !== undefined ? { contextTokens: messageOwned.contextTokens } : {})
       }
     : messageOwned

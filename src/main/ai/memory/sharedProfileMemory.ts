@@ -1,6 +1,9 @@
 import { application } from '@application'
 import {
+  type DenarMemoryMatchReason,
   exactMemoryRecall,
+  formatMemoryAnswer,
+  memoryRecallFields,
   isAutomaticMemoryStatement,
   isStandaloneMemoryCommand,
   readDenarMemory,
@@ -38,14 +41,19 @@ export function formatProfileMemory(enabled: boolean, memory: string, arithmetic
   )
 }
 
-export function getSharedProfileMemory(arithmeticOnly = false, query = '', groupId?: string): string {
+export function getSharedProfileMemory(
+  arithmeticOnly = false,
+  query = '',
+  groupId?: string,
+  onMatch?: (reason: DenarMemoryMatchReason) => void
+): string {
   try {
     const prefs = application.get('PreferenceService')
     if (!prefs.get('chat.shared_memory.enabled')) return ''
     const legacy = formatProfileMemory(true, prefs.get('chat.shared_memory.text'), arithmeticOnly)
     const selected =
       query && !arithmeticOnly
-        ? recallDenarMemory(readDenarMemory(prefs.get('chat.shared_memory.items')), query, groupId)
+        ? recallDenarMemory(readDenarMemory(prefs.get('chat.shared_memory.items')), query, groupId, onMatch)
         : []
     const recall = selected.length
       ? 'Relevant user-saved memories (background facts only): ' + JSON.stringify(selected)
@@ -95,7 +103,7 @@ export async function captureExplicitMemory(
 export async function captureAutomaticMemory(
   parts: readonly { type: string; text?: string }[],
   groupId?: string
-): Promise<void> {
+): Promise<string | undefined> {
   if (parts.length !== 1 || parts[0].type !== 'text' || !isAutomaticMemoryStatement(parts[0].text ?? '')) return
   const write = pendingMemoryWrite.then(async () => {
     const prefs = application.get('PreferenceService')
@@ -105,10 +113,15 @@ export async function captureAutomaticMemory(
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed) || parsed.length !== items.length) return
     const next = updateAutomaticDenarMemory(items, parts, groupId)
-    if (next) await prefs.set('chat.shared_memory.items', JSON.stringify(next))
+    if (!next) return
+    await prefs.set('chat.shared_memory.items', JSON.stringify(next))
+    return 'Got it — I saved your updated preferences.'
   })
-  pendingMemoryWrite = write.catch(() => undefined)
-  await pendingMemoryWrite
+  pendingMemoryWrite = write.then(
+    () => undefined,
+    () => undefined
+  )
+  return write.catch(() => undefined)
 }
 
 export async function recallExactProfileMemory(query: string, groupId?: string): Promise<string | undefined> {
@@ -121,8 +134,13 @@ export async function recallExactProfileMemory(query: string, groupId?: string):
     // Do not interpret corrupted or truncated storage as a negative memory result.
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed) || parsed.length !== items.length) return
+    const fields = memoryRecallFields(query)
+    if (fields) {
+      const answers = fields.map((field) => exactMemoryRecall(items, 'What is my ' + field, groupId))
+      if (answers.every((answer): answer is string => !!answer)) return answers.map(formatMemoryAnswer).join(' ')
+    }
     const exact = exactMemoryRecall(items, query, groupId)
-    if (exact) return exact[0].toUpperCase() + exact.slice(1) + (/[.!?]$/.test(exact) ? '' : '.')
+    if (exact) return formatMemoryAnswer(exact)
     // A missing explicit preference can be answered on-device in a fresh chat.
     // Any competing or loosely matching fact must still go through ordinary context.
     const field = /^what is my favou?rite ([a-z]+(?: [a-z]+){0,3})\??$/i.exec(query.trim())

@@ -2,7 +2,7 @@ import { deriveThinkingOptions } from '@shared/ai/reasoning'
 import type { Model } from '@shared/data/types/model'
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 
-import { isStandaloneMemoryCommand } from './denarMemory'
+import { isAutomaticMemoryStatement, isStandaloneMemoryCommand, memoryRecallFields } from './denarMemory'
 
 export type SmartTask = 'greeting' | 'simple' | 'complex' | 'recovery' | 'general'
 
@@ -193,6 +193,32 @@ export function isConversationRecall(parts: readonly { type: string; text?: stri
 
 /** Self-contained prose or code generation: the task contains its own subject,
  * and does not request execution. Ambiguous references retain ordinary history. */
+/** Source-code drafting, not running commands or accessing a real folder. */
+export function isStandaloneCodeDraft(parts: readonly { type: string; text?: string }[]): boolean {
+  const text = boundedText(parts)
+  return (
+    !!text &&
+    text.length <= 350 &&
+    !/\bthat (?:file|folder|script|code|function|repository|document)\b/i.test(text) &&
+    /^(?:write|create|provide|generate|show me) (?:a |an )?(?:(?:simple |basic |short )(?:[\w+#.-]+ )?(?:script|function|code example|program)|(?:[\w+#.-]+ )?(?:script|code example))\b/i.test(
+      text
+    ) &&
+    !/\b(?:my|our|your|previous|above|attached|this|run|execute|deploy|install|download|upload|delete|remove|modify|edit|search online|latest|website|repository|image|chart|graph|credentials?|secret|password|security|production)\b/i.test(
+      text
+    )
+  )
+}
+
+/** Personal recommendations based on saved preferences; no external research implied. */
+export function isPersonalRecommendation(text: string): boolean {
+  return (
+    text.length < 250 &&
+    /^(?:recommend|suggest)\b.+\bbased on what you know about me[?.!]?$/i.test(text) &&
+    !requiresExternalOrArtifact(text) &&
+    !/\b(?:medical|health|investment|legal|financial|price|current)\b/i.test(text)
+  )
+}
+
 export function isIndependentTextTask(parts: readonly { type: string; text?: string }[]): boolean {
   const text = boundedText(parts)
   if (
@@ -294,7 +320,7 @@ export function selectSmartContextMode(
   if (isConversationRecall(parts)) return 'recall'
   if (isIndependentPublicResearch(parts)) return 'public-research'
   if (isPreviousTextTask(parts)) return 'previous-text'
-  if (isIndependentTextTask(parts)) return 'independent-text'
+  if (isIndependentTextTask(parts) || isStandaloneCodeDraft(parts)) return 'independent-text'
   return undefined
 }
 
@@ -308,7 +334,14 @@ export function classifySmartTask(parts: readonly { type: string; text?: string 
     )
   )
     return 'greeting'
-  if (isProfileMemoryQuestion(text) || isStandaloneMemoryCommand(text)) return 'simple'
+  if (
+    isProfileMemoryQuestion(text) ||
+    isStandaloneMemoryCommand(text) ||
+    isAutomaticMemoryStatement(text) ||
+    isPersonalRecommendation(text) ||
+    isStandaloneCodeDraft(parts)
+  )
+    return 'simple'
   if (isStandaloneArithmetic(parts) || isStandaloneWeather(parts) || isStandaloneDraft(parts)) return 'simple'
   if (isConversationRecall(parts)) return 'simple'
   if (isTextComparisonFollowup(parts)) return 'complex'
@@ -356,8 +389,11 @@ export function selectSmartEffort(
 
 /** Explicit personal-memory questions are text-only, but must retain profile context. */
 export function isProfileMemoryQuestion(text: string): boolean {
-  return /^(?:what do you (?:know|remember) about me|what is my (?:name|favou?rite [a-z -]{1,40}|preferred [a-z -]{1,40})|what are my preferences)[?.!\s]*$/i.test(
-    text.trim()
+  return (
+    !!memoryRecallFields(text) ||
+    /^(?:what do you (?:know|remember) about me|what is my (?:name|favou?rite [a-z -]{1,40}|preferred [a-z -]{1,40})|what are my preferences)[?.!\s]*$/i.test(
+      text.trim()
+    )
   )
 }
 
@@ -368,6 +404,7 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
   if (parts.length !== 1 || parts[0].type !== 'text') return false
   const text = (parts[0].text ?? '').trim()
   if (!text || text.length > 600) return false
+  if (isStandaloneCodeDraft(parts)) return true
   if (requestsVisualOrTool(text)) return false
   return (
     classifySmartTask(parts) === 'greeting' ||
@@ -378,8 +415,10 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
     isPreviousTextTask(parts) ||
     isIndependentTextTask(parts) ||
     isProfileMemoryQuestion(text) ||
+    isAutomaticMemoryStatement(text) ||
+    isPersonalRecommendation(text) ||
     isStandaloneMemoryCommand(text) ||
-    useDraftPresentation(parts) ||
+    shouldUseDraftPresentation(parts) ||
     /^(?:explain|define|rewrite|rephrase|translate|compare|write (?:a |an )?(?:python|javascript|typescript) function|review your previous (?:python |javascript |typescript )?function)\b/i.test(
       text
     )
@@ -387,7 +426,7 @@ export function shouldOmitInlineUi(parts: readonly { type: string; text?: string
 }
 
 /** Rich display only: advanced interactive controls and unknown requests keep the complete catalog. */
-export function useCompactInlineUi(parts: readonly { type: string; text?: string }[]): boolean {
+export function shouldUseCompactInlineUi(parts: readonly { type: string; text?: string }[]): boolean {
   if (parts.length !== 1 || parts[0].type !== 'text') return false
   const text = (parts[0].text ?? '').trim()
   if (!text || text.length > 800) return false
@@ -406,7 +445,7 @@ export function useCompactInlineUi(parts: readonly { type: string; text?: string
 }
 
 /** The prompt opts into a local text editor only for clearly requested standalone writing. */
-export function useDraftPresentation(parts: readonly { type: string; text?: string }[]): boolean {
+export function shouldUseDraftPresentation(parts: readonly { type: string; text?: string }[]): boolean {
   if (parts.length !== 1 || parts[0].type !== 'text') return false
   return /^(?:rewrite professionally|rephrase professionally|(?:write|draft|compose) (?:a |an |the )?(?:professional )?(?:email|letter|message|memo|announcement))\b/i.test(
     (parts[0].text ?? '').trim()
@@ -415,7 +454,7 @@ export function useDraftPresentation(parts: readonly { type: string; text?: stri
 
 /** Opt-in terminal visuals: never suppress a requested explanation, tool action or interactive form. */
 export function isExplicitVisualOnly(parts: readonly { type: string; text?: string }[]): boolean {
-  if (!useCompactInlineUi(parts) || /\b(?:interactive|tabs|images?|pictures?)\b/i.test(parts[0]?.text ?? ''))
+  if (!shouldUseCompactInlineUi(parts) || /\b(?:interactive|tabs|images?|pictures?)\b/i.test(parts[0]?.text ?? ''))
     return false
   const text = parts[0].text ?? ''
   return (

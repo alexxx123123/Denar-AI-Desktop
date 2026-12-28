@@ -13,6 +13,7 @@ import type {
 
 import type { AiPlugin } from '@cherrystudio/ai-core'
 import type { StringKeys } from '@cherrystudio/ai-core/provider'
+import type { DenarMemoryMatchReason } from '@shared/ai/denarMemory'
 import type { EndpointType } from '@shared/data/types/model'
 
 import type { MediaCapabilities } from '../../../messages/messageCapabilities'
@@ -123,6 +124,8 @@ export interface AgentLoopParams<T extends AppProviderKey = AppProviderKey> {
   wrapModel?: WrapLanguageModel
   tools?: ToolSet
   system?: string
+  /** Local diagnostics only; never sent separately to the provider. */
+  denarDiagnostics?: { memoryText: string; memoryMatches?: DenarMemoryMatchReason[] }
   options?: AgentOptions
   /** Independent hook contributors folded by `composeHooks`. */
   hookParts?: ReadonlyArray<Partial<AgentLoopHooks>>

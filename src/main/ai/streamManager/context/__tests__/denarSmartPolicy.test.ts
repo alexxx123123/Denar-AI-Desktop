@@ -11,8 +11,8 @@ import {
   selectSmartContextMode,
   selectSmartEffort,
   shouldOmitInlineUi,
-  useCompactInlineUi,
-  useDraftPresentation
+  shouldUseCompactInlineUi,
+  shouldUseDraftPresentation
 } from '../denarSmartPolicy'
 
 const text = (text: string) => [{ type: 'text', text }]
@@ -92,15 +92,15 @@ describe('Denar local smart routing', () => {
 
 describe('Denar presentation routing', () => {
   it('loads a compact visual catalog for a standalone chart, not normal text or interactive forms', () => {
-    expect(useCompactInlineUi(text('Show a chart of these statistics'))).toBe(true)
-    expect(useCompactInlineUi(text('Make a chart with interactive input controls'))).toBe(false)
-    expect(useCompactInlineUi(text('Show a chart of the attached file'))).toBe(false)
-    expect(useCompactInlineUi(text('Hi'))).toBe(false)
+    expect(shouldUseCompactInlineUi(text('Show a chart of these statistics'))).toBe(true)
+    expect(shouldUseCompactInlineUi(text('Make a chart with interactive input controls'))).toBe(false)
+    expect(shouldUseCompactInlineUi(text('Show a chart of the attached file'))).toBe(false)
+    expect(shouldUseCompactInlineUi(text('Hi'))).toBe(false)
   })
   it('opts into editable drafts only for explicitly requested writing, not code', () => {
-    expect(useDraftPresentation(text('Rewrite professionally: Hi John'))).toBe(true)
-    expect(useDraftPresentation(text('Draft an email to John'))).toBe(true)
-    expect(useDraftPresentation(text('Rewrite this Python function'))).toBe(false)
+    expect(shouldUseDraftPresentation(text('Rewrite professionally: Hi John'))).toBe(true)
+    expect(shouldUseDraftPresentation(text('Draft an email to John'))).toBe(true)
+    expect(shouldUseDraftPresentation(text('Rewrite this Python function'))).toBe(false)
     expect(shouldOmitInlineUi(text('Draft an email to John'))).toBe(true)
   })
 })
@@ -232,8 +232,8 @@ it('routes retrospective weather and standalone public research separately', () 
     'public-research'
   )
   expect(selectSmartContextMode(text('Compare the two phones with specs and pictures'))).not.toBe('public-research')
-  expect(useCompactInlineUi(text('Create a chart with interactive tabs'))).toBe(true)
-  expect(useCompactInlineUi(text('Create a chart with interactive input controls'))).toBe(false)
+  expect(shouldUseCompactInlineUi(text('Create a chart with interactive tabs'))).toBe(true)
+  expect(shouldUseCompactInlineUi(text('Create a chart with interactive input controls'))).toBe(false)
   expect(isExplicitVisualOnly(text('Show an interactive chart only with tabs'))).toBe(false)
 })
 
@@ -272,7 +272,7 @@ describe('V0.3.4 routing regressions', () => {
     )
     expect(selectSmartContextMode(parts)).toBe('public-research')
     expect(shouldOmitInlineUi(parts)).toBe(false)
-    expect(useCompactInlineUi(parts)).toBe(true)
+    expect(shouldUseCompactInlineUi(parts)).toBe(true)
   })
 
   it.each([
@@ -298,7 +298,7 @@ describe('V0.3.4 routing regressions', () => {
   it('keeps full interactive capability for a research request that asks for controls', () => {
     const parts = text('Compare Samsung Galaxy S24 Ultra and S25 Ultra with specifications and interactive sliders')
     expect(shouldOmitInlineUi(parts)).toBe(false)
-    expect(useCompactInlineUi(parts)).toBe(false)
+    expect(shouldUseCompactInlineUi(parts)).toBe(false)
   })
 
   it('recognises misspelled complex intent without forcing a cheap route', () => {
@@ -306,4 +306,24 @@ describe('V0.3.4 routing regressions', () => {
     expect(classifySmartTask(parts)).toBe('complex')
     expect(selectSmartContextMode(parts)).toBeUndefined()
   })
+})
+
+it.each([
+  'Write a simple Python script that lists all PDF files in a folder.',
+  'Write a simple JavaScript script that lists all PDF files in a folder.',
+  'Recommend three animals I might enjoy watching documentaries about, based on what you know about me.',
+  'What is my favourite animal and preferred programming language?'
+])('routes safe text or recall without expensive presentation for %s', (prompt) => {
+  expect(classifySmartTask(text(prompt))).toBe('simple')
+  expect(shouldOmitInlineUi(text(prompt))).toBe(true)
+})
+it('keeps execution, attachment, external and prior-code requests out of the standalone drafting shortcut', () => {
+  for (const prompt of [
+    'Write a script to execute on my PC',
+    'Write a script using the attached file',
+    'Write a script to search online',
+    'Write a script based on your previous answer'
+  ]) {
+    expect(selectSmartContextMode(text(prompt))).not.toBe('independent-text')
+  }
 })

@@ -80,7 +80,33 @@ export const MessageRuntimeTimingSchema = z.strictObject({
 export type MessageRuntimeTiming = z.infer<typeof MessageRuntimeTimingSchema>
 export type MessageRuntimeSpan = MessageRuntimeTiming['spans'][number]
 
+// Local estimates only: no prompt text, credentials, tool arguments or outputs are stored.
+export const DenarInputStepSchema = z.strictObject({
+  step: z.number().int().nonnegative(),
+  tokenizer: z.string().max(80),
+  system: z.number().nonnegative(),
+  memory: z.number().nonnegative(),
+  memoryMatches: z
+    .array(z.enum(['profile', 'keyword', 'coding', 'style', 'greeting']))
+    .max(12)
+    .optional(),
+  user: z.number().nonnegative(),
+  history: z.number().nonnegative(),
+  toolResults: z.number().nonnegative(),
+  media: z.number().nonnegative(),
+  tools: z.number().nonnegative(),
+  messageCount: z.number().int().nonnegative(),
+  offered: z.array(z.string().max(160)).max(100),
+  called: z.array(z.string().max(160)).max(100),
+  reportedInput: z.number().nonnegative().optional(),
+  reportedOutput: z.number().nonnegative().optional(),
+  cacheRead: z.number().nonnegative().optional(),
+  reasoning: z.number().nonnegative().optional()
+})
+export type DenarInputStep = z.infer<typeof DenarInputStepSchema>
+
 export const MessageStatsSchema = z.strictObject({
+  denarInputSteps: z.array(DenarInputStepSchema).max(20).optional(),
   // ── Token usage (AI SDK v6 `LanguageModelUsage` names, minus its
   //    deprecated flat mirrors — the nested breakdowns are the only truth) ──
   inputTokens: z.number().optional(),
@@ -134,7 +160,9 @@ export const MessageStatsSchema = z.strictObject({
   timeThinkingMs: z.number().optional()
 })
 export type MessageStats = z.infer<typeof MessageStatsSchema>
-export type MessageRuntimeStatsInput = Readonly<Pick<MessageStats, 'runtimeTiming' | 'contextTokens'>>
+export type MessageRuntimeStatsInput = Readonly<
+  Pick<MessageStats, 'runtimeTiming' | 'contextTokens' | 'denarInputSteps'>
+>
 
 // ============================================================================
 // Message Data
@@ -153,6 +181,7 @@ export interface AssistantTurnOptions {
     automatic: boolean
     changedModel: boolean
     lean: boolean
+    omittedHistoryMessages?: number
   }
   reasoningEffort?: ReasoningEffortOption
   serviceTier?: ServiceTierSelection
@@ -473,7 +502,9 @@ export const MessageDataSchema = z.custom<MessageData>((value) => {
         !['greeting', 'simple', 'complex', 'recovery', 'general'].includes(route.task) ||
         typeof route.automatic !== 'boolean' ||
         typeof route.changedModel !== 'boolean' ||
-        typeof route.lean !== 'boolean'
+        typeof route.lean !== 'boolean' ||
+        (route.omittedHistoryMessages !== undefined &&
+          (!Number.isSafeInteger(route.omittedHistoryMessages) || route.omittedHistoryMessages < 0))
       )
         return false
     }

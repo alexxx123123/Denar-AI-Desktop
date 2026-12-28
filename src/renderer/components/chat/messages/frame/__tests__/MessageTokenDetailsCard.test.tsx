@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { MessageListItem } from '../../types'
@@ -194,4 +194,45 @@ describe('native-only message details', () => {
     expect(screen.getByTestId('message-metric-speed')).toBeInTheDocument()
     expect(screen.queryByTestId('message-metric-total')).not.toBeInTheDocument()
   })
+})
+
+it('shows estimated components separately from step usage and exports only redacted counts', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(
+    <MessageTokenDetailsCard
+      showMoreDetails
+      message={createMessage({
+        ...usage,
+        denarInputSteps: [
+          {
+            step: 0,
+            tokenizer: 'test-local',
+            system: 20,
+            memory: 5,
+            user: 10,
+            history: 15,
+            toolResults: 0,
+            media: 0,
+            tools: 40,
+            messageCount: 2,
+            offered: ['private_tool_identifier'],
+            called: ['private_tool_identifier'],
+            reportedInput: 100,
+            reportedOutput: 100,
+            memoryMatches: ['coding']
+          }
+        ]
+      })}
+    />
+  )
+  const inspector = screen.getByTestId('denar-input-inspector')
+  expect(inspector).toHaveTextContent('denar.diagnostics.estimate')
+  expect(inspector).toHaveTextContent('90')
+  expect(inspector).toHaveTextContent('denar.diagnostics.reason.coding')
+  fireEvent.click(screen.getByRole('button', { name: 'denar.diagnostics.copy' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalled())
+  const exported = JSON.parse(writeText.mock.calls[0][0])
+  expect(exported.steps[0]).toMatchObject({ reportedInput: 100, offeredCount: 1, calledCount: 1 })
+  expect(writeText.mock.calls[0][0]).not.toContain('private_tool_identifier')
 })

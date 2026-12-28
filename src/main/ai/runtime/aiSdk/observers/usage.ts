@@ -27,6 +27,7 @@ import { getContextTokens } from '@cherrystudio/ai-core'
 import type { MessageStats } from '@shared/data/types/message'
 
 import type { Agent } from '../Agent'
+import { toolNamesForDiagnostics } from './denarInputDiagnostics'
 
 const ZERO_USAGE: LanguageModelUsage = {
   inputTokens: 0,
@@ -107,6 +108,7 @@ export function attachUsageObserver(agent: Agent): void {
   agent.on('onStart', () => {
     total = ZERO_USAGE
     lastStepTotalTokens = undefined
+    agent.denarInputSteps.length = 0
   })
 
   agent.on('onStepFinish', (step) => {
@@ -117,10 +119,22 @@ export function attachUsageObserver(agent: Agent): void {
     // (addTokenCounts(undefined, out) === out) — a bogus anchor that would suppress
     // durable compaction — so leave it undefined and let estimateContext fall back to tokenx.
     lastStepTotalTokens = getContextTokens(step.usage, step.providerMetadata)
+    const diagnostic = agent.denarInputSteps[step.stepNumber]
+    if (diagnostic) {
+      diagnostic.reportedInput = step.usage.inputTokens
+      diagnostic.reportedOutput = step.usage.outputTokens
+      diagnostic.cacheRead = step.usage.inputTokenDetails?.cacheReadTokens
+      diagnostic.reasoning = step.usage.outputTokenDetails?.reasoningTokens
+      diagnostic.called = toolNamesForDiagnostics(step.toolCalls.map((call) => call.toolName))
+    }
+    const diagnostics = agent.denarInputSteps.filter((entry) => entry && entry.step <= step.stepNumber)
     agent.write({
       type: 'message-metadata',
       messageMetadata: {
-        stats: usageToStats(total, lastStepTotalTokens)
+        stats: {
+          ...usageToStats(total, lastStepTotalTokens),
+          ...(diagnostics.length ? { denarInputSteps: diagnostics } : {})
+        }
       }
     })
   })

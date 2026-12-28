@@ -572,12 +572,29 @@ describe('PersistenceListener + MessageServiceBackend — projection ownership',
   })
 
   it('persists runtimeTiming and contextTokens while leaving usage/cost to the record projection', async () => {
+    const denarInputSteps = [
+      {
+        step: 0,
+        tokenizer: 'test',
+        system: 2,
+        memory: 0,
+        user: 3,
+        history: 0,
+        toolResults: 0,
+        media: 0,
+        tools: 1,
+        messageCount: 1,
+        offered: [],
+        called: [],
+        reportedInput: 10
+      }
+    ]
     const finalMessage = {
       id: 'msg-x',
       role: 'assistant',
       parts: [{ type: 'text', text: 'hi' }],
       metadata: {
-        stats: { inputTokens: 10, outputTokens: 5, totalTokens: 15, contextTokens: 13 }
+        stats: { inputTokens: 10, outputTokens: 5, totalTokens: 15, contextTokens: 13, denarInputSteps }
       }
     } as unknown as CherryUIMessage
 
@@ -600,7 +617,7 @@ describe('PersistenceListener + MessageServiceBackend — projection ownership',
     expect(messageFinalizeMock).toHaveBeenCalledWith('assistant-1', {
       data: { parts: [{ type: 'text', text: 'hi' }] },
       status: 'success',
-      runtimeStats: { runtimeTiming, contextTokens: 13 }
+      runtimeStats: { runtimeTiming, contextTokens: 13, denarInputSteps }
     })
     expect(markTerminalErrorMock).not.toHaveBeenCalled()
   })

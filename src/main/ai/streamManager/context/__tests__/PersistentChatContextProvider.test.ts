@@ -186,7 +186,7 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
       { automatic: false, reasoning: 'default' as const, expected: false },
       { automatic: true, reasoning: 'high' as const, expected: false }
     ])(
-      'captures only opted-in Smart Auto chat without intercepting the reply ($automatic, $reasoning)',
+      'handles confirmed opted-in Smart Auto capture locally ($automatic, $reasoning)',
       async ({ automatic, reasoning, expected }) => {
         MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.enabled', true)
         MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.auto_capture', automatic)
@@ -204,8 +204,13 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
           },
           { hasLiveStream: false }
         )
-        expect(prepared.models[0].request.localReply).toBeUndefined()
-        expect(flatten(prepared.models[0].request.messages!).at(-1)).toEqual({ role: 'user', text: prompt })
+        if (expected) {
+          expect(prepared.models[0].request.localReply).toContain('saved your updated preferences')
+          expect(prepared.models[0].request.messages).toEqual([])
+        } else {
+          expect(prepared.models[0].request.localReply).toBeUndefined()
+          expect(flatten(prepared.models[0].request.messages!).at(-1)).toEqual({ role: 'user', text: prompt })
+        }
         expect(
           String(MockMainPreferenceServiceUtils.getPreferenceValue('chat.shared_memory.items')).includes('otter')
         ).toBe(expected)

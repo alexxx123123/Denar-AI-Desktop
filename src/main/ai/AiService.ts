@@ -932,6 +932,8 @@ export class AiService extends BaseService {
       tools,
       plugins,
       system,
+      denarMemoryText,
+      denarMemoryMatches,
       options,
       provider,
       model,
@@ -1136,6 +1138,13 @@ export class AiService extends BaseService {
       wrapModel,
       tools,
       system,
+      ...(request.contextOwner !== 'caller' &&
+      request.conversation.topicId &&
+      request.messageId &&
+      !request.usageContext &&
+      !request.utilityTask
+        ? { denarDiagnostics: { memoryText: denarMemoryText ?? '', memoryMatches: denarMemoryMatches } }
+        : {}),
       options: wrapModel ? { ...options, maxRetries: sdkMaxRetries, repairToolCall } : options,
       hookParts: [
         this.analyticsHookPart(model, request.tokenUsageSource ?? 'chat'),

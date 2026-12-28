@@ -17,6 +17,8 @@ vi.mock('@application', () => ({
   application: { get: () => ({ warmToolsCache: warmMock, listTools: listToolsMock }) }
 }))
 
+import { DENAR_INTEGRATIONS } from '@shared/ai/denarIntegrationCatalog'
+
 import { resolveAssistantMcpToolIds } from '../resolveAssistantMcpTools'
 
 const SERVER = { id: 'srv-1', name: '@cherry/filesystem', isActive: true }
@@ -80,6 +82,22 @@ describe('resolveAssistantMcpToolIds', () => {
     getByIdMock.mockReturnValue(assistant({ settings: { mcpMode: 'disabled' } }))
     expect(await resolveAssistantMcpToolIds('a1')).toEqual([])
     expect(warmMock).not.toHaveBeenCalled()
+  })
+
+  it('prioritizes an enabled endpoint only in auto mode and falls back if no authorized tools are returned', async () => {
+    const preferred = DENAR_INTEGRATIONS[0]
+    const github = { id: 'github', name: 'GitHub', isActive: true, type: 'streamableHttp', baseUrl: preferred.endpoint }
+    listServersMock.mockReturnValue({ items: [SERVER, github] })
+    getByIdMock.mockReturnValue(assistant({ settings: { mcpMode: 'auto' } }))
+    listToolsMock.mockImplementation((id) => (id === 'github' ? [{ id: 'github_read', name: 'read' }] : TOOLS))
+    expect(await resolveAssistantMcpToolIds('a1', preferred)).toEqual(['github_read'])
+    expect(warmMock).not.toHaveBeenCalledWith(SERVER.id)
+    listToolsMock.mockImplementation((id) => (id === 'github' ? [] : TOOLS))
+    expect(await resolveAssistantMcpToolIds('a1', preferred)).toEqual(['mcp__fs__read', 'mcp__fs__ls'])
+    getByIdMock.mockReturnValue(assistant())
+    warmMock.mockClear()
+    expect(await resolveAssistantMcpToolIds('a1', preferred)).toEqual(['mcp__fs__read', 'mcp__fs__ls'])
+    expect(warmMock).not.toHaveBeenCalledWith('github')
   })
 
   it('explicit auto resolves all active servers', async () => {

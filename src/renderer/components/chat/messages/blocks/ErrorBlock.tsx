@@ -336,6 +336,7 @@ const MessageErrorInfo: React.FC<{
     }
   }
 
+  const recoveryKey = isOutputTruncation ? 'denar.recovery.truncated' : 'denar.recovery.' + classification.category
   const canOpenDetail = !!openErrorDetail
   const canRemoveErrorPart = !!removeMessageErrorPart
   const canNavigate =
@@ -390,6 +391,13 @@ const MessageErrorInfo: React.FC<{
         <p role="status" className="mt-2 ml-5.75 text-xs text-muted-foreground">
           {diagnosisError}
         </p>
+      )}
+
+      {message.status === 'error' && (
+        <div className="mt-2 ml-5.75 space-y-1 text-xs text-muted-foreground">
+          <p className="font-medium">{t('denar.recovery.incomplete')}</p>
+          <p>{t(recoveryKey, { defaultValue: t('denar.recovery.unknown') })}</p>
+        </div>
       )}
 
       {/* Footer */}

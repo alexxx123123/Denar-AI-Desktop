@@ -114,7 +114,7 @@ it('answers empty-scope preference recall locally, but preserves uncertainty for
   const query = 'What is my favourite test animal?'
   expect(await recallExactProfileMemory(query)).toBe("I don't have a saved memory for that preference.")
   stored = JSON.stringify([{ text: 'my favourite test animal is a purple elephant', groupId: null }])
-  expect(await recallExactProfileMemory(query)).toBe('My favourite test animal is a purple elephant.')
+  expect(await recallExactProfileMemory(query)).toBe('Your favourite test animal is a purple elephant.')
   stored = JSON.stringify([{ text: 'my favourite test animal is a purple elephant', groupId: 'other' }])
   expect(await recallExactProfileMemory(query, 'my-project')).toBe("I don't have a saved memory for that preference.")
   stored = 'not JSON'
@@ -196,7 +196,7 @@ describe('opt-in automatic local memory', () => {
     ])
     expect(readDenarMemory(stored)).toHaveLength(2)
     expect(await recallExactProfileMemory('What is my preferred programming language?', 'a')).toBe(
-      'I prefer Python for coding.'
+      'You prefer Python for coding.'
     )
     await captureExplicitMemory(text('Forget that My name is Alex'), 'a')
     expect(readDenarMemory(stored)).toHaveLength(1)
@@ -205,4 +205,33 @@ describe('opt-in automatic local memory', () => {
     await captureExplicitMemory(text('Remember that my name is Alex'), 'a')
     expect(stored).toBe('[{"text":"invalid"}]')
   })
+})
+
+it('supports complete multi-fact statements, corrections and natural multi-field recall, without crossing scopes', async () => {
+  const text = (text: string) => [{ type: 'text', text }]
+  let items = updateAutomaticDenarMemory(
+    [],
+    text('My favourite animal is a red panda, and I prefer Python for programming.')
+  )!
+  expect(items).toHaveLength(2)
+  expect(updateAutomaticDenarMemory(items, text('My favourite food is pizza and explain recursion'))).toBeUndefined()
+  items = updateAutomaticDenarMemory(items, text('Actually, my favourite animal is now a snow leopard.'))!
+  expect(items).toHaveLength(2)
+  expect(items.some((item) => item.text.includes('red panda'))).toBe(false)
+  expect(
+    updateAutomaticDenarMemory(items, text('Actually, my favourite animal is now a tiger.'), 'private')
+  ).toBeUndefined()
+  prefs.get.mockImplementation((key) =>
+    key.endsWith('.enabled') ? true : key.endsWith('.items') ? JSON.stringify(items) : ''
+  )
+  expect(await recallExactProfileMemory('Do you remember which animal I like the most?')).toBe(
+    'Your favourite animal is a snow leopard.'
+  )
+  expect(await recallExactProfileMemory('What is my favourite animal and preferred programming language?')).toBe(
+    'Your favourite animal is a snow leopard. You prefer Python for programming.'
+  )
+  expect(recallDenarMemory(items, 'Write a simple script that lists PDF files in a folder.')).toEqual([
+    'I prefer Python for programming'
+  ])
+  expect(recallDenarMemory(items, 'Write a simple JavaScript script that lists PDF files.')).toEqual([])
 })

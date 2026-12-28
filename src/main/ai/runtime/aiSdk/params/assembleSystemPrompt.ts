@@ -31,6 +31,7 @@ export interface AssembleSystemPromptInput {
   compactInlineUi?: boolean
   smartPublicLookup?: boolean
   standaloneWeather?: boolean
+  reportTaskOutcome?: boolean
   /** Injectable clock for deterministic tests. */
   now?: Date
 }
@@ -78,6 +79,10 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
   else if (input.smartPublicLookup)
     sections.push(
       'For public research, batch independent search queries in one web_search call when offered; fetch useful source URLs together when offered. Prefer concise evidence from official sources. Use browser only for missing evidence, images, or unavailable lookup tools. In browser cells, reuse existing tabs, batch independent read-only observations when safe, and return concise relevant facts with source URLs instead of entire page trees. If opening a tab times out, inspect browser.listTabs and reuse a tab that already opened instead of blindly opening another. Stop researching once requested claims have adequate evidence; never invent missing images or facts.'
+    )
+  if (input.reportTaskOutcome)
+    sections.push(
+      'Report only verified actions as completed. If a tool fails, access is missing, or work is partial, state what succeeded, what blocked completion, and the next safe step. Never imply success without evidence.'
     )
   if (input.mcpInstructions) sections.push(input.mcpInstructions)
   if (input.draftPresentation)

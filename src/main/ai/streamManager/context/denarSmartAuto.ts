@@ -12,8 +12,8 @@ import {
   isStandaloneArithmetic,
   selectSmartEffort,
   shouldOmitInlineUi,
-  useCompactInlineUi,
-  useDraftPresentation
+  shouldUseCompactInlineUi,
+  shouldUseDraftPresentation
 } from './denarSmartPolicy'
 
 const logger = loggerService.withContext('DenarSmartAuto')
@@ -75,8 +75,8 @@ export function routeSmartTurn(input: {
   const lean = automatic && input.allowLean && (input.contextualSimple || shouldOmitInlineUi(input.parts))
   const fullLean =
     lean && (input.allowFullLean ?? input.allowEconomy) && (task === 'greeting' || isStandaloneArithmetic(input.parts))
-  const compactUi = automatic && input.allowLean && !lean && useCompactInlineUi(input.parts)
-  const draftPresentation = automatic && input.allowLean && useDraftPresentation(input.parts)
+  const compactUi = automatic && input.allowLean && !lean && shouldUseCompactInlineUi(input.parts)
+  const draftPresentation = automatic && input.allowLean && shouldUseDraftPresentation(input.parts)
   logger.info('Local routing decision', {
     task,
     changedModel: model.id !== input.model.id,

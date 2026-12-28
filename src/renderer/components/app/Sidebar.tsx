@@ -1,4 +1,4 @@
-import { FolderOpen, MessageCircle } from 'lucide-react'
+import { FolderOpen, MessageCircle, Plug } from 'lucide-react'
 import type { Ref } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -73,6 +73,13 @@ export default function Sidebar({
   const sidebarProps = {
     isFullscreen,
     entries: [
+      {
+        key: 'denar-integrations',
+        label: t('denar.integrations.nav'),
+        renderIcon: ({ glyphSize }: SidebarIconPresentation) => <Plug size={glyphSize} />,
+        isActive: navigation.url?.includes('/app/marketplace') === true,
+        onOpen: () => openRoute('/app/marketplace', { mcpView: 'curated' })
+      },
       {
         key: 'denar-projects',
         label: t('denar.project.title'),

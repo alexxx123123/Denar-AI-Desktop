@@ -46,6 +46,7 @@ import {
 import type { McpServerPreset } from '@shared/data/presets/mcpServers'
 import { BuiltinMcpServerNames } from '@shared/utils/mcp'
 
+import { DenarIntegrationDirectory } from './DenarIntegrationDirectory'
 import {
   MarketplaceCard,
   MarketplaceCardAction,
@@ -309,6 +310,13 @@ export function MarketplaceMcp({
   }
   return (
     <>
+      {!preview && (
+        <DenarIntegrationDirectory
+          query={query}
+          servers={catalog.mcpServers}
+          unavailable={catalog.isLoading || Boolean(catalog.error)}
+        />
+      )}
       <MarketplaceLoadState
         error={catalog.error}
         empty={!visible.length}

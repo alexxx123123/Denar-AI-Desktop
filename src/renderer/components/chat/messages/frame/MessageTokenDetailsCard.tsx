@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import { useId, useLayoutEffect, useMemo, useRef } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@cherrystudio/ui'
@@ -9,6 +9,7 @@ import { useProviderDisplayName } from '@renderer/hooks/useProvider'
 import { createDurationFormatter } from '@renderer/utils/time'
 import type { LocalAgentTurnUsage } from '@shared/ai/localAgentUsage'
 import type { AiUsageRecordEntry } from '@shared/data/types/aiUsageRecord'
+import type { DenarInputStep } from '@shared/data/types/message'
 
 import type { MessageListItem } from '../types'
 import { getMessageListItemModel } from '../utils/messageListItem'
@@ -196,6 +197,148 @@ function NativeTurnUsage({ summary }: { summary: LocalAgentTurnUsage }) {
       <p className="text-muted-foreground">
         {t(summary.correlation === 'gateway' ? 'settings.usage.local.correlated' : 'settings.usage.local.unknown')}
       </p>
+    </section>
+  )
+}
+
+const INPUT_COMPONENTS = ['system', 'memory', 'user', 'history', 'toolResults', 'media', 'tools'] as const
+
+function InputTokenInspector({
+  steps,
+  records
+}: {
+  steps: readonly DenarInputStep[]
+  records: readonly AiUsageRecordEntry[]
+}) {
+  const { t } = useTranslation()
+  const [copyStatus, setCopyStatus] = useState('')
+  const fmt = (n: number | undefined | null) => (n == null ? '—' : n.toLocaleString())
+  const copy = async () => {
+    try {
+      // Deliberately exclude tool names, provider IDs, credential metadata, input text and outputs.
+      const safeSteps = steps.map(({ offered, called, ...counts }) => ({
+        ...counts,
+        offeredCount: offered.length,
+        calledCount: called.length
+      }))
+      const safeRecords = records.map(
+        ({
+          inputTokens,
+          outputTokens,
+          cacheReadTokens,
+          cacheWriteTokens,
+          reasoningTokens,
+          cost,
+          costCurrency,
+          costSource,
+          timeCompletionMs
+        }) => ({
+          inputTokens,
+          outputTokens,
+          cacheReadTokens,
+          cacheWriteTokens,
+          reasoningTokens,
+          cost,
+          costCurrency,
+          costSource,
+          timeCompletionMs
+        })
+      )
+      await navigator.clipboard.writeText(
+        JSON.stringify(
+          {
+            schema: 1,
+            source: 'estimated SDK steps and recorded provider usage',
+            steps: safeSteps,
+            records: safeRecords
+          },
+          null,
+          2
+        )
+      )
+      setCopyStatus(t('denar.diagnostics.copied'))
+    } catch {
+      setCopyStatus(t('denar.diagnostics.copy_error'))
+    }
+  }
+  return (
+    <section className="space-y-2 border-t border-border-subtle pt-2 text-xs" data-testid="denar-input-inspector">
+      <h3 className="font-medium">{t('denar.diagnostics.title')}</h3>
+      <p className="text-[11px] text-muted-foreground">{t('denar.diagnostics.note')}</p>
+      {!steps.length ? (
+        <p className="text-muted-foreground">{t('denar.diagnostics.empty')}</p>
+      ) : (
+        steps.map((step) => {
+          const estimated = INPUT_COMPONENTS.reduce((sum, key) => sum + step[key], 0)
+          return (
+            <details
+              key={step.step}
+              className="rounded-md border border-border-subtle p-2"
+              open={steps.length === 1 || undefined}>
+              <summary className="cursor-pointer font-medium">
+                {t('denar.diagnostics.step', { step: step.step + 1 })} · {fmt(step.reportedInput)} /{' '}
+                {fmt(step.reportedOutput)}
+              </summary>
+              <div className="mt-2 space-y-1">
+                {INPUT_COMPONENTS.map((key) => (
+                  <div key={key} className="space-y-0.5">
+                    <div className="flex justify-between gap-2">
+                      <span>{t('denar.diagnostics.' + key)}</span>
+                      <span className="tabular-nums">{fmt(step[key])}</span>
+                    </div>
+                    <div className="h-1 overflow-hidden rounded bg-background-subtle">
+                      <div
+                        className="h-full rounded bg-foreground/50"
+                        style={{ width: `${estimated ? (step[key] / estimated) * 100 : 0}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+                <div className="flex justify-between gap-2 font-medium">
+                  <span>{t('denar.diagnostics.estimate')}</span>
+                  <span>{fmt(estimated)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>{t('denar.diagnostics.difference')}</span>
+                  <span>{fmt(step.reportedInput === undefined ? undefined : step.reportedInput - estimated)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>{t('denar.diagnostics.messages')}</span>
+                  <span>{step.messageCount}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>{t('denar.smart.cached')}</span>
+                  <span>{fmt(step.cacheRead)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>{t('chat.message.token_details.reasoning')}</span>
+                  <span>{fmt(step.reasoning)}</span>
+                </div>
+                {step.memoryMatches?.length ? (
+                  <p className="text-muted-foreground">
+                    {t('denar.diagnostics.memoryMatches')} ({step.memoryMatches.length}):{' '}
+                    {step.memoryMatches.map((reason) => t('denar.diagnostics.reason.' + reason)).join(', ')}
+                  </p>
+                ) : null}
+                <p className="break-all text-muted-foreground">
+                  {t('denar.diagnostics.offered')} ({step.offered.length}): {step.offered.join(', ') || '—'}
+                </p>
+                <p className="break-all text-muted-foreground">
+                  {t('denar.diagnostics.called')} ({step.called.length}): {step.called.join(', ') || '—'}
+                </p>
+                <p className="text-[11px] text-muted-foreground">{step.tokenizer}</p>
+              </div>
+            </details>
+          )
+        })
+      )}
+      {steps.length >= 20 ? <p className="text-muted-foreground">{t('denar.diagnostics.more')}</p> : null}
+      <Button variant="outline" size="sm" className="w-full" onClick={() => void copy()}>
+        {t('denar.diagnostics.copy')}
+      </Button>
+      <span role="status" className="text-muted-foreground">
+        {copyStatus}
+      </span>
     </section>
   )
 }
@@ -471,6 +614,12 @@ const MessageTokenDetailsCard = ({
                 <>
                   <DetailMetric label={t('denar.smart.task')} value={t('denar.smart.task.' + route.task)} />
                   <DetailMetric label={t('denar.smart.routing_tokens')} value="0" />
+                  {route.omittedHistoryMessages !== undefined ? (
+                    <DetailMetric
+                      label={t('denar.diagnostics.excluded')}
+                      value={numberFormatter.format(route.omittedHistoryMessages)}
+                    />
+                  ) : null}
                   <DetailMetric
                     label={t('denar.smart.model_changed')}
                     value={t(route.changedModel ? 'denar.smart.yes' : 'denar.smart.no')}
@@ -506,7 +655,7 @@ const MessageTokenDetailsCard = ({
           </p>
         ) : null}
 
-        {hasPerformanceBreakdown ? (
+        {hasPerformanceBreakdown || stats.denarInputSteps?.length || records.length || onShowMoreDetailsChange ? (
           <div className={cn('pt-1', (detailMetrics.length > 0 || !costLabel) && 'border-border-subtle border-t')}>
             <Button
               type="button"
@@ -527,6 +676,7 @@ const MessageTokenDetailsCard = ({
 
             {showMoreDetails ? (
               <section id={moreDetailsId} className="space-y-2 pt-2">
+                <InputTokenInspector steps={stats.denarInputSteps ?? []} records={records} />
                 <h3 className="font-medium text-foreground text-xs leading-5">
                   {t('chat.message.token_details.runtime_breakdown')}
                 </h3>
@@ -565,6 +715,17 @@ const MessageTokenDetailsCard = ({
                           {formatOptionalTokens(entry.inputTokens ?? undefined)} /{' '}
                           {formatOptionalTokens(entry.outputTokens ?? undefined)} · {t('denar.smart.cached')}{' '}
                           {formatOptionalTokens(entry.cacheReadTokens ?? undefined)}
+                          {entry.cost != null && entry.costCurrency
+                            ? ' · ' +
+                              formatCost(
+                                entry.cost,
+                                new Intl.NumberFormat(locale, {
+                                  style: 'currency',
+                                  currency: entry.costCurrency,
+                                  maximumFractionDigits: 6
+                                })
+                              )
+                            : ''}
                         </span>
                       </div>
                     ))}

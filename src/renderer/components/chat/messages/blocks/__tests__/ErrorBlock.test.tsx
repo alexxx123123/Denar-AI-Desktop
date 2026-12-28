@@ -153,6 +153,13 @@ describe('ErrorBlock', () => {
     vi.clearAllMocks()
   })
 
+  it('explains an incomplete response without starting a second request', () => {
+    const error = serializeError(createLocalError('Unable to complete response'))
+    render(<ErrorBlock partId="part-1" error={error} message={{ ...message, status: 'error' }} />)
+    expect(screen.getByText('denar.recovery.incomplete')).toBeVisible()
+    expect(mocks.request).not.toHaveBeenCalled()
+  })
+
   it.each(['[SQLITE_BUSY] database is locked', 'operation timed out'])(
     'shows the serialized local initialization cause without network guidance (%s)',
     (cause) => {

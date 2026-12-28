@@ -8,6 +8,7 @@ import { assistantDataService } from '@data/services/AssistantService'
 import { loggerService } from '@logger'
 import { chatResource, chatTool } from '@main/ai/toolApproval/chatGate'
 import { mcpServerService } from '@main/data/services/McpServerService'
+import { type DenarIntegration, findDenarIntegrationServer } from '@shared/ai/denarIntegrationCatalog'
 import type { Assistant, McpMode } from '@shared/data/types/assistant'
 import type { McpServer } from '@shared/data/types/mcpServer'
 import { getEffectiveMcpMode, isBrowserMcpServer } from '@shared/utils/mcp'
@@ -94,7 +95,10 @@ export function resolveMcpResourceServers(
 }
 
 /** Returns `[]` when the assistant is missing, MCP disabled, or no servers linked. */
-export async function resolveAssistantMcpToolIds(assistantId: string): Promise<string[]> {
+export async function resolveAssistantMcpToolIds(
+  assistantId: string,
+  preferredIntegration?: DenarIntegration
+): Promise<string[]> {
   let assistant: Assistant | null
   try {
     assistant = assistantDataService.getById(assistantId)
@@ -112,26 +116,39 @@ export async function resolveAssistantMcpToolIds(assistantId: string): Promise<s
   const servers = resolveServersForAssistant(assistant, mode)
   if (servers.length === 0) return []
 
+  const listServer = async (server: McpServer) => {
+    const catalog = application.get('McpCatalogService')
+    // Warm before listing: `listTools` is cache-only, so a cold cache used to
+    // resolve to a silent empty tool set (the request then ran without the
+    // assistant's MCP tools — same assistant, different turns, different
+    // tools). `warmToolsCache` awaits a live refresh when cold, resolves
+    // immediately when populated, and respects the dead-server backoff —
+    // but the wait is capped so this chat hot path can never hang on a
+    // slow connect (see `WARM_TOOLS_TIMEOUT_MS`).
+    const warmed = await warmToolsCacheWithTimeout(server.id)
+    if (!warmed) {
+      logger.warn('Timed out warming MCP tools cache; falling back to the current (possibly empty) cache', {
+        serverId: server.id,
+        timeoutMs: WARM_TOOLS_TIMEOUT_MS
+      })
+    }
+    const tools = catalog.listTools(server.id, { audience: 'model' })
+    return tools.filter((tool) => chatTool(server, tool)).map((tool) => tool.id)
+  }
+
+  // Auto mode alone permits narrowing, not extending the user's authorized server set.
+  const preferred =
+    mode === 'auto' && preferredIntegration ? findDenarIntegrationServer(preferredIntegration, servers) : undefined
+  if (preferred) {
+    try {
+      const ids = await listServer(preferred)
+      if (ids.length) return ids
+    } catch (error) {
+      logger.warn('Preferred integration unavailable; keeping normal tool discovery', { error })
+    }
+  }
   const perServerResults = await Promise.allSettled(
-    servers.map(async (server) => {
-      const catalog = application.get('McpCatalogService')
-      // Warm before listing: `listTools` is cache-only, so a cold cache used to
-      // resolve to a silent empty tool set (the request then ran without the
-      // assistant's MCP tools — same assistant, different turns, different
-      // tools). `warmToolsCache` awaits a live refresh when cold, resolves
-      // immediately when populated, and respects the dead-server backoff —
-      // but the wait is capped so this chat hot path can never hang on a
-      // slow connect (see `WARM_TOOLS_TIMEOUT_MS`).
-      const warmed = await warmToolsCacheWithTimeout(server.id)
-      if (!warmed) {
-        logger.warn('Timed out warming MCP tools cache; falling back to the current (possibly empty) cache', {
-          serverId: server.id,
-          timeoutMs: WARM_TOOLS_TIMEOUT_MS
-        })
-      }
-      const tools = catalog.listTools(server.id, { audience: 'model' })
-      return tools.filter((tool) => chatTool(server, tool)).map((tool) => tool.id)
-    })
+    servers.filter((server) => server.id !== preferred?.id).map(listServer)
   )
 
   return perServerResults.flatMap((result) => {

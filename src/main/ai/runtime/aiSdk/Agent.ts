@@ -17,6 +17,7 @@ import { createAgent, createExecutor } from '@cherrystudio/ai-core'
 import type { StringKeys } from '@cherrystudio/ai-core/provider'
 import { logAiFailure } from '@main/ai/errorReporting'
 import { isAbortError } from '@main/utils/error'
+import type { DenarInputStep } from '@shared/data/types/message'
 
 import { usesAnthropicMessagesSdk } from '../../messages/anthropicThinking'
 import { ALL_MEDIA, routeToolResultMedia } from '../../messages/messageCapabilities'
@@ -32,6 +33,7 @@ import {
   resolveToolLoopTerminalError
 } from './loop/toolLoopTermination'
 import type { AgentLoopHooks, AgentLoopParams } from './loop/types'
+import { estimateDenarStep } from './observers/denarInputDiagnostics'
 import { attachUsageObserver } from './observers/usage'
 import { composeHooks } from './params/composeHooks'
 
@@ -50,6 +52,7 @@ type ObserverMap = {
 
 export class Agent<T extends AppProviderKey = AppProviderKey> {
   private readonly observers: ObserverMap = {}
+  readonly denarInputSteps: DenarInputStep[] = []
   private currentWriter?: WritableStreamDefaultWriter<UIMessageChunk>
 
   constructor(public readonly params: AgentLoopParams<T>) {
@@ -153,6 +156,20 @@ export class Agent<T extends AppProviderKey = AppProviderKey> {
           )
         : routedMessages
 
+      if (params.denarDiagnostics && options.stepNumber < 20) {
+        try {
+          const snapshot = await estimateDenarStep(
+            params,
+            preparedMessages,
+            options.stepNumber,
+            prepared?.activeTools ?? opts.activeTools,
+            prepared?.system
+          )
+          this.denarInputSteps[options.stepNumber] = snapshot
+        } catch {
+          // A diagnostic must never interrupt the request.
+        }
+      }
       if (!prepared && preparedMessages === options.messages) return undefined
       return { ...prepared, ...(preparedMessages !== options.messages && { messages: preparedMessages }) }
     }

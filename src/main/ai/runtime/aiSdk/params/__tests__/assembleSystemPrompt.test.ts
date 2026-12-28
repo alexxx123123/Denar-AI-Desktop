@@ -49,6 +49,14 @@ describe('assembleSystemPrompt', () => {
     expect(out).toBe('Today is 2026-04-20')
   })
 
+  it('only adds an evidence-based completion reminder for tool-dependent work', async () => {
+    const assistant = makeAssistant({ prompt: 'base' })
+    expect(await assembleSystemPrompt({ assistant, model, reportTaskOutcome: true })).toContain(
+      'Report only verified actions as completed.'
+    )
+    expect(await assembleSystemPrompt({ assistant, model })).not.toContain('Report only verified actions')
+  })
+
   it('returns just the assistant prompt when no tool_search is present, regardless of mcpMode', async () => {
     const out = await assembleSystemPrompt({
       assistant: makeAssistant({ prompt: 'base', settings: { ...makeAssistant().settings, mcpMode: 'auto' } }),

@@ -73,6 +73,8 @@ import { evaluateLocalArithmetic } from './denarLocalArithmetic'
 import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
 import {
   isStandaloneArithmetic,
+  isPersonalRecommendation,
+  isProfileMemoryQuestion,
   isTextOnlyContextMode,
   isStandaloneWeather,
   selectSmartContextMode,
@@ -348,6 +350,18 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         )
         const configuredWeb = Boolean(assistant?.settings.enableWebSearch || assistant?.settings.enableBrowser)
         let requestedProjection = selectSmartContextMode(req.userMessageParts)
+        const singleText =
+          req.userMessageParts.length === 1 && req.userMessageParts[0].type === 'text'
+            ? req.userMessageParts[0].text
+            : ''
+        if (
+          !req.parentAnchorId &&
+          !customContext &&
+          singleText &&
+          (isProfileMemoryQuestion(singleText) || isPersonalRecommendation(singleText))
+        ) {
+          requestedProjection ??= 'independent-text'
+        }
         if (!requestedProjection && req.parentAnchorId && !ctx.hasLiveStream && !customContext) {
           const prior = messageService.getPathToNode(req.parentAnchorId)
           const lastClear = prior.findLastIndex((message) => hasClearContextPart(message.data.parts))
@@ -508,8 +522,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         const capture = await captureExplicitMemory(req.userMessageParts, topic.groupId)
         // Manual reasoning/models and custom assistants retain their normal provider request.
         if (localMemoryAllowed) {
-          if (!capture) await captureAutomaticMemory(req.userMessageParts, topic.groupId)
-          localReply ??= capture
+          localReply ??= capture ?? (await captureAutomaticMemory(req.userMessageParts, topic.groupId))
           if (
             !localReply &&
             !req.parentAnchorId &&
@@ -575,14 +588,16 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         retainedContext,
         clearContextMarkerId,
         compactionAnchors,
-        smartProjected
+        smartProjected,
+        omittedHistoryMessages
       } = localReply
         ? {
             messages: [],
             retainedContext: undefined,
             clearContextMarkerId: undefined,
             compactionAnchors: undefined,
-            smartProjected: false
+            smartProjected: false,
+            omittedHistoryMessages: undefined
           }
         : await this.resolveCompactedHistory(
             userMessage.id,
@@ -596,6 +611,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
             ),
             projectionMode
           )
+      if (smartRoute && omittedHistoryMessages !== undefined) smartRoute.omittedHistoryMessages = omittedHistoryMessages
       const knowledgeBaseIds = getKnowledgeBaseIdsFromParts(userMessage.data.parts ?? [])
       const plainArithmetic =
         req.trigger === 'submit-message' &&
@@ -624,6 +640,12 @@ export class PersistentChatContextProvider implements ChatContextProvider {
             retainedContext,
             clearContextMarkerId,
             leanGreeting ||
+              (!req.parentAnchorId &&
+                localMemoryAllowed &&
+                omitInlineUi &&
+                projectionMode === 'independent-text' &&
+                !knowledgeBaseIds?.length &&
+                !retainedContext?.fileAttachments.length) ||
               plainArithmetic ||
               (smartProjected === true && isTextOnlyContextMode(projectionMode, req.userMessageParts ?? [])),
             omitInlineUi,
@@ -1085,6 +1107,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     clearContextMarkerId?: string
     compactionAnchors?: CompactionAnchor[]
     smartProjected?: boolean
+    omittedHistoryMessages?: number
   }> {
     let compactionAnchors: CompactionAnchor[] | undefined
     const compactionSink: CompactionSink = (id, data) => {
@@ -1168,7 +1191,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           messages: projected.map((row) => this.toServed(row)),
           retainedContext: collectRetainedContext(projected.map((row) => this.toServed(row))),
           clearContextMarkerId,
-          smartProjected: true
+          smartProjected: true,
+          omittedHistoryMessages: Math.max(0, rows.length - projected.length)
         }
       }
     }

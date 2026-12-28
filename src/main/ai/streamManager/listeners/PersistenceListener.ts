@@ -171,6 +171,9 @@ export class PersistenceListener implements StreamListener {
     result.finalMessage = finalMessageForPersistence
     const runtimeStats: MessageRuntimeStatsInput = {
       ...(runtimeTiming ? { runtimeTiming } : {}),
+      ...(finalMessageForPersistence?.metadata?.stats?.denarInputSteps
+        ? { denarInputSteps: finalMessageForPersistence.metadata.stats.denarInputSteps }
+        : {}),
       ...(typeof contextTokens === 'number' && Number.isFinite(contextTokens) ? { contextTokens } : {})
     }
 
