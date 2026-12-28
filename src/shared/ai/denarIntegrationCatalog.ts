@@ -11,6 +11,12 @@ export interface DenarIntegration {
   endpoint?: string
 }
 
+export const DENAR_GITHUB_READONLY_ENDPOINT = 'https://api.githubcopilot.com/mcp/x/all/readonly'
+
+export function isDenarGitHubReadOnlyEndpoint(url?: string): boolean {
+  return url === DENAR_GITHUB_READONLY_ENDPOINT || url === DENAR_GITHUB_READONLY_ENDPOINT + '/'
+}
+
 /** Only provider-published endpoints. Google/Microsoft require separate OAuth client setup. */
 export const DENAR_INTEGRATIONS: readonly DenarIntegration[] = [
   {
@@ -18,7 +24,7 @@ export const DENAR_INTEGRATIONS: readonly DenarIntegration[] = [
     name: 'GitHub',
     descriptionKey: 'denar.integrations.github',
     documentation: 'https://github.com/github/github-mcp-server/blob/main/docs/server-configuration.md',
-    endpoint: 'https://api.githubcopilot.com/mcp/x/all/readonly'
+    endpoint: DENAR_GITHUB_READONLY_ENDPOINT
   },
   {
     id: 'notion',

@@ -17,16 +17,19 @@ vi.mock('electron', () => ({
   net: { fetch: fetchMock },
   safeStorage: {
     isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => 'gnome_libsecret',
     encryptString: (value: string) => Buffer.from(value),
     decryptString: (value: Buffer) => value.toString()
   }
 }))
 
 import { application } from '@application'
+import { DENAR_GITHUB_READONLY_ENDPOINT } from '@shared/ai/denarIntegrationCatalog'
 import type { McpServer } from '@shared/data/types/mcpServer'
 import { shouldReportFailure } from '@shared/utils/errorReporting'
 
 import { classifyMcpFailure } from '../../failureFacts'
+import { protectGitHubHeaders } from '../../oauth/denarGitHubCredential'
 import { McpAuthorizationCompleted, McpOAuthCoordinator } from '../../oauth/McpOAuthCoordinator'
 import {
   DEFAULT_MCP_OAUTH_CLIENT_METADATA_URL,
@@ -87,6 +90,42 @@ function createLegacyHandler() {
 beforeEach(() => {
   fetchMock.mockReset()
   openMock.mockReset()
+})
+
+describe('Denar GitHub protected transport', () => {
+  it('sends only the decrypted bearer to the official endpoint and disallows redirects', async () => {
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
+    const protectedHeaders = protectGitHubHeaders(DENAR_GITHUB_READONLY_ENDPOINT, {
+      Authorization: 'Bearer fixture-github-token'
+    })
+    await expect(
+      createExternalMcpConnection({
+        server: { ...server, baseUrl: DENAR_GITHUB_READONLY_ENDPOINT, headers: protectedHeaders },
+        appVersion: '0.0.0-test',
+        events,
+        log: createLog(),
+        connectTimeoutMs: 1000
+      })
+    ).rejects.toBeDefined()
+    expect(fetchMock).toHaveBeenCalled()
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(String(url)).toBe(DENAR_GITHUB_READONLY_ENDPOINT)
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-github-token')
+      expect(init?.redirect).toBe('error')
+    }
+    fetchMock.mockReset()
+    await expect(
+      createExternalMcpConnection({
+        server: { ...server, baseUrl: 'https://example.com/mcp', headers: protectedHeaders },
+        appVersion: '0.0.0-test',
+        events,
+        log: createLog(),
+        connectTimeoutMs: 1000
+      })
+    ).rejects.toThrow('official read-only endpoint')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
 
 describe('ExternalMcpConnection transport fallback policy', () => {

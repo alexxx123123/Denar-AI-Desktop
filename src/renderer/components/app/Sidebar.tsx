@@ -74,11 +74,16 @@ export default function Sidebar({
     isFullscreen,
     entries: [
       {
-        key: 'denar-integrations',
-        label: t('denar.integrations.nav'),
-        renderIcon: ({ glyphSize }: SidebarIconPresentation) => <Plug size={glyphSize} />,
-        isActive: navigation.url?.includes('/app/marketplace') === true,
-        onOpen: () => openRoute('/app/marketplace', { mcpView: 'curated' })
+        key: 'denar-chats',
+        label: t('denar.chats'),
+        renderIcon: ({ glyphSize }: SidebarIconPresentation) => <MessageCircle size={glyphSize} />,
+        isActive: navigation.url?.includes('/app/chat') === true && !projectsActive,
+        onOpen: () => {
+          void setTopicDisplayMode('time')
+          sessionStorage.removeItem('denar.projects')
+          openRoute('/app/chat')
+          window.dispatchEvent(new Event('denar-projects-changed'))
+        }
       },
       {
         key: 'denar-projects',
@@ -91,20 +96,15 @@ export default function Sidebar({
           openRoute('/app/chat')
           window.dispatchEvent(new Event('denar-projects-changed'))
         }
+      },
+      {
+        key: 'denar-integrations',
+        label: t('denar.integrations.nav'),
+        renderIcon: ({ glyphSize }: SidebarIconPresentation) => <Plug size={glyphSize} />,
+        isActive: navigation.url?.includes('/app/marketplace') === true,
+        onOpen: () => openRoute('/app/marketplace', { mcpView: 'curated' })
       }
     ],
-    fixedEntry: {
-      key: 'denar-chats',
-      label: t('denar.chats'),
-      renderIcon: ({ glyphSize }: SidebarIconPresentation) => <MessageCircle size={glyphSize} />,
-      isActive: navigation.url?.includes('/app/chat') === true && !projectsActive,
-      onOpen: () => {
-        void setTopicDisplayMode('time')
-        sessionStorage.removeItem('denar.projects')
-        openRoute('/app/chat')
-        window.dispatchEvent(new Event('denar-projects-changed'))
-      }
-    },
     emptyHint: t('sidebar.empty_hint', { launchpad: t('title.launchpad') }),
     user,
     userAction: layout === 'full' ? <AppUpdateButton placement="top" /> : undefined,

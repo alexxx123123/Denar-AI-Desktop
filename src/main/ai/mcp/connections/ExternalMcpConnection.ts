@@ -33,6 +33,7 @@ import { McpConfigurationError, normalizeMcpTransportError } from '../failureFac
 import { buildStdioEnvironment } from '../mcpLaunch'
 import { resolveStdioLaunch } from '../mcpStdioLaunch'
 import { CallBackServer } from '../oauth/callback'
+import { hasProtectedGitHubHeader, resolveGitHubHeaders } from '../oauth/denarGitHubCredential'
 import {
   McpAuthorizationCompleted,
   McpOAuthCoordinator,
@@ -143,11 +144,15 @@ function createOAuthCallbackPreparer(
 
 function createOAuthFetch(
   serverUrl: URL,
-  fallbackAuthorization?: string
+  fallbackAuthorization?: string,
+  protectedGitHub = false
 ): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const target = input.toString()
-    let requestInit = init
+    if (protectedGitHub && target !== serverUrl.href) {
+      throw new McpConfigurationError('Protected GitHub credentials cannot be sent to another endpoint.')
+    }
+    let requestInit = protectedGitHub ? { ...init, redirect: 'error' as const } : init
     if (fallbackAuthorization && target === serverUrl.href) {
       const merged = new Headers(init?.headers)
       if (!merged.has('authorization')) {
@@ -336,7 +341,8 @@ export async function createExternalMcpConnection({
   const authProvider = new McpOAuthClientProvider({
     serverUrlHash: oauthServerUrlHash(server.baseUrl || '')
   })
-  const headers = mergeHeaders(defaultAppHeaders(), server.headers)
+  const protectedGitHub = hasProtectedGitHubHeader(server.headers)
+  const headers = mergeHeaders(defaultAppHeaders(), resolveGitHubHeaders(server.baseUrl, server.headers))
   const useOAuth = prefersOAuth(server)
   const fallbackAuthorization = useOAuth ? headers.authorization : undefined
   // Keep fallback Bearer out of `requestInit.headers` so the SDK's OAuth `/token` requests stay public-client.
@@ -375,7 +381,7 @@ export async function createExternalMcpConnection({
   const createTransport = async (typeOverride?: McpServerType): Promise<Transport> => {
     if (server.baseUrl) {
       const serverUrl = new URL(server.baseUrl)
-      const fetchUrl = createOAuthFetch(serverUrl, fallbackAuthorization)
+      const fetchUrl = createOAuthFetch(serverUrl, fallbackAuthorization, protectedGitHub)
       const type = typeOverride ?? server.type ?? 'sse'
       if (type === 'streamableHttp') {
         return wrapOAuthTransport(

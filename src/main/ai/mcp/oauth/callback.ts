@@ -25,7 +25,7 @@ export class CallBackServer {
   initialize(port: number, path: string): Promise<http.Server> {
     const server = http.createServer((req, res) => {
       // Only handle requests to the callback path
-      if (req.url?.startsWith(path)) {
+      if (req.method === 'GET' && req.url?.split('?')[0] === path) {
         try {
           // Keep every callback parameter so the SDK can validate `iss` and
           // complete the authorization-server-bound exchange.

@@ -14,6 +14,12 @@ import { isCancellation } from '@shared/utils/errorReporting'
 
 export class McpConfigurationError extends Error {}
 
+export function isUnsupportedMcpRegistration(error: unknown): boolean {
+  return errorCauses(error).some(
+    (cause) => cause instanceof Error && /does not support dynamic client registration/i.test(cause.message)
+  )
+}
+
 class McpTransportError extends Error {
   constructor(cause: Error) {
     super(cause.message, { cause })
@@ -85,6 +91,8 @@ export function classifyMcpFailure(error: unknown, external: boolean, cancelled 
   if (causes.some((cause) => SdkError.isInstance(cause) && CONNECTION_STATE_CODES.has(cause.code))) {
     return { ...facts, kind: 'defect', reason: 'connection_state' }
   }
+  if (isUnsupportedMcpRegistration(error))
+    return { ...facts, source: 'environment', kind: 'expected', reason: 'configuration' }
   for (const cause of causes) {
     if (cause instanceof McpTransportError) {
       return {

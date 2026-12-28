@@ -69,7 +69,7 @@ import type { McpForwardMethod, McpForwardOptions, McpForwardResult } from './co
 import type { McpResourceObservationState } from './connections/McpConnection'
 import type { EventDescriptor } from './extensions/events'
 import type { DetailedTask } from './extensions/tasks'
-import { classifyMcpFailure, McpConfigurationError } from './failureFacts'
+import { classifyMcpFailure, isUnsupportedMcpRegistration, McpConfigurationError } from './failureFacts'
 import { isMcpCancellation } from './mcpAbort'
 import { getMcpAppResourceUri, isMcpToolVisibleTo, type McpToolAudience } from './mcpAppTool'
 import { mcpPackageService } from './McpPackageService'
@@ -175,9 +175,14 @@ function isAuthorizationRequiredError(error: unknown): boolean {
 
 /** Delay before the next automatic connect; Infinity waits for restart or a config change. */
 export function connectRetryDelayMs(error: unknown, attempts: number): number {
-  if (attempts >= MCP_CONNECT_MAX_ATTEMPTS) return Infinity
+  if (attempts >= MCP_CONNECT_MAX_ATTEMPTS || isUnsupportedMcpRegistration(error)) return Infinity
   for (let cause = error, depth = 0; cause && depth < 5; cause = (cause as Error).cause, depth++) {
-    if (UnauthorizedError.isInstance(cause) || InsufficientScopeError.isInstance(cause)) return Infinity
+    if (
+      cause instanceof McpConfigurationError ||
+      UnauthorizedError.isInstance(cause) ||
+      InsufficientScopeError.isInstance(cause)
+    )
+      return Infinity
     const status = SseError.isInstance(cause) ? cause.code : SdkHttpError.isInstance(cause) ? cause.status : undefined
     if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) return Infinity
   }
@@ -430,9 +435,15 @@ export class McpRuntimeService extends BaseService {
     }
 
     const lastError =
-      state === 'error' ? (error instanceof Error ? error.message : String(error ?? 'Unknown error')) : undefined
+      state === 'error'
+        ? isUnsupportedMcpRegistration(error)
+          ? 'This provider requires a pre-registered OAuth client. Open plugin settings for supported authentication options.'
+          : error instanceof Error
+            ? error.message
+            : String(error ?? 'Unknown error')
+        : undefined
     let oauthCapable = false
-    if (state === 'error' && isAuthorizationRequiredError(error)) {
+    if (state === 'error' && !isUnsupportedMcpRegistration(error) && isAuthorizationRequiredError(error)) {
       try {
         oauthCapable = this.supportsOAuth(this.getServerById(serverId))
       } catch {

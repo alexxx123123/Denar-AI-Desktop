@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@cherrystudio/ui'
+import { useMcpRuntimeStatusMap } from '@renderer/hooks/useMcpRuntimeStatus'
 import { useMcpServers } from '@renderer/hooks/useMcpServer'
 import { openRoute } from '@renderer/services/mainWindowNavigation'
 import { toast } from '@renderer/services/toast'
@@ -24,6 +25,7 @@ interface Props {
 export function DenarIntegrationDirectory({ query, servers, unavailable }: Props) {
   const { t } = useTranslation()
   const { addMcpServer } = useMcpServers()
+  const statuses = useMcpRuntimeStatusMap(servers)
   const pending = useRef(false)
   const [busy, setBusy] = useState<string>()
   const items = DENAR_INTEGRATIONS.filter((item) =>
@@ -65,23 +67,33 @@ export function DenarIntegrationDirectory({ query, servers, unavailable }: Props
       <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2">
         {items.map((item) => {
           const existing = findDenarIntegrationServer(item, servers)
+          const status = existing && statuses[existing.id]
+          const statusLabel = !existing
+            ? item.endpoint
+              ? 'available'
+              : 'guide_only'
+            : !existing.isActive
+              ? 'disabled'
+              : !status?.lastCheckedAt
+                ? 'enabled'
+                : status.state === 'connected'
+                  ? 'connected'
+                  : status.state === 'connecting'
+                    ? status.authorizing
+                      ? 'authorizing'
+                      : 'connecting'
+                    : status.state === 'error'
+                      ? status.authRequired
+                        ? 'auth_required'
+                        : 'connection_error'
+                      : 'enabled'
           return (
             <article key={item.id} className="flex min-w-0 items-center gap-3 rounded-lg border border-border p-3">
               <Plug className="size-5 shrink-0 text-muted-foreground" aria-hidden />
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-medium">{item.name}</h3>
                 <p className="text-xs text-muted-foreground">{t(item.descriptionKey)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t(
-                    existing
-                      ? existing.isActive
-                        ? 'denar.integrations.enabled'
-                        : 'denar.integrations.disabled'
-                      : item.endpoint
-                        ? 'denar.integrations.available'
-                        : 'denar.integrations.guide_only'
-                  )}
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{t('denar.integrations.' + statusLabel)}</p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-1">
                 {item.endpoint && (

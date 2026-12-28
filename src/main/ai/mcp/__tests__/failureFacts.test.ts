@@ -6,6 +6,14 @@ import { shouldReportFailure } from '@shared/utils/errorReporting'
 import { classifyMcpFailure, McpConfigurationError } from '../failureFacts'
 
 describe('MCP failure classification', () => {
+  it('reports unsupported registration as configuration rather than a software defect', () => {
+    const error = new Error('Incompatible auth server: does not support dynamic client registration')
+    expect(classifyMcpFailure(new Error('handshake failed', { cause: error }), true)).toMatchObject({
+      kind: 'expected',
+      reason: 'configuration'
+    })
+  })
+
   it.each([SdkErrorCode.RequestTimeout, SdkErrorCode.ConnectionClosed, SdkErrorCode.InvalidResult])(
     'distinguishes external %s from a built-in server regression',
     (code) => {

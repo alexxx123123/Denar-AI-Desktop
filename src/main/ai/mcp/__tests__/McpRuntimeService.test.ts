@@ -81,8 +81,13 @@ vi.mock('@data/services/McpServerService', () => ({
   }
 }))
 
-const { McpRuntimeService, redactSensitive, McpCallToolPayloadSchema, McpGetResourcePayloadSchema } =
-  await import('../McpRuntimeService')
+const {
+  McpRuntimeService,
+  connectRetryDelayMs,
+  redactSensitive,
+  McpCallToolPayloadSchema,
+  McpGetResourcePayloadSchema
+} = await import('../McpRuntimeService')
 
 /** Build the JSON server key shape the service uses internally (only `id` is read by close logic). */
 function serverKeyFor(id: string): string {
@@ -115,6 +120,15 @@ function createDeferred<T>(): { promise: Promise<T>; resolve: (value: T) => void
   })
   return { promise, resolve, reject }
 }
+
+describe('Denar MCP registration recovery', () => {
+  it('waits for configuration instead of automatically repeating unsupported registration', () => {
+    expect(
+      connectRetryDelayMs(new Error('Incompatible auth server: does not support dynamic client registration'), 1)
+    ).toBe(Infinity)
+    expect(connectRetryDelayMs(new Error('Temporary network outage'), 1)).toBeLessThan(Infinity)
+  })
+})
 
 describe('McpRuntimeService embedded interaction authorization', () => {
   beforeEach(() => {

@@ -11,9 +11,11 @@ const mocks = vi.hoisted(() => ({
   add: vi.fn(),
   open: vi.fn(),
   doc: vi.fn(),
-  error: vi.fn()
+  error: vi.fn(),
+  statuses: {} as Record<string, { state: string; lastCheckedAt: number; authRequired?: boolean }>
 }))
 
+vi.mock('@renderer/hooks/useMcpRuntimeStatus', () => ({ useMcpRuntimeStatusMap: () => mocks.statuses }))
 vi.mock('@renderer/hooks/useMcpServer', () => ({ useMcpServers: () => ({ addMcpServer: mocks.add }) }))
 vi.mock('@renderer/services/mainWindowNavigation', () => ({ openRoute: mocks.open }))
 vi.mock('@renderer/services/website', () => ({ openExternalWebsite: mocks.doc }))
@@ -21,7 +23,10 @@ vi.mock('@renderer/services/toast', () => ({ toast: { error: mocks.error } }))
 vi.mock('@cherrystudio/ui', async (importOriginal) => importOriginal())
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.statuses = {}
+})
 afterEach(cleanup)
 
 describe('App setup directory', () => {
@@ -46,6 +51,21 @@ describe('App setup directory', () => {
     await userEvent.click(screen.getByRole('button', { name: 'denar.integrations.manage' }))
     expect(mocks.open).toHaveBeenCalledWith('/app/marketplace/mcp/existing')
     expect(mocks.add).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes verified connection, authorization failure and disabled state', () => {
+    const github = { ...createDenarIntegrationDraft('github'), id: 'gh', isActive: true } as McpServer
+    const notion = { ...createDenarIntegrationDraft('notion'), id: 'no', isActive: true } as McpServer
+    mocks.statuses = {
+      gh: { state: 'connected', lastCheckedAt: 1 },
+      no: { state: 'error', lastCheckedAt: 1, authRequired: true }
+    }
+    const { rerender } = render(<DenarIntegrationDirectory query="" servers={[github, notion]} />)
+    expect(screen.getByText('denar.integrations.connected')).toBeVisible()
+    expect(screen.getByText('denar.integrations.auth_required')).toBeVisible()
+    rerender(<DenarIntegrationDirectory query="" servers={[{ ...github, isActive: false }, notion]} />)
+    expect(screen.getByText('denar.integrations.disabled')).toBeVisible()
+    expect(screen.queryByText('denar.integrations.connected')).toBeNull()
   })
 
   it('reports setup errors without claiming it connected', async () => {

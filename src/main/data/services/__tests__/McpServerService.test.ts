@@ -10,6 +10,7 @@ import { mcpToolService } from '@data/services/McpToolService'
 import { pluginComponentService } from '@data/services/PluginComponentService'
 import { pluginInstallationService } from '@data/services/PluginInstallationService'
 import { buildMcpToolWireId } from '@main/utils/mcpToolId'
+import { DENAR_GITHUB_READONLY_ENDPOINT } from '@shared/ai/denarIntegrationCatalog'
 import { DataApiError, ErrorCode } from '@shared/data/api/errors'
 import {
   type CreateMcpServerDto,
@@ -17,6 +18,30 @@ import {
   UpdateMcpServerSchema
 } from '@shared/data/api/schemas/mcpServers'
 import { BuiltinMcpServerNames } from '@shared/utils/mcp'
+
+vi.mock('@main/ai/mcp/oauth/denarGitHubCredential', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@main/ai/mcp/oauth/denarGitHubCredential')>()
+  const vault = new Map<string, string>()
+  const cipher = {
+    available: () => true,
+    encrypt: (value: string) => {
+      const key = 'sealed-test-' + vault.size
+      vault.set(key, value)
+      return key
+    },
+    decrypt: (key: string) => {
+      if (!vault.has(key)) throw new Error('missing')
+      return vault.get(key)!
+    }
+  }
+  return {
+    ...actual,
+    protectGitHubHeaders: (url: string | undefined, headers: Record<string, string> | undefined) =>
+      actual.protectGitHubHeaders(url, headers, cipher),
+    resolveGitHubHeaders: (url: string | undefined, headers: Record<string, string> | undefined) =>
+      actual.resolveGitHubHeaders(url, headers, cipher)
+  }
+})
 
 describe('McpServerService', () => {
   const dbh = setupTestDatabase()
@@ -36,6 +61,29 @@ describe('McpServerService', () => {
     await dbh.db.insert(mcpServerTable).values(values)
     return values
   }
+
+  it('protects GitHub credentials at the real persistence boundary and rejects endpoint changes', () => {
+    const config: CreateMcpServerDto = {
+      name: 'GitHub',
+      type: 'streamableHttp',
+      baseUrl: DENAR_GITHUB_READONLY_ENDPOINT,
+      headers: { Authorization: 'Bearer fixture-db-secret' }
+    }
+    const created = mcpServerService.create(config)
+    const row = () => dbh.db.select().from(mcpServerTable).where(eq(mcpServerTable.id, created.id)).get()!
+    expect(JSON.stringify(row().headers)).not.toContain('fixture-db-secret')
+    expect(created.headers).toEqual(row().headers)
+    expect(mcpServerService.findByConfig(config)?.id).toBe(created.id)
+    expect(() => mcpServerService.update(created.id, { baseUrl: 'https://example.com/mcp' })).toThrow(
+      'official read-only endpoint'
+    )
+    expect(row().baseUrl).toBe(DENAR_GITHUB_READONLY_ENDPOINT)
+    const rotated = mcpServerService.update(created.id, { headers: { Authorization: 'Bearer replacement' } })
+    expect(JSON.stringify(row().headers)).not.toContain('replacement')
+    expect(rotated.headers).not.toEqual(created.headers)
+    mcpServerService.update(created.id, { headers: {} })
+    expect(row().headers).toEqual({})
+  })
 
   it('patches one tool without replacing existing server choices or sibling rules', async () => {
     const wireId = buildMcpToolWireId({ serverId: 'srv-1', serverName: 'test-server', toolName: 'write' })

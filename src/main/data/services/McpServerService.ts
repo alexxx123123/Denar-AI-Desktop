@@ -20,6 +20,7 @@ import type { DbOrTx, DbType } from '@data/db/types'
 import { agentService } from '@data/services/AgentService'
 import { pluginComponentService } from '@data/services/PluginComponentService'
 import { loggerService } from '@logger'
+import { protectGitHubHeaders, resolveGitHubHeaders } from '@main/ai/mcp/oauth/denarGitHubCredential'
 import { Emitter } from '@main/core/lifecycle'
 import { defaultAppHeaders, mergeHeaders } from '@main/utils/http'
 import { DataApiErrorFactory, ErrorCode } from '@shared/data/api/errors'
@@ -103,13 +104,24 @@ const pathValue = (env: Record<string, string> | undefined) =>
     .filter(([key]) => key.toLowerCase() === 'path')
     .at(-1)?.[1]
 
+function comparisonHeaders(server: CreateMcpServerDto) {
+  try {
+    return resolveGitHubHeaders(server.baseUrl, server.headers)
+  } catch {
+    return server.headers
+  }
+}
+
 function isSameConnectionConfig(server: CreateMcpServerDto, config: CreateMcpServerDto): boolean {
   const type = config.type ?? (config.baseUrl ? 'sse' : 'stdio')
   if (server.name !== config.name || server.installSource === 'builtin' || server.type === 'inMemory') return false
   if ((server.type ?? (server.baseUrl ? 'sse' : 'stdio')) !== type || (server.baseUrl ?? '') !== (config.baseUrl ?? ''))
     return false
   if (type !== 'stdio')
-    return isEqual(mergeHeaders(defaultAppHeaders(), server.headers), mergeHeaders(defaultAppHeaders(), config.headers))
+    return isEqual(
+      mergeHeaders(defaultAppHeaders(), comparisonHeaders(server)),
+      mergeHeaders(defaultAppHeaders(), comparisonHeaders(config))
+    )
   return (
     (server.command ?? '').trim() === (config.command ?? '').trim() &&
     isEqual(server.args ?? [], config.args ?? []) &&
@@ -135,7 +147,7 @@ function importedConfigKey(server: CreateMcpServerDto) {
     type,
     baseUrl: server.baseUrl ?? '',
     headers: canonicalEntries(
-      type === 'stdio' ? (server.headers ?? {}) : mergeHeaders(defaultAppHeaders(), server.headers)
+      type === 'stdio' ? (server.headers ?? {}) : mergeHeaders(defaultAppHeaders(), comparisonHeaders(server))
     ),
     command: (server.command ?? '').trim(),
     args: server.args ?? [],
@@ -395,7 +407,13 @@ export class McpServerService {
     const { toolSettings, ...values } = sanitizeClientServerDto(dto)
     const row = tx
       .insert(mcpServerTable)
-      .values({ ...values, isSession: false, sortOrder: values.sortOrder ?? 0, isActive: values.isActive ?? false })
+      .values({
+        ...values,
+        headers: protectGitHubHeaders(values.baseUrl, values.headers),
+        isSession: false,
+        sortOrder: values.sortOrder ?? 0,
+        isActive: values.isActive ?? false
+      })
       .returning({ id: mcpServerTable.id })
       .get()
     if (toolSettings) mcpToolService.replaceTx(tx, row.id, toolSettings)
@@ -454,9 +472,14 @@ export class McpServerService {
       const existing = this.readById(tx, id)
       this.validateName(dto.name ?? existing.name)
       const { toolSettings, isActive, ...fields } = sanitizeClientServerDto(dto)
+      const newUrl = fields.baseUrl ?? existing.baseUrl
+      const headers =
+        fields.headers !== undefined || fields.baseUrl !== undefined
+          ? protectGitHubHeaders(newUrl, fields.headers ?? existing.headers)
+          : undefined
       const managed = isActive !== undefined && pluginComponentService.setEnabledByTargetTx(tx, 'mcp', id, isActive)
       tx.update(mcpServerTable)
-        .set({ ...fields, isActive: managed ? undefined : isActive, updatedAt: Date.now() })
+        .set({ ...fields, headers, isActive: managed ? undefined : isActive, updatedAt: Date.now() })
         .where(eq(mcpServerTable.id, id))
         .run()
       if (toolSettings) mcpToolService.replaceTx(tx, id, toolSettings)

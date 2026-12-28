@@ -31,8 +31,10 @@ import { useTheme } from '@renderer/hooks/useTheme'
 import { ipcApi } from '@renderer/ipc'
 import { popup } from '@renderer/services/popup'
 import { toast } from '@renderer/services/toast'
+import { openExternalWebsite } from '@renderer/services/website'
 import { formatMcpError } from '@renderer/utils/error'
 import { cn } from '@renderer/utils/style'
+import { isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
 import type { UpdateMcpServerDto } from '@shared/data/api/schemas/mcpServers'
 import type { McpServer, McpServerType } from '@shared/data/types/mcpServer'
 import type { McpPrompt, McpResource, McpResourceTemplate, McpTool } from '@shared/types/mcp'
@@ -345,6 +347,7 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
       if (server.isActive) {
         try {
           const saved = await updateMcpServer({ body: mcpServerDto })
+          if (isDenarGitHubReadOnlyEndpoint(saved?.baseUrl)) form.reset(toMcpFormDefaultValues(saved))
           if (saved.isActive) await ipcApi.request('mcp.server.restart', { serverId: server.id })
           toast.success(t('settings.mcp.updateSuccess'))
           setIsFormChanged(false)
@@ -352,13 +355,15 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
           toast.errorFromException(error, { category: 'mcp', mcpServer: server })
         }
       } else {
-        await updateMcpServer({ body: mcpServerDto })
+        const saved = await updateMcpServer({ body: mcpServerDto })
+        if (isDenarGitHubReadOnlyEndpoint(saved?.baseUrl)) form.reset(toMcpFormDefaultValues(saved))
         toast.success(t('settings.mcp.updateSuccess'))
         setIsFormChanged(false)
       }
       setLoading(false)
     } catch (error: any) {
       setLoading(false)
+      toast.errorFromException(error, { category: 'mcp', mcpServer: server })
       logger.error('Failed to save MCP server settings:', error)
     }
   }
@@ -548,6 +553,23 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
               />
             )}
 
+            {isDenarGitHubReadOnlyEndpoint(server.baseUrl) && !isPluginManaged && (
+              <Alert
+                type="info"
+                showIcon
+                message={t('denar.integrations.github_auth_title')}
+                description={t('denar.integrations.github_auth_help')}
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openExternalWebsite('https://github.com/settings/personal-access-tokens')}>
+                    {t('denar.integrations.github_token_guide')}
+                  </Button>
+                }
+              />
+            )}
             <fieldset disabled={isPluginManaged} className="contents">
               <McpFormSection>
                 <McpIdentityFields {...fieldsProps} />

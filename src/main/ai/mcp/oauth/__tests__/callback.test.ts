@@ -88,6 +88,15 @@ describe('CallBackServer.waitForAuthCallback', () => {
     expect((await server.waitForAuthCallback(100)).get('code')).toBe('early-code')
   })
 
+  it('rejects callback path lookalikes without consuming the real callback', async () => {
+    vi.useRealTimers()
+    const { port } = (await server.getServer).address() as AddressInfo
+    const response = await fetch(`http://127.0.0.1:${port}/oauth/callback-evil?code=wrong`)
+    expect(response.status).toBe(404)
+    expect((await fetch(`http://127.0.0.1:${port}/oauth/callback?code=valid`)).status).toBe(200)
+    expect((await server.waitForAuthCallback(100)).get('code')).toBe('valid')
+  })
+
   it('close resolves when listen failed so a bind failure can reject first', async () => {
     const failed = new CallBackServer({ port: 99999, path: '/oauth/callback', events: new EventEmitter() })
     await expect(failed.getServer).rejects.toThrow()
