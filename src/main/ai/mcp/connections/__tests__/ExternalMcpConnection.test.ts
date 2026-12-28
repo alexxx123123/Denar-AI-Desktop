@@ -1379,7 +1379,8 @@ describe('ExternalMcpConnection OAuth + fallback composition', () => {
       const stat = await fs.stat(missingSubdir)
       expect(stat.isDirectory()).toBe(true)
       const observedCwd = await fs.readFile(cwdMarkerFile, 'utf8')
-      expect(observedCwd).toBe(await fs.realpath(missingSubdir))
+      // Windows may report the working directory using an 8.3 short path.
+      expect(await fs.realpath(observedCwd)).toBe(await fs.realpath(missingSubdir))
     } finally {
       await connection?.close().catch(() => undefined)
       getPathSpy.mockRestore()
