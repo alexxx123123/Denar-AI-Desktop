@@ -408,6 +408,37 @@ describe('MessageTokens', () => {
     expect(within(card).queryByRole('button', { name: 'More details' })).not.toBeInTheDocument()
   })
 
+  it('opens estimated input diagnostics even when provider token counts and runtime timing are unavailable', () => {
+    renderWithProvider(
+      createMessage('assistant', {
+        denarInputSteps: [
+          {
+            step: 0,
+            tokenizer: 'test-local',
+            system: 20,
+            memory: 5,
+            user: 10,
+            history: 15,
+            toolResults: 0,
+            media: 0,
+            tools: 40,
+            messageCount: 2,
+            offered: [],
+            called: []
+          }
+        ]
+      })
+    )
+
+    openDetails()
+    const card = getDetailsCard()
+    expect(within(card).queryByTestId('denar-input-inspector')).not.toBeInTheDocument()
+    fireEvent.click(within(card).getByRole('button', { name: 'More details' }))
+    expect(within(card).getByTestId('denar-input-inspector')).toBeVisible()
+    fireEvent.click(within(card).getByRole('button', { name: 'Less details' }))
+    expect(within(card).queryByTestId('denar-input-inspector')).not.toBeInTheDocument()
+  })
+
   it('opens details immediately on click and toggles them off without navigating', () => {
     const { locateMessage } = renderWithProvider(createMessage('assistant', { inputTokens: 35, outputTokens: 7 }))
     const trigger = screen.getByRole('button', { name: '42 Tokens' })

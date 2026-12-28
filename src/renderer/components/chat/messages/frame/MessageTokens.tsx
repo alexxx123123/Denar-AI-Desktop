@@ -264,6 +264,7 @@ const MessageTokens: FC<MessageTokensProps> = ({ message }) => {
     message.role === 'assistant' &&
     !!(
       stats?.costs?.length ||
+      stats?.denarInputSteps?.length ||
       stats?.requestCount ||
       stats?.estimatedRequestCount ||
       stats?.unpricedRequestCount ||

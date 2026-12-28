@@ -655,7 +655,10 @@ const MessageTokenDetailsCard = ({
           </p>
         ) : null}
 
-        {hasPerformanceBreakdown || stats.denarInputSteps?.length || records.length || onShowMoreDetailsChange ? (
+        {hasPerformanceBreakdown ||
+        !!stats.denarInputSteps?.length ||
+        records.length > 0 ||
+        (stats.runtimeTiming !== undefined && isLoadingDetails) ? (
           <div className={cn('pt-1', (detailMetrics.length > 0 || !costLabel) && 'border-border-subtle border-t')}>
             <Button
               type="button"
