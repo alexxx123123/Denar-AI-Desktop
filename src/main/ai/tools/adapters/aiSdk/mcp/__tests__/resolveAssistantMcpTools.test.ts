@@ -100,6 +100,46 @@ describe('resolveAssistantMcpToolIds', () => {
     expect(warmMock).not.toHaveBeenCalledWith('github')
   })
 
+  it('automatically exposes only repository discovery tools for the reported prompt with no manual link', async () => {
+    const github = {
+      id: 'github',
+      name: 'GitHub',
+      isActive: true,
+      type: 'streamableHttp',
+      baseUrl: DENAR_INTEGRATIONS[0].endpoint
+    }
+    listServersMock.mockReturnValue({ items: [SERVER, github] })
+    getByIdMock.mockReturnValue(assistant({ mcpServerIds: [], settings: { mcpMode: 'manual' } }))
+    listToolsMock.mockImplementation((id) =>
+      id === 'github'
+        ? [
+            { id: 'profile', name: 'get_me' },
+            { id: 'repos', name: 'search_repositories' },
+            ...Array.from({ length: 87 }, (_, n) => ({ id: 'other-' + n, name: 'unrelated_' + n }))
+          ]
+        : TOOLS
+    )
+    const query = 'Use my connected GitHub plugin to list my Denar AI repositories. Do not modify anything.'
+    expect(await resolveAssistantMcpToolIds('a1', undefined, query)).toEqual(['profile', 'repos'])
+    expect(await resolveAssistantMcpToolIds(undefined, undefined, query)).toEqual(['profile', 'repos'])
+    expect(warmMock).not.toHaveBeenCalledWith(SERVER.id)
+    expect(await resolveAssistantMcpToolIds('a1')).toEqual([])
+  })
+
+  it('discovers other connected MCP servers by name but keeps unrelated turns, manual overrides and disabled mode scoped', async () => {
+    const custom = { id: 'custom', name: 'Calendar MCP', isActive: true }
+    listServersMock.mockReturnValue({ items: [SERVER, custom] })
+    listToolsMock.mockImplementation((id) => (id === 'custom' ? [{ id: 'events', name: 'list_events' }] : TOOLS))
+    getByIdMock.mockReturnValue(assistant({ mcpServerIds: [] }))
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'Show my Calendar events')).toEqual(['events'])
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'Hello')).toEqual([])
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'Do not use Calendar.')).toEqual([])
+    getByIdMock.mockReturnValue(assistant())
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'Show my Calendar events')).toEqual(TOOLS.map((t) => t.id))
+    getByIdMock.mockReturnValue(assistant({ mcpServerIds: [], settings: { mcpMode: 'disabled' } }))
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'Show my Calendar events')).toEqual([])
+  })
+
   it('explicit auto resolves all active servers', async () => {
     getByIdMock.mockReturnValue(assistant({ mcpServerIds: [], settings: { mcpMode: 'auto' } }))
     expect(await resolveAssistantMcpToolIds('a1')).toEqual(['mcp__fs__read', 'mcp__fs__ls'])

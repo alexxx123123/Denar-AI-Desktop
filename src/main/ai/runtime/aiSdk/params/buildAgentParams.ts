@@ -424,7 +424,20 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
   const features = extraFeatures?.length ? [...INTERNAL_FEATURES, ...extraFeatures] : INTERNAL_FEATURES
   const contributions = collectFromFeatures(scope, features)
 
-  const mcpInstructions = request.contextOwner === 'caller' ? '' : buildMcpInstructionsContext(mcpServerIds)
+  const lastUserText = request.messages
+    ?.findLast((message) => message.role === 'user')
+    ?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join(' ')
+  const connectorGuidance =
+    mcpToolIds.size || mcpResourceServerIds.size
+      ? 'Use the appropriate connected MCP tools for requested account data, not local Git or a public web lookup. Report only verified results and explain actual permission or tool errors.'
+      : lastUserText && /\b(?:connected|connect)\b.*\b(?:plugin|connector|mcp)\b/i.test(lastUserText)
+        ? 'No connected MCP tools are exposed on this turn. Do not infer that an account is disconnected; explain that the needed tool was not available to this request.'
+        : undefined
+  const mcpInstructions =
+    request.contextOwner === 'caller'
+      ? ''
+      : [buildMcpInstructionsContext(mcpServerIds), connectorGuidance].filter(Boolean).join('\n\n') || undefined
   const system =
     request.contextOwner === 'caller'
       ? request.system
@@ -668,24 +681,21 @@ async function resolveRequestToolSignals(
   genUiEnabled: boolean
 }> {
   let mcpIdList = request.mcpToolIds
-  if (!mcpIdList && request.assistantId) {
-    const initial =
-      request.messages?.length === 1 && request.messages[0].role === 'user' ? request.messages[0].parts : undefined
-    const preferredIntegration =
-      initial?.length === 1 &&
-      initial[0].type === 'text' &&
+  if (!mcpIdList) {
+    const lastUser = request.messages?.findLast((message) => message.role === 'user')
+    const smartQuery =
       !request.oneShot &&
       !request.utilityTask &&
       request.conversation.topicId &&
-      !assistant?.prompt?.trim() &&
-      !assistant?.knowledgeBaseIds?.length &&
-      !request.callOverrides?.tools
-        ? detectDenarReadIntegration(initial[0].text)
+      !request.callOverrides?.tools &&
+      application.get('PreferenceService').get('chat.smart_auto.enabled') === true
+        ? lastUser?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(' ')
         : undefined
-    mcpIdList =
-      preferredIntegration && application.get('PreferenceService').get('chat.smart_auto.enabled') === true
-        ? await resolveAssistantMcpToolIds(request.assistantId, preferredIntegration)
-        : await resolveAssistantMcpToolIds(request.assistantId)
+    mcpIdList = smartQuery
+      ? await resolveAssistantMcpToolIds(request.assistantId, undefined, smartQuery)
+      : request.assistantId
+        ? await resolveAssistantMcpToolIds(request.assistantId)
+        : undefined
   }
   return {
     mcpToolIds: new Set(mcpIdList ?? []),

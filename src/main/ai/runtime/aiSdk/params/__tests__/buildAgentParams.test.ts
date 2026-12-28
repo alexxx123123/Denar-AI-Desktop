@@ -20,6 +20,7 @@ import {
   resolveLanguageModel,
   streamText
 } from '@cherrystudio/ai-core'
+import { assistantDataService } from '@data/services/AssistantService'
 import { providerRegistryService } from '@data/services/ProviderRegistryService'
 import { topicService } from '@data/services/TopicService'
 import { materializeNativeFilePart } from '@main/ai/messages/fileProcessor'
@@ -83,7 +84,7 @@ vi.mock('@application', () => ({
       // No connected MCP server in these tests, so nothing declares the resources capability.
       if (name === 'McpRuntimeService')
         return { getConnectedServerCapabilities: () => undefined, getConnectedServerInstructions: getMcpInstructions }
-      if (name === 'McpCatalogService') return { listTools: listMcpTools }
+      if (name === 'McpCatalogService') return { listTools: listMcpTools, warmToolsCache: async () => undefined }
       if (name === 'OAuthRuntimeService') return { authenticatedFetch: oauthAuthenticatedFetchMock }
       // A recent check keeps the Codex version lookup off the network.
       if (name === 'CacheService') return { getPersist: () => ({ version: null, checkedAt: Date.now() }) }
@@ -4795,6 +4796,66 @@ describe('assistant render_ui selection', () => {
     )
     expect(Object.keys(tools ?? {})).toEqual(['render_ui'])
   })
+})
+
+describe('Smart Auto connected tools', () => {
+  it.each([true, false])(
+    'exposes repository lookup on later turns (assistant bound: %s), with approval intact',
+    async (bound) => {
+      const assistant = makeAssistant({ id: 'assistant-1', mcpServerIds: [] })
+      const lookupId = 'mcp__github__search_repositories'
+      const otherId = 'mcp__github__get_issue'
+      const server = {
+        id: 'github',
+        name: 'GitHub',
+        isActive: true,
+        toolSettings: { search_repositories: { autoApprove: false } }
+      }
+      const spy = vi.spyOn(assistantDataService, 'getById').mockReturnValue(assistant)
+      preferenceGetMock.mockImplementation((key) => key === 'chat.smart_auto.enabled')
+      listMcpServers.mockReturnValue({ items: [server] })
+      listMcpTools.mockReturnValue(
+        [
+          { id: lookupId, name: 'search_repositories' },
+          { id: otherId, name: 'get_issue' }
+        ].map((tool) => ({ ...tool, serverId: 'github', serverName: 'GitHub', inputSchema: { type: 'object' } }))
+      )
+      try {
+        const result = await resolveTools(
+          {
+            conversation: CONVERSATION,
+            assistantId: bound ? assistant.id : undefined,
+            messages: [
+              { id: 'first', role: 'user', parts: [{ type: 'text', text: 'Hello' }] },
+              { id: 'reply', role: 'assistant', parts: [{ type: 'text', text: 'Hello!' }] },
+              {
+                id: 'request',
+                role: 'user',
+                parts: [
+                  {
+                    type: 'text',
+                    text: 'Use my connected GitHub plugin to list my repositories. Do not modify anything.'
+                  }
+                ]
+              }
+            ]
+          },
+          bound ? assistant : undefined,
+          makeModel(),
+          false,
+          []
+        )
+        expect(result.tools?.[lookupId]).toBeDefined()
+        expect(result.mcpToolIds.has(otherId)).toBe(false)
+        expect(typeof result.tools?.[lookupId].needsApproval).toBe('function')
+        expect(await (result.tools![lookupId].needsApproval as () => boolean)()).toBe(true)
+      } finally {
+        spy.mockRestore()
+        registry.deregister(lookupId)
+        registry.deregister(otherId)
+      }
+    }
+  )
 })
 
 describe('assistant automation tool selection', () => {

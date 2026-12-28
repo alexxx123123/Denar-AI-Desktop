@@ -4,6 +4,8 @@ import type { McpServer } from '@shared/data/types/mcpServer'
 
 import {
   buildMcpSchema,
+  maskProtectedHeaders,
+  restoreProtectedHeaders,
   type McpFormValues,
   resolveMcpConfigInstallSource,
   resolveMcpConfigTransportType,
@@ -163,5 +165,22 @@ describe('showsEnvEditor', () => {
     // flomo and Nowledge Mem are built-in HTTP servers with no env consumer.
     expect(showsEnvEditor('streamableHttp')).toBe(false)
     expect(showsEnvEditor('sse')).toBe(false)
+  })
+})
+
+describe('protected credential display', () => {
+  it('masks the saved encrypted value without destroying it when another header is changed', () => {
+    const saved = 'Authorization=denar-protected-github:v1:ciphertext'
+    const original = saved + '\nAccept=application/json'
+    const display = maskProtectedHeaders(original)
+    expect(display).not.toContain('ciphertext')
+    expect(display).not.toContain('denar-protected-github')
+    expect(restoreProtectedHeaders(display.replace('application/json', 'text/plain'), original)).toBe(
+      saved + '\nAccept=text/plain'
+    )
+    expect(restoreProtectedHeaders('Authorization=Bearer replacement', original)).toBe(
+      'Authorization=Bearer replacement'
+    )
+    expect(restoreProtectedHeaders('', original)).toBe('')
   })
 })

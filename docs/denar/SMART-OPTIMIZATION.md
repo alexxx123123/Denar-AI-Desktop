@@ -7,3 +7,10 @@
 - Projects are the existing conversation groups, with renamed chat labels. No migrations, destructive changes, or hidden project-level context. Existing group operations and data remain intact.
 - The APIKO endpoint must use manually entered pricing rather than model-name-derived catalog pricing. A provider-reported charge takes precedence over an estimate. Historical snapshots remain unchanged. Enter current context tier and cache pricing in provider/model settings and compare the invoice; a missing rate is not a zero charge.
 - No paid live API test is run by CI. Windows packaging and incremental updater use the existing validated pipeline; no local toolchain is required on user devices.
+
+## Denar AI 0.3.16 — Connected tool routing
+
+- With Smart Auto enabled, assistant-less chats and assistants in Manual mode with no linked MCP servers can discover relevant enabled servers by name (or supported integration intent). Explicit manual bindings take precedence; Disabled always excludes MCP tools.
+- Simple list/search requests select matching discovery tools plus identity helpers when available. Ambiguous requests on a matched server keep its catalog. This is local routing, with no extra model request. Unrecognized requests in unbound chats leave MCP tools unloaded.
+- Existing server and per-tool permissions are unchanged. Automatic discovery does not imply automatic approval. The official GitHub preset remains read-only and uses its existing protected-token authentication.
+- Saved protected GitHub header values are masked in the settings editor and configuration preview. Replace the masked line to change the credential; editing other headers preserves it.

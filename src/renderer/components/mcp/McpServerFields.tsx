@@ -26,6 +26,7 @@ import {
 } from '@cherrystudio/ui'
 import { parseKeyValueString } from '@renderer/utils/env'
 import { cn } from '@renderer/utils/style'
+import { DENAR_PROTECTED_GITHUB_PREFIX } from '@shared/ai/denarIntegrationCatalog'
 import { type McpServer, type McpServerType, McpServerTypeSchema } from '@shared/data/types/mcpServer'
 import { BuiltinMcpServerNames } from '@shared/utils/mcp'
 
@@ -453,6 +454,29 @@ export function McpArgsField({ form }: Pick<FieldsProps, 'form'>) {
   )
 }
 
+const protectedHeaderMask = '••••••••'
+
+export function maskProtectedHeaders(value: string): string {
+  return value
+    .split('\n')
+    .map((line) => {
+      const equals = line.indexOf('=')
+      return equals >= 0 && line.slice(equals + 1).startsWith(DENAR_PROTECTED_GITHUB_PREFIX)
+        ? line.slice(0, equals + 1) + protectedHeaderMask
+        : line
+    })
+    .join('\n')
+}
+
+/** Keep an untouched saved credential when editing other headers; deleting or replacing it is explicit. */
+export function restoreProtectedHeaders(edited: string, original: string): string {
+  const saved = new Map(original.split('\n').map((line) => [maskProtectedHeaders(line), line]))
+  return edited
+    .split('\n')
+    .map((line) => saved.get(line) ?? line)
+    .join('\n')
+}
+
 /** Transport details: headers for remote servers, registry / args for stdio, env where credentials live. */
 export function McpTransportFields({
   form,
@@ -483,6 +507,8 @@ export function McpTransportFields({
                   placeholder={`Content-Type=application/json\nAuthorization=Bearer token`}
                   className={codeAreaClassName}
                   {...field}
+                  value={maskProtectedHeaders(field.value ?? '')}
+                  onChange={(event) => field.onChange(restoreProtectedHeaders(event.target.value, field.value ?? ''))}
                 />
               </FormControl>
             </FormItem>

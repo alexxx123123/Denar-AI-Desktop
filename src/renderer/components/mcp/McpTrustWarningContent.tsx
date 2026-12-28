@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 
+import { DENAR_PROTECTED_GITHUB_PREFIX } from '@shared/ai/denarIntegrationCatalog'
 import type { McpServer } from '@shared/data/types/mcpServer'
 
 export type PreviewServer = Pick<McpServer, 'baseUrl' | 'command' | 'args' | 'cwd' | 'env' | 'headers'>
@@ -12,7 +13,7 @@ export const getCommandPreview = (server: Pick<McpServer, 'command' | 'args'>): 
 
 const formatKeyValues = (values: Record<string, string> | undefined, separator: string) =>
   Object.entries(values ?? {})
-    .map(([key, value]) => `${key}${separator}${value}`)
+    .map(([key, value]) => `${key}${separator}${value.startsWith(DENAR_PROTECTED_GITHUB_PREFIX) ? '••••••••' : value}`)
     .join('\n')
 
 const PreviewField = ({ label, value }: { label: string; value: string }) =>

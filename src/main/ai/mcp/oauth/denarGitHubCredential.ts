@@ -1,10 +1,11 @@
 import { safeStorage } from 'electron'
 
-import { isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
+import {
+  DENAR_PROTECTED_GITHUB_PREFIX as PREFIX,
+  isDenarGitHubReadOnlyEndpoint
+} from '@shared/ai/denarIntegrationCatalog'
 
 import { McpConfigurationError } from '../failureFacts'
-
-const PREFIX = 'denar-protected-github:v1:'
 
 export interface GitHubCredentialCipher {
   available(): boolean

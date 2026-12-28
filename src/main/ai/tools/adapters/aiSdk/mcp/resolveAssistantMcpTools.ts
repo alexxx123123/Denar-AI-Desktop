@@ -8,7 +8,11 @@ import { assistantDataService } from '@data/services/AssistantService'
 import { loggerService } from '@logger'
 import { chatResource, chatTool } from '@main/ai/toolApproval/chatGate'
 import { mcpServerService } from '@main/data/services/McpServerService'
-import { type DenarIntegration, findDenarIntegrationServer } from '@shared/ai/denarIntegrationCatalog'
+import {
+  DENAR_INTEGRATIONS,
+  type DenarIntegration,
+  findDenarIntegrationServer
+} from '@shared/ai/denarIntegrationCatalog'
 import type { Assistant, McpMode } from '@shared/data/types/assistant'
 import type { McpServer } from '@shared/data/types/mcpServer'
 import { getEffectiveMcpMode, isBrowserMcpServer } from '@shared/utils/mcp'
@@ -94,26 +98,107 @@ export function resolveMcpResourceServers(
   )
 }
 
+/** A turn-local choice only: selecting a server never changes its access or approval settings. */
+function smartServerMatches(query: string, servers: McpServer[]): McpServer[] {
+  const words = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+  const positive = query.replace(/\b(?:do not|don't|never)\s+[^.!?]*/gi, '')
+  const text = ' ' + words(positive) + ' '
+  if (
+    !/\b(?:use|list|find|search|show|read|check|fetch|get|look up|send|create|update|edit|delete|open|book|schedule)\b/i.test(
+      positive
+    )
+  )
+    return []
+  const named = servers.filter((server) => {
+    const name = words(server.name)
+      .replace(/\b(?:mcp|server|connector|plugin)\b/g, '')
+      .trim()
+    return name.length >= 3 && text.includes(' ' + name + ' ')
+  })
+  const known = DENAR_INTEGRATIONS.flatMap((integration) => {
+    const explicit = text.includes(' ' + words(integration.name) + ' ')
+    const repositories =
+      integration.id === 'github' && /\b(?:my|our)\b/i.test(positive) && /\b(?:repos|repositories)\b/i.test(positive)
+    const server = explicit || repositories ? findDenarIntegrationServer(integration, servers) : undefined
+    return server ? [server] : []
+  })
+  return [...new Map([...named, ...known].map((server) => [server.id, server])).values()]
+}
+
+/** For simple discovery requests, prefer matching read tools; ambiguous requests keep the server catalog. */
+function selectSmartTools<T extends { name: string }>(query: string, tools: T[]): T[] {
+  const positive = query.replace(/\b(?:do not|don't|never)\s+[^.!?]*/gi, '')
+  if (
+    !/\b(?:list|show|find|search)\b/i.test(positive) ||
+    /\b(?:and|then|also|compare|create|update|delete|merge|write|modify|edit)\b/i.test(positive)
+  )
+    return tools
+  const subjects = positive.toLowerCase().match(/\b[a-z]{3,}\b/g) ?? []
+  const normalize = (word: string) => word.replace(/repositories|repos/g, 'repo').replace(/s$/, '')
+  const generic = new Set([
+    'use',
+    'list',
+    'show',
+    'find',
+    'search',
+    'connected',
+    'plugin',
+    'connector',
+    'server',
+    'the',
+    'please',
+    'anything',
+    'all',
+    'with',
+    'for',
+    'from'
+  ])
+  const terms = new Set(subjects.filter((word) => !generic.has(word)).map(normalize))
+  const matching = tools.filter(({ name }) => {
+    if (!/^(?:list|search|find)[_-]/i.test(name)) return false
+    const nouns = name.toLowerCase().split(/[_-]/).slice(1).map(normalize)
+    return nouns.some((noun) => terms.has(noun))
+  })
+  if (!matching.length) return tools
+  const identity = tools.filter(({ name }) => /^(?:get_me|get_profile|get_user_login)$/i.test(name))
+  return [...identity, ...matching]
+}
+
 /** Returns `[]` when the assistant is missing, MCP disabled, or no servers linked. */
 export async function resolveAssistantMcpToolIds(
-  assistantId: string,
-  preferredIntegration?: DenarIntegration
+  assistantId: string | undefined,
+  preferredIntegration?: DenarIntegration,
+  smartQuery?: string
 ): Promise<string[]> {
-  let assistant: Assistant | null
-  try {
-    assistant = assistantDataService.getById(assistantId)
-  } catch {
-    assistant = null
+  let assistant: Assistant | undefined
+  if (assistantId) {
+    try {
+      assistant = assistantDataService.getById(assistantId)
+    } catch {
+      logger.debug('Assistant not found, skipping MCP resolution', { assistantId })
+      return []
+    }
   }
-  if (!assistant) {
+  if (!assistant && !smartQuery) {
     logger.debug('Assistant not found, skipping MCP resolution', { assistantId })
     return []
   }
 
-  const mode = getEffectiveMcpMode(assistant)
+  const mode = assistant ? getEffectiveMcpMode(assistant) : 'manual'
   if (mode === 'disabled') return []
 
-  const servers = resolveServersForAssistant(assistant, mode)
+  // Smart Auto may discover relevant active MCP tools in the default empty Manual mode.
+  // An explicit manual selection is an override, and Disabled remains absolute.
+  const smartDiscovery = Boolean(smartQuery) && (mode === 'auto' || !assistant?.mcpServerIds?.length)
+  const eligible = assistant
+    ? resolveServersForAssistant(assistant, smartDiscovery ? 'auto' : mode)
+    : mcpServerService.list({ isActive: true }).items.filter((server) => !isBrowserMcpServer(server))
+  const matched = smartDiscovery && smartQuery ? smartServerMatches(smartQuery, eligible) : []
+  const servers = matched.length ? matched : mode === 'manual' && smartDiscovery ? [] : eligible
   if (servers.length === 0) return []
 
   const listServer = async (server: McpServer) => {
@@ -133,12 +218,19 @@ export async function resolveAssistantMcpToolIds(
       })
     }
     const tools = catalog.listTools(server.id, { audience: 'model' })
-    return tools.filter((tool) => chatTool(server, tool)).map((tool) => tool.id)
+    const authorized = tools.filter((tool) => chatTool(server, tool))
+    const selected =
+      smartQuery && matched.some((item) => item.id === server.id)
+        ? selectSmartTools(smartQuery, authorized)
+        : authorized
+    return selected.map((tool) => tool.id)
   }
 
   // Auto mode alone permits narrowing, not extending the user's authorized server set.
   const preferred =
-    mode === 'auto' && preferredIntegration ? findDenarIntegrationServer(preferredIntegration, servers) : undefined
+    mode === 'auto' && !smartQuery && preferredIntegration
+      ? findDenarIntegrationServer(preferredIntegration, servers)
+      : undefined
   if (preferred) {
     try {
       const ids = await listServer(preferred)
