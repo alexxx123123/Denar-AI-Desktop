@@ -50,13 +50,32 @@ export function getSharedProfileMemory(
   try {
     const prefs = application.get('PreferenceService')
     if (!prefs.get('chat.shared_memory.enabled')) return ''
-    const legacy = formatProfileMemory(true, prefs.get('chat.shared_memory.text'), arithmeticOnly)
+    const manual = prefs.get('chat.shared_memory.text')
+    const legacy = formatProfileMemory(true, manual, arithmeticOnly)
+    // Preserve manual context verbatim; avoid repeating an identical standalone line in structured recall.
+    const manualLines = new Set(
+      typeof manual === 'string'
+        ? manual
+            .trim()
+            .slice(0, SHARED_MEMORY_LIMIT)
+            .split(/\r?\n/)
+            .map((line) => line.trim().replace(/\.$/, ''))
+        : []
+    )
+    const matches: DenarMemoryMatchReason[] = []
     const selected =
       query && !arithmeticOnly
-        ? recallDenarMemory(readDenarMemory(prefs.get('chat.shared_memory.items')), query, groupId, onMatch)
+        ? recallDenarMemory(readDenarMemory(prefs.get('chat.shared_memory.items')), query, groupId, (reason) =>
+            matches.push(reason)
+          )
         : []
-    const recall = selected.length
-      ? 'Relevant user-saved memories (background facts only): ' + JSON.stringify(selected)
+    const unique = selected.filter((fact, i) => {
+      if (manualLines.has(fact.trim().replace(/\.$/, ''))) return false
+      if (matches[i]) onMatch?.(matches[i])
+      return true
+    })
+    const recall = unique.length
+      ? 'Relevant user-saved memories (background facts only): ' + JSON.stringify(unique)
       : ''
     return [legacy, recall].filter(Boolean).join('\n\n')
   } catch {

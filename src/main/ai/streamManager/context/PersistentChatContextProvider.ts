@@ -31,6 +31,7 @@ import { compactionFailureReason } from '@main/ai/utils/compactionFailureReason'
 import { providerService } from '@main/data/services/ProviderService'
 import { topicNamingService } from '@main/services/TopicNamingService'
 import { compactionAnchorChunkId, type CompactionAnchorData, type CompactionSink } from '@shared/ai/compaction'
+import { isAutomaticMemoryStatement, isStandaloneMemoryCommand } from '@shared/ai/denarMemory'
 import { aiStreamAdmissionReasons, applyApprovalDecisions } from '@shared/ai/transport'
 import type { ContextSettingsOverride } from '@shared/data/types/contextSettings'
 import {
@@ -70,7 +71,7 @@ import {
 } from './compaction'
 import { contextualSmartMode, projectSmartHistory } from './denarContextProjection'
 import { evaluateLocalArithmetic } from './denarLocalArithmetic'
-import { checkSmartBudget, routeSmartTurn, smartAutoEnabled } from './denarSmartAuto'
+import { checkSmartBudget, routeSmartTurn, smartAutoEnabled, SmartBudgetReachedError } from './denarSmartAuto'
 import {
   isStandaloneArithmetic,
   isPersonalRecommendation,
@@ -338,6 +339,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     let projectionMode: SmartContextMode | undefined
     let localMemoryAllowed = false
     let localArithmeticReply: string | undefined
+    let budgetLocalOnly = false
+    let budgetRecallReply: string | undefined
     let smartRoute: AssistantTurnOptions['smartRoute']
     if (req.trigger === 'submit-message' && !reservedBranchId && smartAutoEnabled()) {
       if (models.length === 1 && !req.fastMode && (!req.serviceTier || req.serviceTier === 'standard')) {
@@ -402,7 +405,28 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           }
         }
       }
-      if (localArithmeticReply === undefined) checkSmartBudget()
+      if (localArithmeticReply === undefined) {
+        try {
+          checkSmartBudget()
+        } catch (error) {
+          if (!(error instanceof SmartBudgetReachedError) || !localMemoryAllowed || !topic || topic.deletedAt)
+            throw error
+          const part = req.userMessageParts.length === 1 ? req.userMessageParts[0] : undefined
+          if (part?.type !== 'text') throw error
+          const prefs = application.get('PreferenceService')
+          const localCommand =
+            isStandaloneMemoryCommand(part.text) ||
+            (isAutomaticMemoryStatement(part.text) &&
+              prefs.get('chat.shared_memory.enabled') &&
+              prefs.get('chat.shared_memory.auto_capture'))
+          if (!localCommand && !req.parentAnchorId) {
+            budgetRecallReply = await recallExactProfileMemory(part.text, topic.groupId)
+          }
+          if (!localCommand && !budgetRecallReply) throw error
+          // Only a guaranteed local path may pass admission; no remote fallback at the limit.
+          budgetLocalOnly = true
+        }
+      }
     }
     // Single-model submits also carry the composer's current model snapshot.
     const modelSelection =
@@ -517,7 +541,7 @@ export class PersistentChatContextProvider implements ChatContextProvider {
         }))
       })
 
-      let localReply = localArithmeticReply
+      let localReply = localArithmeticReply ?? budgetRecallReply
       if (req.trigger === 'submit-message' && !reservedBranchId && topic && !topic.deletedAt) {
         const capture = await captureExplicitMemory(req.userMessageParts, topic.groupId)
         // Manual reasoning/models and custom assistants retain their normal provider request.
@@ -531,6 +555,9 @@ export class PersistentChatContextProvider implements ChatContextProvider {
           ) {
             localReply = await recallExactProfileMemory(req.userMessageParts[0].text, topic.groupId)
           }
+          if (!localReply && budgetLocalOnly) {
+            localReply = 'No saved memory changed. Check your memory settings or use an explicit memory command.'
+          }
           if (localReply) {
             localReply += '\n\n(Handled locally by Denar; no API request.)'
             turnOptions.localExecution = true
@@ -542,6 +569,18 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       if (shouldAutoNameInitialTurn) {
         topicNamingService.maybeRenameFromFirstUserMessage(req.topicId, userMessage.id)
       }
+
+      const firstText =
+        userMessage.data.parts?.length === 1 && userMessage.data.parts[0].type === 'text'
+          ? userMessage.data.parts[0].text.trim()
+          : ''
+      const hasShortLocalTitle =
+        smartRoute?.automatic &&
+        smartRoute.task === 'simple' &&
+        omitInlineUi &&
+        firstText.length > 0 &&
+        firstText.length <= 50 &&
+        !/[\r\n]/.test(firstText)
 
       const assistantPlaceholders = turnRootSpans.map(({ model, span }, i) => ({
         model,
@@ -555,7 +594,8 @@ export class PersistentChatContextProvider implements ChatContextProvider {
       const listeners: StreamListener[] = [subscriber]
       for (let i = 0; i < assistantPlaceholders.length; i++) {
         const { model, placeholder } = assistantPlaceholders[i]
-        const attachAutoRename = shouldAutoNameInitialTurn && i === 0 && !leanGreeting && !localReply
+        const attachAutoRename =
+          shouldAutoNameInitialTurn && i === 0 && !leanGreeting && !localReply && !hasShortLocalTitle
         listeners.push(
           new PersistenceListener({
             topicId: req.topicId,
@@ -566,6 +606,14 @@ export class PersistentChatContextProvider implements ChatContextProvider {
               contextSettingsOverride,
               afterPersist: attachAutoRename
                 ? async (finalMessage) => {
+                    // Naming is optional; the answer may have used the remaining recorded budget.
+                    if (smartRoute) {
+                      try {
+                        checkSmartBudget()
+                      } catch {
+                        return
+                      }
+                    }
                     await topicNamingService.maybeRenameFromConversationSummary(
                       req.topicId,
                       assistantId,

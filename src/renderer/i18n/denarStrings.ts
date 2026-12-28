@@ -88,7 +88,7 @@ export const denarStrings = {
   'denar.diagnostics.excluded': 'History messages excluded by Smart Auto',
   'denar.diagnostics.title': 'Input token inspector',
   'denar.diagnostics.note':
-    'Estimated SDK step input before provider serialization. Actual billing is in Recorded requests; retries, provider-added context and encoding may differ.',
+    'Estimated SDK step input before provider serialization. Actual billing is in Recorded requests; retries, provider-added context and encoding may differ. The signed difference is not a separate fee.',
   'denar.diagnostics.empty': 'No input breakdown recorded for this response. Send a new message.',
   'denar.diagnostics.system': 'System instructions',
   'denar.diagnostics.memory': 'Shared memory context',
@@ -99,6 +99,11 @@ export const denarStrings = {
   'denar.diagnostics.tools': 'Tool definitions',
   'denar.diagnostics.reported': 'Provider step input / output',
   'denar.diagnostics.estimate': 'Estimated input',
+  'denar.diagnostics.coverage': '{{paired}} of {{inspected}} inspected steps have reported input',
+  'denar.diagnostics.pairedEstimate': 'Estimated input (matched steps)',
+  'denar.diagnostics.pairedReported': 'Reported input (matched steps)',
+  'denar.diagnostics.missing':
+    'Some provider usage is unavailable. Missing counts are not zero. The signed difference is not a separate fee.',
   'denar.diagnostics.difference': 'Reported minus estimated (signed)',
   'denar.diagnostics.offered': 'Tools offered',
   'denar.diagnostics.called': 'Tools requested by model',

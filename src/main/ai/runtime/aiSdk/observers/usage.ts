@@ -112,27 +112,27 @@ export function attachUsageObserver(agent: Agent): void {
   })
 
   agent.on('onStepFinish', (step) => {
-    if (!step.usage) return
-    total = mergeUsage(total, step.usage)
+    if (step.usage) total = mergeUsage(total, step.usage)
     // contextTokens is the real end-of-turn context size; trust it only when the
     // provider reported inputTokens. Otherwise totalTokens collapses to output-only
     // (addTokenCounts(undefined, out) === out) — a bogus anchor that would suppress
     // durable compaction — so leave it undefined and let estimateContext fall back to tokenx.
-    lastStepTotalTokens = getContextTokens(step.usage, step.providerMetadata)
+    lastStepTotalTokens = step.usage ? getContextTokens(step.usage, step.providerMetadata) : undefined
     const diagnostic = agent.denarInputSteps[step.stepNumber]
     if (diagnostic) {
-      diagnostic.reportedInput = step.usage.inputTokens
-      diagnostic.reportedOutput = step.usage.outputTokens
-      diagnostic.cacheRead = step.usage.inputTokenDetails?.cacheReadTokens
-      diagnostic.reasoning = step.usage.outputTokenDetails?.reasoningTokens
-      diagnostic.called = toolNamesForDiagnostics(step.toolCalls.map((call) => call.toolName))
+      diagnostic.reportedInput = step.usage?.inputTokens
+      diagnostic.reportedOutput = step.usage?.outputTokens
+      diagnostic.cacheRead = step.usage?.inputTokenDetails?.cacheReadTokens
+      diagnostic.reasoning = step.usage?.outputTokenDetails?.reasoningTokens
+      diagnostic.called = toolNamesForDiagnostics((step.toolCalls ?? []).map((call) => call.toolName))
     }
     const diagnostics = agent.denarInputSteps.filter((entry) => entry && entry.step <= step.stepNumber)
+    if (!step.usage && !diagnostics.length) return
     agent.write({
       type: 'message-metadata',
       messageMetadata: {
         stats: {
-          ...usageToStats(total, lastStepTotalTokens),
+          ...(step.usage ? usageToStats(total, lastStepTotalTokens) : {}),
           ...(diagnostics.length ? { denarInputSteps: diagnostics } : {})
         }
       }

@@ -1,7 +1,7 @@
 import type { LanguageModelUsage } from 'ai'
 import { describe, expect, it } from 'vitest'
 
-import type { CherryUIMessageChunk } from '@shared/data/types/message'
+import type { CherryUIMessageChunk, DenarInputStep } from '@shared/data/types/message'
 
 import { attachUsageObserver } from '../usage'
 
@@ -17,6 +17,7 @@ function makeFakeAgent() {
   const written: CherryUIMessageChunk[] = []
 
   const agent = {
+    denarInputSteps: [] as DenarInputStep[],
     on(key: string, fn: (...args: unknown[]) => void) {
       ;(handlers[key] ??= []).push(fn)
       return () => {
@@ -45,6 +46,33 @@ function makeStep(usage: LanguageModelUsage) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 describe('attachUsageObserver', () => {
+  it('retains estimated breakdown without inventing usage when the provider omits it', () => {
+    const { agent, written } = makeFakeAgent()
+    attachUsageObserver(agent as any)
+    agent.fire('onStart')
+    agent.denarInputSteps.push({
+      step: 0,
+      tokenizer: 'test',
+      system: 10,
+      memory: 0,
+      user: 3,
+      history: 0,
+      toolResults: 0,
+      media: 0,
+      tools: 0,
+      messageCount: 1,
+      offered: [],
+      called: []
+    })
+    agent.fire('onStepFinish', { stepNumber: 0, toolCalls: [] })
+    expect(written).toHaveLength(1)
+    const stats = (written[0] as Extract<CherryUIMessageChunk, { type: 'message-metadata' }>).messageMetadata?.stats
+    expect(stats?.denarInputSteps?.[0].user).toBe(3)
+    expect(stats?.inputTokens).toBeUndefined()
+    expect(stats?.totalTokens).toBeUndefined()
+    expect(stats?.denarInputSteps?.[0].reportedInput).toBeUndefined()
+  })
+
   it('keeps continuation billing totals separate from the persisted context anchor', () => {
     const { agent, written } = makeFakeAgent()
     attachUsageObserver(agent as any)

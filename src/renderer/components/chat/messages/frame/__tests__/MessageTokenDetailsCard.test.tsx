@@ -233,6 +233,54 @@ it('shows estimated components separately from step usage and exports only redac
   fireEvent.click(screen.getByRole('button', { name: 'denar.diagnostics.copy' }))
   await waitFor(() => expect(writeText).toHaveBeenCalled())
   const exported = JSON.parse(writeText.mock.calls[0][0])
+  expect(exported.reconciliation).toEqual({
+    inspectedSteps: 1,
+    pairedSteps: 1,
+    estimatedInputForPairedSteps: 90,
+    reportedInputForPairedSteps: 100,
+    reportedMinusEstimated: 10
+  })
   expect(exported.steps[0]).toMatchObject({ reportedInput: 100, offeredCount: 1, calledCount: 1 })
   expect(writeText.mock.calls[0][0]).not.toContain('private_tool_identifier')
+})
+
+it('reconciles only matched steps and never treats unreported input as zero', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const step = {
+    step: 0,
+    tokenizer: 'test',
+    system: 100,
+    memory: 0,
+    user: 10,
+    history: 0,
+    toolResults: 0,
+    media: 0,
+    tools: 0,
+    messageCount: 1,
+    offered: [],
+    called: []
+  }
+  render(
+    <MessageTokenDetailsCard
+      showMoreDetails
+      message={createMessage({
+        ...usage,
+        denarInputSteps: [
+          { ...step, reportedInput: 80 },
+          { ...step, step: 1 }
+        ]
+      })}
+    />
+  )
+  const summary = screen.getByTestId('denar-input-reconciliation')
+  expect(summary).toHaveTextContent('-30')
+  expect(summary).toHaveTextContent('denar.diagnostics.missing')
+  fireEvent.click(screen.getByRole('button', { name: 'denar.diagnostics.copy' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalled())
+  expect(JSON.parse(writeText.mock.calls[0][0]).reconciliation).toMatchObject({
+    inspectedSteps: 2,
+    pairedSteps: 1,
+    reportedMinusEstimated: -30
+  })
 })

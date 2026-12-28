@@ -213,6 +213,18 @@ function InputTokenInspector({
   const { t } = useTranslation()
   const [copyStatus, setCopyStatus] = useState('')
   const fmt = (n: number | undefined | null) => (n == null ? '—' : n.toLocaleString())
+  const estimate = (step: DenarInputStep) => INPUT_COMPONENTS.reduce((sum, key) => sum + step[key], 0)
+  const paired = steps.filter((step) => step.reportedInput !== undefined)
+  const pairedEstimate = paired.reduce((sum, step) => sum + estimate(step), 0)
+  const pairedReported = paired.reduce((sum, step) => sum + (step.reportedInput ?? 0), 0)
+  const reconciliation = {
+    inspectedSteps: steps.length,
+    pairedSteps: paired.length,
+    estimatedInputForPairedSteps: paired.length ? pairedEstimate : null,
+    reportedInputForPairedSteps: paired.length ? pairedReported : null,
+    reportedMinusEstimated: paired.length ? pairedReported - pairedEstimate : null
+  }
+  const signed = (n: number | undefined | null) => (n != null && n > 0 ? '+' + fmt(n) : fmt(n))
   const copy = async () => {
     try {
       // Deliberately exclude tool names, provider IDs, credential metadata, input text and outputs.
@@ -247,7 +259,8 @@ function InputTokenInspector({
       await navigator.clipboard.writeText(
         JSON.stringify(
           {
-            schema: 1,
+            schema: 2,
+            reconciliation,
             source: 'estimated SDK steps and recorded provider usage',
             steps: safeSteps,
             records: safeRecords
@@ -265,11 +278,29 @@ function InputTokenInspector({
     <section className="space-y-2 border-t border-border-subtle pt-2 text-xs" data-testid="denar-input-inspector">
       <h3 className="font-medium">{t('denar.diagnostics.title')}</h3>
       <p className="text-[11px] text-muted-foreground">{t('denar.diagnostics.note')}</p>
+      {steps.length > 0 && (
+        <div className="space-y-1 rounded-md border border-border-subtle p-2" data-testid="denar-input-reconciliation">
+          <p>{t('denar.diagnostics.coverage', { paired: paired.length, inspected: steps.length })}</p>
+          <div className="flex justify-between gap-2">
+            <span>{t('denar.diagnostics.pairedEstimate')}</span>
+            <span>{fmt(reconciliation.estimatedInputForPairedSteps)}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span>{t('denar.diagnostics.pairedReported')}</span>
+            <span>{fmt(reconciliation.reportedInputForPairedSteps)}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span>{t('denar.diagnostics.difference')}</span>
+            <span>{signed(reconciliation.reportedMinusEstimated)}</span>
+          </div>
+          {paired.length < steps.length && <p className="text-muted-foreground">{t('denar.diagnostics.missing')}</p>}
+        </div>
+      )}
       {!steps.length ? (
         <p className="text-muted-foreground">{t('denar.diagnostics.empty')}</p>
       ) : (
         steps.map((step) => {
-          const estimated = INPUT_COMPONENTS.reduce((sum, key) => sum + step[key], 0)
+          const estimated = estimate(step)
           return (
             <details
               key={step.step}
@@ -300,7 +331,7 @@ function InputTokenInspector({
                 </div>
                 <div className="flex justify-between gap-2">
                   <span>{t('denar.diagnostics.difference')}</span>
-                  <span>{fmt(step.reportedInput === undefined ? undefined : step.reportedInput - estimated)}</span>
+                  <span>{signed(step.reportedInput === undefined ? undefined : step.reportedInput - estimated)}</span>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span>{t('denar.diagnostics.messages')}</span>

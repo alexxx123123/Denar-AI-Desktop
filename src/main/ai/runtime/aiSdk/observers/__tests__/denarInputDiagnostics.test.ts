@@ -1,12 +1,40 @@
-import { jsonSchema, tool } from 'ai'
+import { jsonSchema, tool, type ModelMessage } from 'ai'
 import { describe, expect, it } from 'vitest'
 
 import { DenarInputStepSchema } from '@shared/data/types/message'
 
+import { resolveEndpointTokenDialect } from '../../../../tokens/dialect'
+import { estimateModelMessagesSync } from '../../../../tokens/footprint'
+import { getTextTokenizer } from '../../../../tokens/profiles'
 import type { AgentLoopParams } from '../../loop/types'
 import { estimateDenarStep } from '../denarInputDiagnostics'
 
 describe('Denar input inspector', () => {
+  it('counts message framing once regardless of string or multipart representation', async () => {
+    const params = {} as AgentLoopParams
+    const dialect = resolveEndpointTokenDialect(params.endpointType)
+    const tokenizer = await getTextTokenizer(dialect)
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Earlier question' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'First' },
+          { type: 'text', text: 'Second' }
+        ]
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Current' },
+          { type: 'text', text: 'question' }
+        ]
+      }
+    ]
+    const row = await estimateDenarStep(params, messages, 0)
+    expect(row.user + row.history).toBe(estimateModelMessagesSync(messages, { dialect, tokenizer }))
+  })
+
   it('measures the selected schema, memory, current input, history and tool results without retaining text', async () => {
     const memory = 'Personal favourite animal: red panda'
     const params = {

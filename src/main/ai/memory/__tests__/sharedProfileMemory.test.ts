@@ -34,6 +34,23 @@ describe('shared profile memory', () => {
     expect(formatProfileMemory(true, 'My name is Alex.', true)).toBe('')
     expect(formatProfileMemory(true, 'Always use 0.15 as my electricity rate.', true)).toContain('0.15')
   })
+  it('deduplicates only identical standalone manual facts, preserving other instructions and scoped matches', () => {
+    const manual = 'I prefer Python for programming.\nAlways use concise explanations.'
+    const items = JSON.stringify([
+      { text: 'I prefer Python for programming', groupId: null },
+      { text: 'I prefer concise answers', groupId: 'project' },
+      { text: 'My favourite animal is otter', groupId: 'other' }
+    ])
+    prefs.get.mockImplementation((key) => (key.endsWith('.enabled') ? true : key.endsWith('.items') ? items : manual))
+    const matches = vi.fn()
+    const result = getSharedProfileMemory(false, 'Write Python code', 'project', matches)
+    expect(result.match(/I prefer Python for programming/g)).toHaveLength(1)
+    expect(result).toContain('Always use concise explanations.')
+    expect(result).toContain('I prefer concise answers')
+    expect(result).not.toContain('otter')
+    expect(matches).toHaveBeenCalledTimes(1)
+  })
+
   it('loads current profile preferences without making an AI request', () => {
     prefs.get.mockImplementation((key) => (key.endsWith('.enabled') ? true : 'Alex prefers concise answers.'))
     expect(getSharedProfileMemory()).toContain('Alex prefers concise answers.')

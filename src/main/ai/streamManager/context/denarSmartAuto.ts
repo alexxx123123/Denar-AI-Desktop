@@ -22,6 +22,8 @@ export function smartAutoEnabled(): boolean {
   return application.get('PreferenceService').get('chat.smart_auto.enabled') === true
 }
 
+export class SmartBudgetReachedError extends Error {}
+
 /** Recorded usage threshold, not a hard limit on in-flight or external API spending. */
 export function checkSmartBudget(): void {
   const prefs = application.get('PreferenceService')
@@ -32,7 +34,7 @@ export function checkSmartBudget(): void {
   const from = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const to = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - 1
   if (aiUsageRecordService.totalTokens({ from, to }) >= budget) {
-    throw new Error(
+    throw new SmartBudgetReachedError(
       'Denar daily recorded token budget reached. Change the limit in Settings or disable the Smart budget guard.'
     )
   }

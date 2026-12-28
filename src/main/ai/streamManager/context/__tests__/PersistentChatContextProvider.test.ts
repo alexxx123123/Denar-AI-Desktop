@@ -8,11 +8,13 @@ import { messageTable } from '@data/db/schemas/message'
 import { topicTable } from '@data/db/schemas/topic'
 import { userModelTable } from '@data/db/schemas/userModel'
 import { userProviderTable } from '@data/db/schemas/userProvider'
+import { aiUsageRecordService } from '@data/services/AiUsageRecordService'
 import { assistantDataService } from '@data/services/AssistantService'
 import { fileRefService } from '@data/services/FileRefService'
 import { messageService } from '@data/services/MessageService'
 import { topicService } from '@data/services/TopicService'
 import { generateOrderKeySequence } from '@data/services/utils/orderKey'
+import { topicNamingService } from '@main/services/TopicNamingService'
 import { aiStreamAdmissionReasons } from '@shared/ai/transport'
 import type { FileEntryId } from '@shared/data/types/file'
 import { createUniqueModelId, MODEL_CAPABILITY, type Model } from '@shared/data/types/model'
@@ -160,6 +162,79 @@ describe('PersistentChatContextProvider — steer continuation history', () => {
       const userMessage = prepared.reservedMessages!.find((row) => row.role === 'user')!
       expect(messageService.getPathToNode(userMessage.id).map((row) => row.id)).toEqual(['u1', 'a1', userMessage.id])
       expect(messageService.getById('a1').data.parts).toEqual([{ type: 'text', text: PARTIAL }])
+    })
+
+    it('allows local memory at the recorded spending limit but blocks paid turns before reservation', async () => {
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.smart_auto.enforce_daily_budget', true)
+      MockMainPreferenceServiceUtils.setPreferenceValue('app.notification.daily_budget.tokens', 100)
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.enabled', true)
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.auto_capture', true)
+      MockMainPreferenceServiceUtils.setPreferenceValue('chat.shared_memory.items', '[]')
+      const usage = vi.spyOn(aiUsageRecordService, 'totalTokens').mockReturnValue(100)
+      const submit = (text: string, parentAnchorId?: string, reasoningEffort: 'default' | 'high' = 'default') =>
+        provider.prepareDispatch(
+          makeSubscriber(),
+          {
+            trigger: 'submit-message',
+            topicId: 'topic-1',
+            parentAnchorId,
+            mentionedModelIds: [MODEL_ID],
+            reasoningEffort,
+            userMessageParts: [{ type: 'text', text }]
+          },
+          { hasLiveStream: false }
+        )
+      try {
+        const saved = await submit('Remember that my favourite test animal is otter', 'a1')
+        expect(saved.models[0].request.localReply).toContain('Saved to your Denar memory')
+        const recalled = await submit('What is my favourite test animal?')
+        expect(recalled.models[0].request.localReply).toContain('otter')
+        const auto = await submit('My favourite colour is teal', 'a1')
+        expect(auto.models[0].request.localReply).toContain('saved your updated preferences')
+        const count = dbh.db.select().from(messageTable).all().length
+        await expect(submit('Explain quantum mechanics', 'a1')).rejects.toThrow('budget reached')
+        await expect(submit('Remember that my name is Alex', 'a1', 'high')).rejects.toThrow('budget reached')
+        expect(dbh.db.select().from(messageTable).all()).toHaveLength(count)
+        expect(MockMainPreferenceServiceUtils.getPreferenceValue('chat.shared_memory.items')).not.toContain('Alex')
+        expect(
+          (await submit('Forget that my favourite test animal is otter', 'a1')).models[0].request.localReply
+        ).toContain('Removed')
+      } finally {
+        usage.mockRestore()
+      }
+    })
+
+    it('uses the local title for short predictable Smart Auto requests but preserves manual naming', async () => {
+      const naming = vi.spyOn(topicNamingService, 'maybeRenameFromConversationSummary').mockResolvedValue(undefined)
+      try {
+        for (const reasoningEffort of ['default', 'high'] as const) {
+          const prepared = await provider.prepareDispatch(
+            makeSubscriber(),
+            {
+              trigger: 'submit-message',
+              topicId: 'topic-1',
+              mentionedModelIds: [MODEL_ID],
+              reasoningEffort,
+              userMessageParts: [{ type: 'text', text: 'Explain RAM in simple terms.' }]
+            },
+            { hasLiveStream: false }
+          )
+          const assistant = prepared.reservedMessages!.find((row) => row.role === 'assistant')!
+          const listener = prepared.listeners.find((entry) => entry instanceof PersistenceListener)!
+          await listener.onDone({
+            status: 'success',
+            modelId: MODEL_ID,
+            finalMessage: {
+              id: assistant.id,
+              role: 'assistant',
+              parts: [{ type: 'text', text: 'RAM is temporary memory.' }]
+            }
+          })
+          expect(naming).toHaveBeenCalledTimes(reasoningEffort === 'default' ? 0 : 1)
+        }
+      } finally {
+        naming.mockRestore()
+      }
     })
 
     it('handles explicit shared-memory writes locally with the normal composer model snapshot', async () => {

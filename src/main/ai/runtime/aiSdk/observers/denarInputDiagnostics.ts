@@ -58,11 +58,14 @@ export async function estimateDenarStep(
             ? 'user'
             : 'history'
     if (typeof message.content === 'string') {
-      row[bucket] += tokenizer.count(message.content)
+      row[bucket] += estimateModelMessagesSync([message], opts)
       continue
     }
+    // The footprint walker counts message framing once, not once per content part.
+    const framing = estimateModelMessagesSync([{ ...message, content: [] } as ModelMessage], opts)
+    row[bucket] += framing
     for (const part of message.content) {
-      const cost = estimateModelMessagesSync([{ ...message, content: [part] } as ModelMessage], opts)
+      const cost = estimateModelMessagesSync([{ ...message, content: [part] } as ModelMessage], opts) - framing
       if (part.type === 'image' || part.type === 'file') row.media += cost
       else if (part.type === 'tool-result') row.toolResults += cost
       else row[bucket] += cost
