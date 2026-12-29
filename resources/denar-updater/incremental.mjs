@@ -14,6 +14,7 @@ export function safeRelative(name) {
   return typeof name === 'string' && name.length > 0 && name.length <= 1024 &&
     name !== 'denar-verified.json' && name.split('/').every(part =>
       part.length > 0 && part.length <= 255 && part !== '.' && part !== '..' &&
+      // oxlint-disable-next-line no-control-regex -- Windows forbids control characters in filenames.
       !/[<>:"|?*\\\x00-\x1f]/.test(part) && !/[. ]$/.test(part) &&
       !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(?:\.|$)/i.test(part)) &&
     name.toLowerCase() !== 'denar-verified.json'

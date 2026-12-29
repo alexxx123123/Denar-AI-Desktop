@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 
-import { list } from 'tar'
+import { Parser } from 'tar'
 import * as z from 'zod'
 
 import { namespace, nativeEntries } from './contracts'
@@ -75,32 +75,34 @@ export function readOfficialArchive(bytes: Uint8Array, options: { integrity?: st
   if (tar[0] === 0x1f && tar[1] === 0x8b) throw new Error('Invalid npm archive')
   const guard = entryGuard()
   const files = new Map<string, Buffer>()
-  const reader = list({
-    brotli: false,
-    zstd: false,
-    strict: true,
-    sync: true,
-    onReadEntry(entry) {
-      if (entry.type !== 'File' || !entry.path.startsWith('package/')) throw new Error('Unexpected npm entry')
+  const reader = new Parser({ strict: true, platform: 'posix', maxMetaEntrySize: maxExpandedBytes })
+  reader.push(tar)
+  reader.end()
+  let current: { path: string; size: number; chunks: Buffer[] } | undefined
+  for (let event = reader.next(); event; event = reader.next()) {
+    if (event.type === 'entry') {
+      const { entry } = event
+      if (current || entry.ignore || entry.type !== 'File' || !entry.path.startsWith('package/'))
+        throw new Error('Unexpected npm entry')
       const path = entry.path.slice('package/'.length)
       if (path === 'package.json') {
         if (files.has(path) || !entry.size || entry.size > 4096) throw new Error('Unexpected npm metadata')
       } else {
         guard(path, entry.size)
       }
-      const chunks: Buffer[] = []
-      entry.on('data', (chunk: Buffer) => chunks.push(chunk))
-      entry.on('end', () => {
-        const data = Buffer.concat(chunks)
-        if (data.length !== entry.size) throw new Error('Incomplete npm entry')
-        files.set(path, data)
-      })
+      current = { path, size: entry.size, chunks: [] }
+    } else if (event.type === 'body') {
+      if (!current) throw new Error('Unexpected npm entry body')
+      current.chunks.push(Buffer.from(event.data))
+    } else if (event.type === 'entryEnd') {
+      if (!current) throw new Error('Unexpected npm entry end')
+      const data = Buffer.concat(current.chunks)
+      if (data.length !== current.size) throw new Error('Incomplete npm entry')
+      files.set(current.path, data)
+      current = undefined
     }
-  })
-  reader.on('ignoredEntry', () => {
-    throw new Error('Unexpected npm entry')
-  })
-  reader.end(tar)
+  }
+  if (current) throw new Error('Incomplete npm entry')
   const raw = files.get('package.json')
   if (!raw) throw new Error('Missing npm metadata')
   files.delete('package.json')

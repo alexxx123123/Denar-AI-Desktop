@@ -3,6 +3,10 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 
 import * as z from 'zod'
 
+import { chatPayloadSchema, type ChatPayload } from '@shared/ai/denarChatSync'
+
+export { isChatPrefix, visibleChatText, type ChatPayload } from '@shared/ai/denarChatSync'
+
 export const CHAT_PREFIX = 'denar-chat-v1-'
 export const AUTO_CHAT_PREFIX = 'denar-autochat-v2-'
 export const autoChatNameSchema = z.string().regex(/^denar-autochat-v2-[a-f0-9]{64}-[a-f0-9]{64}\.json$/)
@@ -12,15 +16,6 @@ const anyChatNameSchema = z.union([
 ])
 export const CHAT_LIMIT = 3 * 1024 * 1024
 export const chatNameSchema = z.string().regex(/^denar-chat-v1-[a-f0-9]{64}-[a-f0-9]{64}\.json$/)
-const payloadSchema = z.strictObject({
-  origin: z.string().uuid(),
-  title: z.string().min(1).max(255),
-  messages: z
-    .array(z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(1000000) }))
-    .min(1)
-    .max(5000)
-})
-export type ChatPayload = z.infer<typeof payloadSchema>
 const envelopeSchema = z.strictObject({
   nonce: z.string().regex(/^[a-f0-9]{24}$/),
   tag: z.string().regex(/^[a-f0-9]{32}$/),
@@ -65,13 +60,13 @@ function identity(key: Buffer, data: ChatPayload, prefix = CHAT_PREFIX) {
   return prefix + digest(key, 'origin', data.origin) + '-' + digest(key, 'version', JSON.stringify(data)) + '.json'
 }
 export function autoChatIdentity(key: Buffer, input: ChatPayload) {
-  const data = payloadSchema.parse(input)
+  const data = chatPayloadSchema.parse(input)
   if (Buffer.byteLength(JSON.stringify(data)) > 2 * 1024 * 1024)
     throw new Error('Conversation is too large for text sync.')
   return identity(key, data, AUTO_CHAT_PREFIX)
 }
 export function sealChat(key: Buffer, input: ChatPayload, automatic = false) {
-  const data = payloadSchema.parse(input)
+  const data = chatPayloadSchema.parse(input)
   const name = identity(key, data, automatic ? AUTO_CHAT_PREFIX : CHAT_PREFIX)
   if (Buffer.byteLength(JSON.stringify(data)) > 2 * 1024 * 1024)
     throw new Error('Conversation is too large for text sync.')
@@ -89,7 +84,7 @@ export function openTitle(key: Buffer, name: string, description: string) {
 }
 export function openChat(key: Buffer, name: string, body: string): ChatPayload {
   anyChatNameSchema.parse(name)
-  const data = payloadSchema.parse(JSON.parse(open(key, name, body)))
+  const data = chatPayloadSchema.parse(JSON.parse(open(key, name, body)))
   if (identity(key, data, name.startsWith(AUTO_CHAT_PREFIX) ? AUTO_CHAT_PREFIX : CHAT_PREFIX) !== name)
     throw new Error('Conversation identity mismatch.')
   return data
@@ -104,28 +99,6 @@ export function copyId(name: string) {
   bytes[8] = (bytes[8] & 63) | 128
   const h = bytes.toString('hex')
   return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20)
-}
-
-// Only visible conversation text is transferred. Pending generation is deferred.
-export function visibleChatText(
-  rows: readonly { role: string; status: string; data: { parts?: readonly { type: string; text?: string }[] } }[]
-): ChatPayload['messages'] | null {
-  const result: ChatPayload['messages'] = []
-  for (const row of rows) {
-    if (row.role !== 'user' && row.role !== 'assistant') continue
-    if (row.status === 'pending') return null
-    const text = (row.data.parts ?? [])
-      .flatMap((part) => (part.type === 'text' && typeof part.text === 'string' ? [part.text] : []))
-      .join('\n')
-    if (text.trim()) result.push({ role: row.role, text })
-  }
-  return result
-}
-export function isChatPrefix(prefix: ChatPayload['messages'], full: ChatPayload['messages']) {
-  return (
-    prefix.length <= full.length &&
-    prefix.every((message, i) => message.role === full[i].role && message.text === full[i].text)
-  )
 }
 
 // Independently versioned encrypted metadata; existing v2 clients still read text.

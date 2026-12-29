@@ -62,6 +62,7 @@ function OnboardingProviderSettings() {
 }
 
 export default function OnboardingPage(_props: OnboardingPageProps = {}) {
+  void _props // Legacy upstream account-login option is disabled in Denar.
   const { t } = useTranslation()
   const [language, setLanguage] = usePreference('app.language')
   const [, updateOnboardingPreferences] = useMultiplePreferences(

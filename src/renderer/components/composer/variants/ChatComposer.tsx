@@ -1708,7 +1708,6 @@ const ChatComposerInner = ({
       serviceTier,
       selectedKnowledgeBasesInScope,
       speedControlModel,
-      smartAutoEnabled,
       unavailableReasoningEfforts,
       submittedMentionedModels
     ]
@@ -2029,7 +2028,6 @@ const ChatComposerInner = ({
       serviceTier,
       restoreSavedDraft,
       speedControlModel,
-      smartAutoEnabled,
       unavailableReasoningEfforts,
       stopEditing,
       t

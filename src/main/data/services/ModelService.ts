@@ -1,4 +1,3 @@
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
 /**
  * Model Service - handles model CRUD operations
  *
@@ -7,6 +6,7 @@ import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
  * - Row to Model conversion
  * - Registry import support
  */
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
 import { isEqual } from 'es-toolkit/compat'
 
 import { application } from '@application'

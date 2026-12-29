@@ -22,14 +22,14 @@ function fixture() {
   const load = (name) => modules[name] ?? {}
   return { load, logs, modules, closed: () => sqliteClosed }
 }
-test('passes runnable native bindings and closes the temporary database', async () => {
+void test('passes runnable native bindings and closes the temporary database', async () => {
   const f = fixture()
   const failures = await probeNative(f.load, (line) => f.logs.push(line))
   assert.deepEqual(failures, [])
   assert.ok(f.closed())
   assert.ok(f.logs.includes('OK @node-rs/xxhash'))
 })
-test('reports the exact failed native library including hidden DLL cause and continues checking others', async () => {
+void test('reports the exact failed native library including hidden DLL cause and continues checking others', async () => {
   const f = fixture()
   const failures = await probeNative(
     (name) => {
@@ -47,7 +47,7 @@ test('reports the exact failed native library including hidden DLL cause and con
   assert.ok(f.closed())
   assert.ok(f.logs.includes('OK sharp'))
 })
-test('rejects a binding with an incorrect XXH3 result or unusable SQLite', async () => {
+void test('rejects a binding with an incorrect XXH3 result or unusable SQLite', async () => {
   const f = fixture()
   f.modules['@node-rs/xxhash'].xxh3.xxh64 = () => 0n
   f.modules['better-sqlite3'] = class {

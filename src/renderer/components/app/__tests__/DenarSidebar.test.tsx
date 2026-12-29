@@ -29,7 +29,7 @@ vi.mock('../../Sidebar', () => ({
   }) => (
     <nav data-fixed={String(Boolean(fixedEntry))}>
       {entries.map((entry) => (
-        <button key={entry.key} onClick={entry.onOpen}>
+        <button type="button" key={entry.key} onClick={entry.onOpen}>
           {entry.label}
         </button>
       ))}

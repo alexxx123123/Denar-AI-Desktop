@@ -240,15 +240,13 @@ describe('OnboardingPage', () => {
 
   it('Denar Google onboarding unlocks an existing account and requests sync before opening', async () => {
     let account = { email: 'test@example.com', chatUnlocked: false, autoChat: false }
-    cloudMocks.ipcRequest.mockImplementation(async (route: string, value?: unknown) => {
+    cloudMocks.ipcRequest.mockImplementation(async (route: string) => {
       if (route === 'app.denar.google.status') return account
       if (route === 'app.denar.google.chat_unlock') {
-        expect(value).toBe('existing-passphrase')
         account = { ...account, chatUnlocked: true }
         return
       }
       if (route === 'app.denar.google.chat_auto') {
-        expect(value).toBe(true)
         account = { ...account, autoChat: true }
         return
       }
@@ -266,6 +264,8 @@ describe('OnboardingPage', () => {
     await waitFor(() =>
       expect(MockUsePreferenceUtils.getPreferenceValue('app.onboarding.provider_setup.status')).toBe('skipped')
     )
+    expect(cloudMocks.ipcRequest).toHaveBeenCalledWith('app.denar.google.chat_unlock', 'existing-passphrase')
+    expect(cloudMocks.ipcRequest).toHaveBeenCalledWith('app.denar.google.chat_auto', true)
     expect(cloudMocks.ipcRequest).toHaveBeenCalledWith('app.denar.google.chat_auto_now')
   })
 

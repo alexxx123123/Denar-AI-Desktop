@@ -29,7 +29,9 @@ describe('Denar Google account', () => {
     const { result } = renderHook(useDenarGoogleAccount)
     await waitFor(() => expect(result.current).toEqual(full))
     request.mockResolvedValue({ email: null, name: null, avatar: null })
-    act(() => window.dispatchEvent(new Event('denar-google-account-changed')))
+    act(() => {
+      window.dispatchEvent(new Event('denar-google-account-changed'))
+    })
     await waitFor(() => expect(result.current?.email).toBeNull())
     expect(request.mock.calls.every(([route]) => route.endsWith('.status'))).toBe(true)
   })

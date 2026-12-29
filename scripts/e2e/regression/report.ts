@@ -242,11 +242,14 @@ function aggregateVerdict(runs: RegressionRun[], missingPlatforms: Platform[], e
   return 'mock_pass'
 }
 
-export function aggregateRuns(runs: RegressionRun[]): AggregateReport {
+export function aggregateRuns(
+  runs: RegressionRun[],
+  expectedPlatforms: readonly Platform[] = PLATFORMS
+): AggregateReport {
   const presentPlatforms = new Set(runs.map(({ metadata }) => metadata.platform))
-  const missingPlatforms = PLATFORMS.filter((platform) => !presentPlatforms.has(platform))
+  const missingPlatforms = expectedPlatforms.filter((platform) => !presentPlatforms.has(platform))
   const errors = runs.some((run) => run.metadata.providerMode !== 'mock' || !run.metadata.mockVersion)
-    ? ['Mock provider provenance or service version is missing or unsupported; rerun both platforms.']
+    ? ['Mock provider provenance or service version is missing or unsupported; rerun the requested platforms.']
     : []
   return {
     runs,
@@ -259,6 +262,9 @@ export function aggregateRuns(runs: RegressionRun[]): AggregateReport {
 export function renderAggregateMarkdown(report: AggregateReport): string {
   const runs = [...report.runs].sort(
     (left, right) => PLATFORMS.indexOf(left.metadata.platform) - PLATFORMS.indexOf(right.metadata.platform)
+  )
+  const platforms = PLATFORMS.filter(
+    (platform) => runs.some((run) => run.metadata.platform === platform) || report.missingPlatforms.includes(platform)
   )
   const issues = runs.flatMap((run) => [
     ...Object.entries(run.phases)
@@ -315,11 +321,11 @@ export function renderAggregateMarkdown(report: AggregateReport): string {
     '',
     '## All cases',
     '',
-    '| ID | Test case | macOS | Windows |',
-    '| --- | --- | --- | --- |',
+    `| ID | Test case | ${platforms.map((platform) => PLATFORM_LABELS[platform]).join(' | ')} |`,
+    `| --- | --- | ${platforms.map(() => '---').join(' | ')} |`,
     ...REGRESSION_CASES.filter(({ id }) => runs.some((run) => run.cases[id].status !== 'not_applicable')).map(
       ({ id, title }) => {
-        const statuses = PLATFORMS.map((platform) => {
+        const statuses = platforms.map((platform) => {
           const run = runs.find((candidate) => candidate.metadata.platform === platform)
           return run ? STATUS_LABELS[run.cases[id].status] : '⛔ Missing report'
         })
@@ -329,7 +335,7 @@ export function renderAggregateMarkdown(report: AggregateReport): string {
     '',
     '## Detailed report',
     '',
-    'Download and extract the `test-report` artifact, then open `index.html` to view all platforms and phases. See `summary.md` for the summary and `evidence/macos` or `evidence/windows` for platform reports, logs, and generated files.',
+    `Download and extract the \`test-report\` artifact, then open \`index.html\` to view all platforms and phases. See \`summary.md\` for the summary and ${platforms.map((platform) => '`evidence/' + platform + '`').join(' or ')} for platform reports, logs, and generated files.`,
     ''
   ].join('\n')
 }

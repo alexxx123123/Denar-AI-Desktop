@@ -29,6 +29,16 @@ describe('regression report gate', () => {
     )
   }
 
+  it('requires Windows evidence without requiring macOS for a Windows-only run', () => {
+    const report = aggregateRuns([backendRun('windows')], ['windows'])
+    expect(report.verdict).toBe('mock_pass')
+    expect(report.missingPlatforms).toEqual([])
+    expect(renderAggregateMarkdown(report)).not.toContain('Missing report')
+    expect(aggregateRuns([], ['windows']).verdict).toBe('mock_blocked')
+    expect(aggregateRuns([backendRun('macos')], ['windows']).missingPlatforms).toEqual(['windows'])
+    expect(aggregateRuns([backendRun('windows')]).missingPlatforms).toEqual(['macos'])
+  })
+
   it('labels mock success separately from release acceptance in platform, aggregate and JUnit reports', () => {
     const runs = [backendRun('macos'), backendRun('windows')]
     const aggregate = aggregateRuns(runs)

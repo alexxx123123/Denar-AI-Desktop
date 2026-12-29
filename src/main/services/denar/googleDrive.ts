@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import type { ReadableStream } from 'node:stream/web'
 
 import { dialog, safeStorage, shell } from 'electron'
 import * as z from 'zod'
@@ -219,7 +220,7 @@ async function readAccount(access: string) {
         if (mime && ['image/jpeg', 'image/png', 'image/webp'].includes(mime) && response.body) {
           const chunks: Buffer[] = []
           let bytes = 0
-          for await (const chunk of Readable.fromWeb(response.body as import('node:stream/web').ReadableStream)) {
+          for await (const chunk of Readable.fromWeb(response.body as ReadableStream)) {
             bytes += chunk.length
             if (bytes > 256 * 1024) throw new Error('Avatar too large')
             chunks.push(Buffer.from(chunk))
@@ -598,7 +599,7 @@ export async function googleRestore(id: string) {
         1800000
       )
       if (!response.body) throw new Error('Google returned an empty snapshot.')
-      const input = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream)
+      const input = Readable.fromWeb(response.body as ReadableStream)
       const hash = createHash('md5')
       let count = 0
       input.on('data', (chunk: Buffer) => {
@@ -849,7 +850,7 @@ async function downloadVerifiedRecord(access: string, file: ChatFile) {
   if (!response.body) throw new Error('Empty cloud conversation.')
   const chunks: Buffer[] = []
   let size = 0
-  for await (const chunk of Readable.fromWeb(response.body as import('node:stream/web').ReadableStream)) {
+  for await (const chunk of Readable.fromWeb(response.body as ReadableStream)) {
     size += chunk.length
     if (size > CHAT_LIMIT || size > Number(file.size)) throw new Error('Cloud conversation exceeds expected size.')
     chunks.push(Buffer.from(chunk))

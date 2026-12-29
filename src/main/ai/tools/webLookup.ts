@@ -148,8 +148,9 @@ export function allowBrowserLookupFallback(output: WebLookupResult, browserAvail
     output.terminal === true &&
     output.i18nKey?.startsWith('web_search_')
   ) {
-    const { terminal: _terminal, ...error } = output
-    return { ...error, browserFallback: true }
+    const error = { ...output, browserFallback: true as const }
+    delete error.terminal
+    return error
   }
   return output
 }

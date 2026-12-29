@@ -3,7 +3,7 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('E2E Regression
 
 on:
   schedule:
-    - cron: "45 19 * * *" # 03:45 BJ Time — daily full regression on main
+    - cron: "45 19 * * *" # 03:45 BJ Time — daily Windows regression
   workflow_dispatch:
     inputs:
       op_id:
@@ -13,7 +13,7 @@ on:
       ref:
         description: "Branch in this repository or a v* release tag to test"
         required: true
-        default: "main"
+        default: "denar-dev"
         type: string
       suite:
         description: "Test suite to run (standalone smoke requires a branch)"
@@ -96,7 +96,7 @@ jobs:
         id: ref
         shell: bash
         env:
-          REQUESTED_REF: ${{ inputs.ref || 'main' }}
+          REQUESTED_REF: ${{ inputs.ref || github.ref_name }}
         run: |
           pnpm exec tsx scripts/e2e/regression/cli.ts resolve-ref \
             --requested "$REQUESTED_REF" \
@@ -116,11 +116,8 @@ jobs:
     if: needs.resolve.outputs.mode == 'branch'
     strategy: &desktop-strategy
       fail-fast: false
-      max-parallel: 2
       matrix:
         include:
-          - runner: macos-latest
-            platform: macos
           - runner: windows-2022
             platform: windows
     runs-on: ${{ matrix.runner }}
@@ -806,7 +803,7 @@ jobs:
           RUN_SMOKE: ${{ needs.resolve.outputs.smoke }}
         run: |
           mkdir -p platform-reports
-          for platform in macos windows; do
+          for platform in windows; do
             destination="platform-reports/$platform"
             for suite in test smoke; do
               if [[ "$suite" == 'test' ]]; then
@@ -827,6 +824,7 @@ jobs:
         run: >-
           pnpm exec tsx scripts/e2e/regression/cli.ts aggregate
           --input platform-reports
+          --platform windows
           --output combined-report
 
       - name: Summarize standalone smoke results
@@ -836,7 +834,7 @@ jobs:
           const fs = require('node:fs')
           fs.mkdirSync('combined-report', { recursive: true })
           const rows = ['\n## Standalone smoke suite\n', '| Platform | Passed | Failed | Flaky | Skipped |', '| --- | ---: | ---: | ---: | ---: |']
-          for (const platform of ['macos', 'windows']) {
+          for (const platform of ['windows']) {
             const path = `platform-reports/${platform}/report/smoke-results.json`
             const stats = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, 'utf8')).stats : null
             rows.push(stats ? `| ${platform} | ${stats.expected} | ${stats.unexpected} | ${stats.flaky} | ${stats.skipped} |` : `| ${platform} | Missing report | — | — | — |`)
@@ -864,7 +862,7 @@ jobs:
           RUN_REGRESSION: ${{ needs.resolve.outputs.regression }}
           SMOKE_SCOPE: ${{ needs.resolve.outputs.smoke }}
         run: |
-          for platform in macos windows; do
+          for platform in windows; do
             report="platform-reports/$platform/report"
             if [[ "$RUN_REGRESSION" == 'true' ]]; then test -f "$report/results.json"; fi
             if [[ "$SMOKE_SCOPE" == 'all' ]]; then
@@ -880,7 +878,6 @@ jobs:
           <html lang="en"><meta charset="utf-8"><title>Standalone smoke reports</title>
           <h1>Standalone smoke reports</h1>
           <ul>
-            <li><a href="evidence/macos/report/smoke/index.html">macOS report</a></li>
             <li><a href="evidence/windows/report/smoke/index.html">Windows report</a></li>
           </ul>
           </html>

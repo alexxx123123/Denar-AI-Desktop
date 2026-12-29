@@ -211,7 +211,9 @@ async function aggregateCommand(): Promise<void> {
   const output = resolve(argument('output') ?? '')
   const resultFiles = findFiles(input, 'results.json')
   const runs = resultFiles.map(readRun)
-  const report = aggregateRuns(runs)
+  const requestedPlatform = argument('platform', false)
+  const expectedPlatforms = requestedPlatform ? [oneOf(requestedPlatform, PLATFORMS, 'platform')] : PLATFORMS
+  const report = aggregateRuns(runs, expectedPlatforms)
   mkdirSync(output, { recursive: true })
   const markdown = renderAggregateMarkdown(report)
   writeFileSync(join(output, 'combined-results.json'), `${JSON.stringify(report, null, 2)}\n`)

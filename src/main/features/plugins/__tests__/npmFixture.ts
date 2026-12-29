@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { create } from 'tar'
+import { createSync } from 'tar'
 
 import { npmPackage, readOfficialArchive } from '../package/official/archive'
 
@@ -21,7 +21,7 @@ export function npmFixture(files: ReadonlyMap<string, Uint8Array>, metadata?: un
       writeFileSync(file, bytes)
     }
     const file = join(cwd, 'package.tgz')
-    create({ cwd, file, sync: true, gzip: true, prefix: 'package', portable: true }, [
+    createSync({ cwd, file, gzip: true, prefix: 'package', portable: true }, [
       'package.json',
       ...files.keys(),
       ...extra

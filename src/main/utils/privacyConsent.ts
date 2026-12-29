@@ -4,5 +4,7 @@
  * a policy bump revokes them all together.
  */
 export function isDataCollectionConsented(_enabled: boolean, _policyVersion: string): boolean {
+  void _enabled
+  void _policyVersion
   return false // Denar never shares diagnostics with upstream.
 }

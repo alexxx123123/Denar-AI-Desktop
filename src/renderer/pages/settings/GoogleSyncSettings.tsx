@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button, Switch } from '@cherrystudio/ui'
+import { Button, ScrollArea, Switch } from '@cherrystudio/ui'
 import { ipcApi } from '@renderer/ipc'
 import { openExternalWebsite } from '@renderer/services/website'
 import type { DenarFirebaseStatus } from '@shared/utils/denarFirebase'
@@ -416,32 +416,34 @@ export function GoogleSyncSettings() {
                   {!cloudChats.length && (
                     <p className="text-sm text-muted-foreground">{t('denar.google.chat_empty')}</p>
                   )}
-                  <div className="max-h-80 space-y-2 overflow-auto">
-                    {cloudChats.map((chat) => (
-                      <div
-                        key={chat.id}
-                        className="flex items-center justify-between gap-2 border-t border-border pt-2">
-                        <div className="min-w-0">
-                          <div className="break-words text-sm">{chat.title}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {new Date(chat.createdTime).toLocaleString()} · {chat.version}
+                  <ScrollArea className="max-h-40">
+                    <div className="space-y-2">
+                      {cloudChats.map((chat) => (
+                        <div
+                          key={chat.id}
+                          className="flex items-center justify-between gap-2 border-t border-border pt-2">
+                          <div className="min-w-0">
+                            <div className="break-words text-sm">{chat.title}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {new Date(chat.createdTime).toLocaleString()} · {chat.version}
+                            </div>
                           </div>
+                          <Button
+                            variant="outline"
+                            disabled={blocked}
+                            onClick={() =>
+                              void run(async () => {
+                                const result = await ipcApi.request('app.denar.google.chat_pull', chat.id)
+                                setNotice(t('denar.google.chat_' + result))
+                                await loadChats()
+                              })
+                            }>
+                            {t('denar.google.chat_pull')}
+                          </Button>
                         </div>
-                        <Button
-                          variant="outline"
-                          disabled={blocked}
-                          onClick={() =>
-                            void run(async () => {
-                              const result = await ipcApi.request('app.denar.google.chat_pull', chat.id)
-                              setNotice(t('denar.google.chat_' + result))
-                              await loadChats()
-                            })
-                          }>
-                          {t('denar.google.chat_pull')}
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  </ScrollArea>
                 </details>
               </>
             )}

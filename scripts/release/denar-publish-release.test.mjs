@@ -61,7 +61,7 @@ async function fixture(t, results, args = {}) {
   return { run, calls, delays }
 }
 
-test('publishes and verifies a full release before adding optional assets', async (t) => {
+void test('publishes and verifies a full release before adding optional assets', async (t) => {
   const { run, calls } = await fixture(t, [missing, ok, found, ok], { optional: ['manifest.json'] })
   assert.deepEqual(await run(), { status: 'published', tag: 'denar-build-123-1', incremental: true, runId: '123' })
   assert.equal(calls[1][0], 'release')
@@ -70,14 +70,14 @@ test('publishes and verifies a full release before adding optional assets', asyn
   assert.equal(calls[3][1], 'upload')
 })
 
-test('recovers from a transient refused release create without rebuilding or duplicating the release', async (t) => {
+void test('recovers from a transient refused release create without rebuilding or duplicating the release', async (t) => {
   const { run, calls, delays } = await fixture(t, [missing, denied, missing, missing, ok, found])
   assert.equal((await run()).status, 'published')
   assert.deepEqual(delays, [10000])
   assert.equal(calls.filter((c) => c[1] === 'create').length, 2)
 })
 
-test('persistent GitHub 403 reports artifact-only explicitly, with bounded retries', async (t) => {
+void test('persistent GitHub 403 reports artifact-only explicitly, with bounded retries', async (t) => {
   const { run, calls, delays } = await fixture(t, [
     missing,
     denied,
@@ -94,25 +94,25 @@ test('persistent GitHub 403 reports artifact-only explicitly, with bounded retri
   assert.deepEqual(delays, [10000, 20000])
 })
 
-test('refuses to publish or fall back without a verified artifact receipt', async (t) => {
+void test('refuses to publish or fall back without a verified artifact receipt', async (t) => {
   const { run, calls } = await fixture(t, [], { env: { ...env, DENAR_VERIFIED_ARTIFACT_DIGEST: '' } })
   await assert.rejects(run, /Missing verified Windows artifact/)
   assert.equal(calls.length, 0)
 })
 
-test('does not accept a different or corrupt release at the same tag', async (t) => {
+void test('does not accept a different or corrupt release at the same tag', async (t) => {
   const corrupt = { ...release, assets: [{ ...release.assets[0], digest: 'sha256:' + 'c'.repeat(64) }] }
   const { run, calls } = await fixture(t, [{ ok: true, stdout: JSON.stringify(corrupt) }])
   await assert.rejects(run, /differs from the verified ZIP/)
   assert.equal(calls.length, 1)
 })
 
-test('does not conceal unexpected CLI errors', async (t) => {
+void test('does not conceal unexpected CLI errors', async (t) => {
   const { run } = await fixture(t, [missing, { ok: false, status: 422 }, missing])
   await assert.rejects(run, /failed unexpectedly/)
 })
 
-test('uses already verified release after a lost response, without creating it again', async (t) => {
+void test('uses already verified release after a lost response, without creating it again', async (t) => {
   const { run, calls } = await fixture(t, [found])
   assert.equal((await run()).status, 'published')
   assert.equal(calls.length, 1)

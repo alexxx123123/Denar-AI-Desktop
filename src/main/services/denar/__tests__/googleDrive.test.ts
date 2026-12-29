@@ -152,7 +152,7 @@ describe('Denar Google profile snapshot safety', () => {
       })
       vi.mocked(fetch).mockImplementation(async (url, init) => {
         if (String(url).includes('oauth2.googleapis.com')) {
-          expect((init?.body as URLSearchParams).get('code_verifier')).toMatch(/^[A-Za-z0-9_-]{43}$/)
+          expect((init?.body as URLSearchParams | undefined)?.get('code_verifier')).toMatch(/^[A-Za-z0-9_-]{43}$/)
           return Response.json({
             access_token: 'test',
             refresh_token: 'refresh',

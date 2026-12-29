@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { Readable, Transform } from 'node:stream'
+import { PassThrough, Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 
@@ -110,26 +110,46 @@ export async function installBinaryAgent(
     } else if (/\.(tar\.gz|tgz|tar\.bz2|tbz2|tar)$/.test(name)) {
       let unpacked = 0
       let invalidEntry: Error | undefined
-      const extract = tar.x({
-        cwd: content,
-        strict: true,
-        preservePaths: false,
-        filter: (entryPath, entry) => {
-          if (invalidEntry) return false
-          try {
-            inside(content, entryPath)
-            if (!('type' in entry) || (entry.type !== 'File' && entry.type !== 'Directory'))
-              throw new Error('Unsupported archive entry type')
-            unpacked += entry.size
-            if (unpacked > MAX_ARCHIVE_BYTES * 2) throw new Error('Agent archive expands beyond limit')
-            return true
-          } catch (error) {
-            invalidEntry = error instanceof Error ? error : new Error(String(error))
-            return false
+      const extract = async (input: AsyncIterable<Uint8Array>) => {
+        const iterator = input[Symbol.asyncIterator]()
+        let streamedBytes = 0
+        const next = async () => {
+          signal.throwIfAborted()
+          const result = await iterator.next()
+          if (!result.done) {
+            streamedBytes += result.value.byteLength
+            if (streamedBytes > MAX_ARCHIVE_BYTES * 2 + 64 * 1024 * 1024)
+              throw new Error('Agent archive expands beyond limit')
           }
+          return result
         }
-      })
-      if (/\.(tar\.bz2|tbz2)$/.test(name)) await pipeline(createReadStream(archive), unbzip2(), extract, { signal })
+        // Keep the decoder open until EOF so its integrity checks run even after the tar end marker.
+        await tar.x({
+          input: { [Symbol.asyncIterator]: () => ({ next }) },
+          cwd: content,
+          strict: true,
+          preservePaths: false,
+          filter: (entryPath, entry) => {
+            if (invalidEntry) return false
+            try {
+              inside(content, entryPath)
+              if (!('type' in entry) || (entry.type !== 'File' && entry.type !== 'Directory'))
+                throw new Error('Unsupported archive entry type')
+              unpacked += entry.size
+              if (unpacked > MAX_ARCHIVE_BYTES * 2) throw new Error('Agent archive expands beyond limit')
+              return true
+            } catch (error) {
+              invalidEntry = error instanceof Error ? error : new Error(String(error))
+              return false
+            }
+          }
+        })
+        while (!(await next()).done) {
+          // Drain trailing archive padding and verify decoder EOF.
+        }
+      }
+      if (/\.(tar\.bz2|tbz2)$/.test(name))
+        await pipeline(createReadStream(archive), unbzip2(), new PassThrough(), extract, { signal })
       else await pipeline(createReadStream(archive), extract, { signal })
       if (invalidEntry) throw invalidEntry
     } else {

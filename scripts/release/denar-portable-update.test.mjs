@@ -44,7 +44,7 @@ async function fixture(t) {
   for (const name of manifest.deltaFiles) write(patch, name, fs.readFileSync(path.join(target, name)))
   return { root, base, target, patch, dest, previous, manifest }
 }
-test('creates only changed files and reconstructs exact target without mutating cached build', async (t) => {
+void test('creates only changed files and reconstructs exact target without mutating cached build', async (t) => {
   const { base, target, patch, dest, manifest } = await fixture(t)
   assert.deepEqual(manifest.deltaFiles, ['resources/app.asar', 'resources/denar-updater/incremental.mjs'])
   const original = await hashFile(path.join(base, 'resources/app.asar'))
@@ -60,14 +60,14 @@ test('creates only changed files and reconstructs exact target without mutating 
   assert.ok(fs.statSync(path.join(dest, 'resources/new-empty/nested')).isDirectory())
   assert.throws(() => validateManifest({ ...manifest, emptyDirs: ['resources', 'resources/app.asar'] }, newSha))
 })
-test('bootstrap supports app-only changes without previous manifest', async (t) => {
+void test('bootstrap supports app-only changes without previous manifest', async (t) => {
   const { target } = await fixture(t)
   const manifest = await createManifest(target, newSha)
   assert.ok(manifest.deltaFiles.includes('Denar AI.exe'))
   assert.ok(manifest.deltaFiles.includes('resources/app.asar'))
   assert.ok(!manifest.deltaFiles.includes('resources/runtime.dll'))
 })
-test('rejects incorrect target commit, traversal, reserved Windows paths, case collisions and duplicate entries', async (t) => {
+void test('rejects incorrect target commit, traversal, reserved Windows paths, case collisions and duplicate entries', async (t) => {
   const { manifest } = await fixture(t)
   assert.throws(() => validateManifest(manifest, oldSha))
   const sample = manifest.files[0]
@@ -95,46 +95,46 @@ test('rejects incorrect target commit, traversal, reserved Windows paths, case c
     validateManifest({ ...manifest, deltaFiles: [...manifest.deltaFiles, manifest.deltaFiles[0]] }, newSha)
   )
 })
-test('rejects cached same-size corruption before patch download, keeping old cache intact', async (t) => {
+void test('rejects cached same-size corruption before patch download, keeping old cache intact', async (t) => {
   const { base, dest, manifest } = await fixture(t)
   const file = path.join(base, 'resources/runtime.dll')
   fs.writeFileSync(file, 'x'.repeat(fs.statSync(file).size))
   await assert.rejects(stageReusableFiles(base, dest, manifest, newSha), /checksum mismatch/)
   assert.ok(fs.existsSync(path.join(base, 'Denar AI.exe')))
 })
-test('rejects a missing reusable file and refuses a nonempty staging destination', async (t) => {
+void test('rejects a missing reusable file and refuses a nonempty staging destination', async (t) => {
   const { base, dest, manifest } = await fixture(t)
   fs.rmSync(path.join(base, 'resources/runtime.dll'))
   await assert.rejects(stageReusableFiles(base, dest, manifest, newSha))
   await assert.rejects(stageReusableFiles(base, dest, manifest, newSha), /empty/)
 })
-test('rejects extra files in patch', async (t) => {
+void test('rejects extra files in patch', async (t) => {
   const { base, patch, dest, manifest } = await fixture(t)
   await stageReusableFiles(base, dest, manifest, newSha)
   write(patch, 'unexpected.exe', 'not in manifest')
   await assert.rejects(finishIncremental(patch, dest, manifest, newSha), /do not match/)
 })
-test('rejects same-size corrupt patch bytes', async (t) => {
+void test('rejects same-size corrupt patch bytes', async (t) => {
   const { base, patch, dest, manifest } = await fixture(t)
   await stageReusableFiles(base, dest, manifest, newSha)
   const file = path.join(patch, 'resources/app.asar')
   fs.writeFileSync(file, 'x'.repeat(fs.statSync(file).size))
   await assert.rejects(finishIncremental(patch, dest, manifest, newSha), /checksum mismatch/)
 })
-test('rejects corruption of staged reused file before commit', async (t) => {
+void test('rejects corruption of staged reused file before commit', async (t) => {
   const { base, patch, dest, manifest } = await fixture(t)
   await stageReusableFiles(base, dest, manifest, newSha)
   write(dest, 'Denar AI.exe', 'x'.repeat(fs.statSync(path.join(dest, 'Denar AI.exe')).size))
   await assert.rejects(finishIncremental(patch, dest, manifest, newSha), /Final build checksum mismatch/)
 })
-test('rejects symlink or junction source path', async (t) => {
+void test('rejects symlink or junction source path', async (t) => {
   const { root, base, dest, manifest } = await fixture(t)
   const elsewhere = path.join(root, 'elsewhere')
   fs.renameSync(path.join(base, 'resources'), elsewhere)
   fs.symlinkSync(elsewhere, path.join(base, 'resources'), process.platform === 'win32' ? 'junction' : 'dir')
   await assert.rejects(stageReusableFiles(base, dest, manifest, newSha), /Unsafe directory/)
 })
-test(
+void test(
   'Windows .NET ZIP to existing hardened extractor to verified staging',
   { skip: process.platform !== 'win32' },
   async (t) => {
@@ -170,7 +170,7 @@ test(
   }
 )
 
-test('adopts only manifest-listed direct-download files and preserves the source', async (t) => {
+void test('adopts only manifest-listed direct-download files and preserves the source', async (t) => {
   const { target, dest, manifest } = await fixture(t)
   write(target, 'personal-notes.txt', 'do not copy or delete')
   assert.equal(await copyCompleteBuild(target, dest, manifest, newSha), manifest.files.length)
@@ -182,7 +182,7 @@ test('adopts only manifest-listed direct-download files and preserves the source
   )
   assert.ok(fs.statSync(path.join(dest, 'resources/new-empty/nested')).isDirectory())
 })
-test('refuses direct-download adoption with same-size corrupt files', async (t) => {
+void test('refuses direct-download adoption with same-size corrupt files', async (t) => {
   const { target, dest, manifest } = await fixture(t)
   const file = path.join(target, 'resources/app.asar')
   fs.writeFileSync(file, 'x'.repeat(fs.statSync(file).size))
@@ -190,7 +190,7 @@ test('refuses direct-download adoption with same-size corrupt files', async (t) 
   assert.equal(fs.readFileSync(file, 'utf8'), 'x'.repeat(fs.statSync(file).size))
 })
 
-test('includes portable runtime and recovery in patch and bootstrap, verifies every new file', async (t) => {
+void test('includes portable runtime and recovery in patch and bootstrap, verifies every new file', async (t) => {
   const { base, target, patch, dest, previous } = await fixture(t)
   const newFiles = [
     'vcruntime140.dll',

@@ -80,6 +80,27 @@ jobs:
           & ./scripts/release/denar-windows-runtime.ps1 -AppRoot . -VerifyOnly
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+      - name: Record dependency vulnerability audit
+        timeout-minutes: 3
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          pnpm audit --prod --json | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'denar-dependency-audit-production.json')
+          $productionAudit = $LASTEXITCODE
+          pnpm audit --json | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'denar-dependency-audit-all.json')
+          $fullAudit = $LASTEXITCODE
+          if ($productionAudit -ne 0 -or $fullAudit -ne 0) {
+            Write-Output "::warning::Dependency audit reported findings or could not complete; see both dependency audit reports."
+          }
+          "Production audit: $productionAudit; full dependency audit: $fullAudit (inspect the dependency audit artifact)" >> $env:GITHUB_STEP_SUMMARY
+          if ($productionAudit -ne 0 -or $fullAudit -ne 0) { exit 1 }
+      - name: Upload dependency vulnerability audit
+        if: always() && hashFiles('pnpm-lock.yaml') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: denar-dependency-audit
+          path: ${{ runner.temp }}/denar-dependency-audit-*.json
+          if-no-files-found: warn
       - name: Test packaging and license preservation
         run: pnpm test:scripts scripts/__tests__/computer-use-runtime-packaging.test.ts
       - name: Runtime package cache identity
@@ -116,11 +137,24 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Runtime rebuild failed.' }
           }
           "Runtime cache hit: ${{ steps.runtime-cache.outputs.cache-hit }}" >> $env:GITHUB_STEP_SUMMARY
+      - name: Validate repository lint and formatting
+        run: |
+          pnpm lint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm exec oxfmt --check .
+      - name: Test regression report gates
+        run: pnpm test:scripts scripts/e2e/regression/__tests__/report.test.ts
       # Real file-backed SQLite cleanup can exceed the stock hook timeout on Windows CI.
       - name: Test Denar account isolation
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ipc/handlers/__tests__/cherryCloud.test.ts src/main/ipc/handlers/__tests__/cherryin.test.ts src/main/services/denar/__tests__/googleDrive.test.ts src/main/services/denar/__tests__/firebaseConnection.test.ts src/main/services/denar/__tests__/chatSync.test.ts src/main/services/denar/__tests__/branding.test.ts src/main/ai/memory/__tests__/sharedProfileMemory.test.ts src/main/ai/runtime/piDurable/denarLeanGreeting.test.ts src/main/ai/runtime/piDurable/PiTurnUsage.test.ts src/main/ai/streamManager/context/__tests__/denarSmartPolicy.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/toolLoopTermination.test.ts src/main/ai/runtime/aiSdk/params/__tests__/buildAgentParams.test.ts src/main/ai/runtime/aiSdk/params/__tests__/assembleSystemPrompt.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/GenUiTool.test.ts src/main/ai/streamManager/context/__tests__/PersistentChatContextProvider.test.ts src/main/ai/utils/__tests__/usageNormalize.test.ts src/main/ai/runtime/piDurable/durablePromptPreview.test.ts src/main/data/db/seeding/seeders/__tests__/DenarBuiltinBrandingSeeder.test.ts
+      - name: Test automatic skills, scheduled agents and encrypted credential sync
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/features/plugins/skills/__tests__/SkillSubscriptionService.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/SkillTools.test.ts src/main/ai/agents/__tests__/AgentJobsService.test.ts src/main/ai/agents/__tests__/runAgentTask.test.ts src/main/services/denar/__tests__/credentialVault.test.ts
       - name: Test database isolation with bounded Windows hook timeout
         run: pnpm test:main --maxWorkers=1 --hookTimeout=60000 src/main/data/services/__tests__/TopicService.test.ts src/main/data/services/__tests__/ModelService.test.ts
+      - name: Test archive security and extraction compatibility
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/agents/__tests__/AgentWorkspaceStorageService.test.ts src/main/ai/localModel/acquisition/__tests__/tarballArtifact.test.ts src/main/ai/runtime/claudeCode/__tests__/ClaudeCodeBinaryService.test.ts src/main/features/plugins/__tests__/officialArchive.test.ts src/main/services/cliHost/__tests__/installBinary.test.ts src/main/features/plugins/skills/__tests__/skillInstallArchive.test.ts
+      - name: Test HTML parser and markdown compatibility
+        run: pnpm test:renderer --maxWorkers=2 src/renderer/components/markdown/__tests__/AppMarkdown.test.tsx src/renderer/components/markdown/__tests__/MarkdownRenderers.test.tsx
       - name: Test native Office and PDF generation and tool permissions
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/tools/artifacts/__tests__/nativeArtifact.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/NativeArtifactTool.test.ts src/main/ai/runtime/aiSdk/params/features/__tests__/contextBuild.test.ts
       - name: Test API benchmark verification and provider isolation
@@ -129,29 +163,31 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/provider/__tests__/benchmarkProbe.test.ts src/main/ipc/handlers/__tests__/ai.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/agentLoop.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm test:renderer src/renderer/pages/settings/ProviderSettings/__tests__/ProviderBenchmark.test.tsx src/renderer/pages/settings/ProviderSettings/__tests__/ProviderSetting.test.tsx
+          pnpm test:renderer --maxWorkers=2 src/renderer/pages/settings/ProviderSettings/__tests__/ProviderBenchmark.test.tsx src/renderer/pages/settings/ProviderSettings/__tests__/ProviderSetting.test.tsx
       - name: Test provider marketplace public sources and setup safety
         run: |
           pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/services/denar/__tests__/providerMarketplace.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm test:renderer src/renderer/pages/marketplace/__tests__/DenarProviderMarketplace.test.tsx src/renderer/pages/marketplace/__tests__/MarketplacePage.test.tsx
+          pnpm test:renderer --maxWorkers=2 src/renderer/pages/marketplace/__tests__/DenarProviderMarketplace.test.tsx src/renderer/pages/marketplace/__tests__/MarketplacePage.test.tsx
       - name: Test context budgets and browser compatibility
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/streamManager/context/__tests__/denarContextProjection.test.ts src/main/services/automation/__tests__/AutomationKernel.test.ts
       - name: Test zero-inference dispatch and provider bypass
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/streamManager/context/__tests__/denarLocalArithmetic.test.ts src/main/ai/streamManager/__tests__/AiStreamManager.test.ts src/main/ai/tools/__tests__/webLookup.test.ts
       - name: Test conversation mode and context display
-        run: pnpm test:renderer src/renderer/components/Avatar/__tests__/denarAvatar.test.ts src/renderer/hooks/__tests__/useDenarGoogleAccount.test.tsx src/renderer/components/chat/DenarConversationMode.test.tsx src/renderer/components/chat/agent/__tests__/AgentContextUsageSummary.test.tsx src/renderer/components/composer/variants/__tests__/ChatComposer.test.tsx src/renderer/pages/home/Tabs/components/topics/__tests__/Topics.test.tsx src/renderer/components/__tests__/ModelSpeedControl.ui.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokenDetailsCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokens.test.tsx src/renderer/components/chat/messages/frame/__tests__/messagePerformance.test.ts src/renderer/components/chat/messages/frame/__tests__/denarResponseImage.test.ts src/renderer/components/chat/messages/markdown/__tests__/DenarDraftCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageMenuBar.editAffordance.test.tsx
+        run: pnpm test:renderer --maxWorkers=2 src/renderer/components/Avatar/__tests__/denarAvatar.test.ts src/renderer/hooks/__tests__/useDenarGoogleAccount.test.tsx src/renderer/components/chat/DenarConversationMode.test.tsx src/renderer/components/chat/agent/__tests__/AgentContextUsageSummary.test.tsx src/renderer/pages/home/Tabs/components/topics/__tests__/Topics.test.tsx src/renderer/components/__tests__/ModelSpeedControl.ui.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokenDetailsCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokens.test.tsx src/renderer/components/chat/messages/frame/__tests__/messagePerformance.test.ts src/renderer/components/chat/messages/frame/__tests__/denarResponseImage.test.ts src/renderer/components/chat/messages/markdown/__tests__/DenarDraftCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageMenuBar.editAffordance.test.tsx
+      - name: Test chat composer in isolation
+        run: pnpm test:renderer --maxWorkers=1 src/renderer/components/composer/variants/__tests__/ChatComposer.test.tsx
       - name: Test Denar apps, tool selection and input diagnostics
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/mcp/__tests__/denarGitHubRepositories.test.ts src/main/ai/mcp/__tests__/McpCatalogService.test.ts src/main/data/services/__tests__/AiUsageRecordService.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/denarIntegrationCatalog.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/resolveAssistantMcpTools.test.ts src/main/ai/runtime/aiSdk/observers/__tests__/denarInputDiagnostics.test.ts src/main/ai/streamManager/listeners/__tests__/PersistenceListener.test.ts src/main/ai/mcp/oauth/__tests__/denarGitHubCredential.test.ts src/main/ai/mcp/oauth/__tests__/callback.test.ts src/main/ai/mcp/__tests__/failureFacts.test.ts src/main/ai/mcp/__tests__/McpRuntimeService.test.ts src/main/ai/mcp/connections/__tests__/ExternalMcpConnection.test.ts src/main/data/services/__tests__/McpServerService.test.ts
       - name: Test Denar app directory and recovery
-        run: pnpm test:renderer src/renderer/components/app/__tests__/DenarSidebar.test.tsx src/renderer/pages/marketplace/__tests__/DenarIntegrationDirectory.test.tsx src/renderer/pages/marketplace/__tests__/MarketplaceMcp.test.tsx src/renderer/components/chat/messages/blocks/__tests__/ErrorBlock.test.tsx
+        run: pnpm test:renderer --maxWorkers=2 src/renderer/components/app/__tests__/DenarSidebar.test.tsx src/renderer/pages/marketplace/__tests__/DenarIntegrationDirectory.test.tsx src/renderer/pages/marketplace/__tests__/MarketplaceMcp.test.tsx src/renderer/components/chat/messages/blocks/__tests__/ErrorBlock.test.tsx
       - name: Test Denar Google welcome screen
-        run: pnpm test:renderer src/renderer/windows/main/onboarding/__tests__/OnboardingPage.test.tsx -t "Denar Google onboarding"
+        run: pnpm test:renderer --maxWorkers=2 src/renderer/windows/main/onboarding/__tests__/OnboardingPage.test.tsx -t "Denar Google onboarding"
       - name: Test bulk MCP permissions and routing UI
         run: |
           pnpm test:shared src/shared/ai/tools/__tests__/mcpSourcePolicy.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm test:renderer src/renderer/pages/extensions/mcp/__tests__/McpTool.test.tsx
+          pnpm test:renderer --maxWorkers=2 src/renderer/pages/extensions/mcp/__tests__/McpTool.test.tsx
       - name: Test chart readability
         run: pnpm exec vitest run --project ui packages/ui/src/components/composites/chart/charts/__tests__/build-cartesian-option.test.ts
       - name: Test graceful update restart

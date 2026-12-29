@@ -7,6 +7,7 @@ import type { CherryCloudAccountReceipt, CherryCloudAccountRefreshResult } from 
 export const CHERRY_CLOUD_RECEIPT_KEY = 'cherry-cloud/account-receipt'
 
 export function useCherryCloudReceipt(_enabled = true) {
+  void _enabled // Denar disables upstream cloud receipts regardless of caller preference.
   const enabled = false
   const {
     data: receipt,

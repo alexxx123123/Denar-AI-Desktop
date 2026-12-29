@@ -15,10 +15,10 @@ const env = (o = oauth, f = firebase) => ({
   DENAR_GOOGLE_DESKTOP_OAUTH_JSON: JSON.stringify(o),
   DENAR_FIREBASE_CONFIG_JSON: JSON.stringify(f)
 })
-test('no deployment config preserves the previous local import fallback', () => {
+void test('no deployment config preserves the previous local import fallback', () => {
   assert.deepEqual(publicCloudConfigs({}), { oauth: {}, firebase: {} })
 })
-test('only the installed-client and public Firebase fields can ship', () => {
+void test('only the installed-client and public Firebase fields can ship', () => {
   assert.deepEqual(publicCloudConfigs(env()), { oauth, firebase })
   assert.throws(() => publicCloudConfigs(env({ web: oauth.installed })), /Invalid public desktop OAuth/)
   assert.throws(
@@ -30,7 +30,7 @@ test('only the installed-client and public Firebase fields can ship', () => {
     /Invalid public Firebase/
   )
 })
-test('mismatched projects fail before packaging', () => {
+void test('mismatched projects fail before packaging', () => {
   assert.throws(
     () => publicCloudConfigs({ DENAR_FIREBASE_CONFIG_JSON: JSON.stringify(firebase) }),
     /requires the bundled desktop OAuth client/
