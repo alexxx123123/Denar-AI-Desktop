@@ -1,4 +1,4 @@
-export type MarketplaceResourceType = 'skill' | 'agent' | 'mcp'
+export type MarketplaceResourceType = 'skill' | 'agent' | 'mcp' | 'api'
 export type MarketplaceView = 'all' | MarketplaceResourceType
 
 export interface AgentCatalogPreset {

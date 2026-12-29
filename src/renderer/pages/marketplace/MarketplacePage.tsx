@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { Bot, Settings2, ToolCase } from 'lucide-react'
+import { Bot, Settings2, Store, ToolCase } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -14,6 +14,7 @@ import { buildAssistantCatalogTabs, useAssistantCatalogPresets } from '@renderer
 import { useBuiltinMcpCatalog } from '@renderer/hooks/useBuiltinMcpCatalog'
 import type { MarketplaceResourceType, MarketplaceView } from '@renderer/types/marketplace'
 
+import DenarProviderMarketplace from './DenarProviderMarketplace'
 import { MarketplaceCategoryFilter, MarketplaceFilterBar } from './MarketplaceComponents'
 import { MARKETPLACE_CATEGORY_KEYS, MIN_SKILL_CATEGORY_SIZE, rankMarketplaceCategories } from './marketplaceLabels'
 import { MarketplaceMcp } from './MarketplaceMcp'
@@ -28,7 +29,8 @@ import { useMarketplace } from './useMarketplace'
 const RESOURCE_TYPES = [
   { id: 'skill', label: 'marketplace.type.skill', icon: ToolCase },
   { id: 'agent', label: 'marketplace.type.agent', icon: Bot },
-  { id: 'mcp', label: 'marketplace.type.mcp', icon: McpLogo }
+  { id: 'mcp', label: 'marketplace.type.mcp', icon: McpLogo },
+  { id: 'api', label: 'denar.market.title', icon: Store }
 ] as const
 
 type MarketplaceSearchParams = {
@@ -53,7 +55,8 @@ export default function MarketplacePage() {
   const [queries, setQueries] = useState<Record<MarketplaceResourceType, string>>({
     skill: '',
     agent: '',
-    mcp: ''
+    mcp: '',
+    api: ''
   })
   const [templateCategory, setTemplateCategory] = useState('')
   const [skillCategory, setSkillCategory] = useState('')
@@ -61,7 +64,12 @@ export default function MarketplacePage() {
   const selectResourceType = (type: MarketplaceResourceType) => {
     void navigate({
       to: '/app/marketplace',
-      search: type === 'mcp' ? { mcpView: moreMcpSources ? 'sources' : 'curated' } : type === 'agent' ? { type } : {},
+      search:
+        type === 'mcp'
+          ? { mcpView: moreMcpSources ? 'sources' : 'curated' }
+          : type === 'agent' || type === 'api'
+            ? { type }
+            : {},
       replace: true
     })
   }
@@ -109,6 +117,7 @@ export default function MarketplacePage() {
     [templates]
   )
   const renderCatalog = (type: MarketplaceResourceType) => {
+    if (type === 'api') return <DenarProviderMarketplace query={deferredQuery} />
     if (type === 'skill' && registrySource)
       return <RegistrySkillsCatalog source={registrySource} query={deferredQuery} active />
     if (type === 'skill')
@@ -196,7 +205,7 @@ export default function MarketplacePage() {
             aria-label={t('marketplace.search_placeholder')}
             className="min-w-0 flex-1"
           />
-          {extensionsCtx && resourceType !== 'agent' ? (
+          {extensionsCtx && resourceType !== 'agent' && resourceType !== 'api' ? (
             <ExtensionsAddMenu context={resourceType === 'mcp' ? 'mcp' : 'skills'} />
           ) : null}
         </div>

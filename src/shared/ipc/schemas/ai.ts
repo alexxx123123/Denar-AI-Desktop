@@ -15,6 +15,7 @@ import {
   benchmarkModeSchema,
   type BenchmarkObservation
 } from '@shared/ai/denarBenchmark'
+import type { MarketSnapshot } from '@shared/ai/denarProviderMarketplace'
 import {
   LocalAgentAccountSchema,
   LocalAgentConfigurationSchema,
@@ -456,6 +457,19 @@ export const aiRequestSchemas = {
       models: z.array(ModelSchema.partial()),
       skippedModels: z.array(z.string()).optional()
     })
+  }),
+  'ai.provider.marketplace.get': defineRoute({ input: z.void(), output: z.custom<MarketSnapshot>() }),
+  'ai.provider.marketplace.refresh': defineRoute({
+    input: z.object({ force: z.boolean().optional() }),
+    output: z.custom<MarketSnapshot>()
+  }),
+  'ai.provider.marketplace.preferences': defineRoute({
+    input: z.strictObject({
+      auto: z.boolean().optional(),
+      favorite: z.string().min(1).max(150).optional(),
+      enabled: z.boolean().optional()
+    }),
+    output: z.custom<MarketSnapshot>()
   }),
   'ai.provider.benchmark.probe': defineRoute({
     input: z.strictObject({

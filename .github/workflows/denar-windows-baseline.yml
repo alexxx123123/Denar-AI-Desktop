@@ -126,6 +126,11 @@ jobs:
           pnpm test:main src/main/ai/provider/__tests__/benchmarkProbe.test.ts src/main/ipc/handlers/__tests__/ai.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/agentLoop.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:renderer src/renderer/pages/settings/ProviderSettings/__tests__/ProviderBenchmark.test.tsx src/renderer/pages/settings/ProviderSettings/__tests__/ProviderSetting.test.tsx
+      - name: Test provider marketplace public sources and setup safety
+        run: |
+          pnpm test:main src/main/services/denar/__tests__/providerMarketplace.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test:renderer src/renderer/pages/marketplace/__tests__/DenarProviderMarketplace.test.tsx src/renderer/pages/marketplace/__tests__/MarketplacePage.test.tsx
       - name: Test context budgets and browser compatibility
         run: pnpm test:main src/main/ai/streamManager/context/__tests__/denarContextProjection.test.ts src/main/services/automation/__tests__/AutomationKernel.test.ts
       - name: Test zero-inference dispatch and provider bypass

@@ -23,6 +23,11 @@ import { runBenchmarkProbe } from '@main/ai/provider/benchmarkProbe'
 import { AgentSessionForkError } from '@main/ai/runtime/fork'
 import { checkLocalAgent, listLocalAgentModels, readLocalAgentAccount } from '@main/ai/runtime/LocalRuntimeDriver'
 import { AiStreamAdmissionError, type MainDispatchRequest } from '@main/ai/streamManager'
+import {
+  getProviderMarketplace,
+  refreshProviderMarketplace,
+  setProviderMarketplacePreferences
+} from '@main/services/denar/providerMarketplace'
 import { openRequestPath } from '@main/services/file'
 import { protectLocalAgentEnvironment, resolveLocalAgentCredentials } from '@main/services/localAgentCredentials'
 import { detectLocalAgents, openLocalAgentTerminal, selectLocalAgentModel } from '@main/services/localRuntime'
@@ -256,6 +261,9 @@ export const aiHandlers: IpcHandlersFor<typeof aiRequestSchemas> = {
   // ── Provider model catalog & reachability probe. ──
   'ai.provider.model.list': (request) =>
     exposeAiError('ai.provider.model.list', () => application.get('AiService').listModels(request)),
+  'ai.provider.marketplace.get': () => getProviderMarketplace(),
+  'ai.provider.marketplace.refresh': ({ force }) => refreshProviderMarketplace(force),
+  'ai.provider.marketplace.preferences': (input) => setProviderMarketplacePreferences(input),
   'ai.provider.benchmark.probe': (request) => runBenchmarkProbe(application.get('AiService'), request),
   'ai.provider.model.check': (request) =>
     exposeAiError('ai.provider.model.check', () => application.get('AiService').checkModel(request)),

@@ -168,5 +168,27 @@ export default function ProviderSettingsPage() {
     )
   }
 
-  return <ProviderSettingsContent rawProviders={providers} />
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ProviderMarketplaceShortcut />
+      <div className="min-h-0 flex-1">
+        <ProviderSettingsContent rawProviders={providers} />
+      </div>
+    </div>
+  )
+}
+
+function ProviderMarketplaceShortcut() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  return (
+    <div className="flex justify-end border-b border-border-subtle p-2">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => void navigate({ to: '/app/marketplace', search: { type: 'api' } })}>
+        {t('denar.market.title')}
+      </Button>
+    </div>
+  )
 }

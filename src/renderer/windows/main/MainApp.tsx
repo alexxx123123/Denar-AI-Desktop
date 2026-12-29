@@ -31,8 +31,10 @@ import { useAutoReadPreferenceSync } from '@renderer/hooks/useAutoReadPreference
 import { useIsPrivacyUpdateRequired } from '@renderer/hooks/useIsPrivacyUpdateRequired'
 import { useStorageMonitorNotification } from '@renderer/hooks/useStorageMonitorNotification'
 import { useWindowRuntime } from '@renderer/hooks/useWindowRuntime'
+import i18n from '@renderer/i18n/resolver'
 import { ipcApi } from '@renderer/ipc'
 import { registerImageModeChooser } from '@renderer/services/imageExportModeChooser'
+import { toast } from '@renderer/services/toast'
 import { WindowFileEditRecovery } from '@renderer/windows/WindowFileEditRecovery'
 import type { Tab } from '@shared/data/cache/cacheValueTypes'
 
@@ -112,6 +114,24 @@ function MainWindowRuntime(): null {
   useAutoBackupEvents()
   useStorageMonitorNotification()
   useTopicNamingErrorNotification()
+  useEffect(() => {
+    let active = true
+    const refresh = () => {
+      void ipcApi
+        .request('ai.provider.marketplace.refresh', {})
+        .then((snapshot) => {
+          if (active && snapshot.alertCount) toast.info(i18n.t('denar.market.alert', { count: snapshot.alertCount }))
+        })
+        .catch(() => undefined)
+    }
+    const startup = setTimeout(refresh, 30_000)
+    const timer = setInterval(refresh, 3_600_000)
+    return () => {
+      active = false
+      clearTimeout(startup)
+      clearInterval(timer)
+    }
+  }, [])
 
   return null
 }
