@@ -83,6 +83,7 @@ import { resolveAiSdkProviderId, resolveEffectiveEndpoint } from '../../../provi
 import { resolveSdkConfig } from '../../../provider/sdkConfig'
 import { getReplayRouteId } from '../../../replay/routePolicy'
 import { createGenUiToolEntry } from '../../../tools/adapters/aiSdk/builtin/GenUiTool'
+import { skillWorkflowAvailable, wantsSkillWorkflow } from '../../../tools/adapters/aiSdk/builtin/SkillTools'
 import type { RequestContext } from '../../../tools/adapters/aiSdk/context'
 import { applyDeferExposition } from '../../../tools/adapters/aiSdk/exposition/applyDeferExposition'
 import { syncMcpToolsToRegistry } from '../../../tools/adapters/aiSdk/mcp/mcpTools'
@@ -233,6 +234,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             ? toolSignals.browserEnabled === true ||
               toolSignals.computerUseEnabled === true ||
               toolSignals.genUiEnabled ||
+              toolSignals.skillWorkflowEnabled ||
               toolSignals.mcpToolIds.size > 0 ||
               // Same `applies` gate the mcp_resource_* tools use, so a resource-only assistant is not
               // mistaken for a request that loads no function tool.
@@ -733,6 +735,7 @@ async function resolveRequestToolSignals(
   computerUseEnabled?: boolean
   genUiEnabled: boolean
   directRepoLookup?: boolean
+  skillWorkflowEnabled?: boolean
 }> {
   let mcpIdList = request.mcpToolIds
   if (!mcpIdList) {
@@ -772,6 +775,18 @@ async function resolveRequestToolSignals(
     request.messages?.findLast((message) => message.role === 'user')?.parts.every((part) => part.type === 'text')
   return {
     directRepoLookup: Boolean(directRepoLookup),
+    skillWorkflowEnabled: Boolean(
+      !directRepoLookup &&
+      assistant &&
+      request.conversation.topicId &&
+      !request.oneShot &&
+      !request.utilityTask &&
+      request.contextOwner !== 'caller' &&
+      !request.callOverrides?.tools &&
+      application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
+      wantsSkillWorkflow(mcpRoutingQuery(request.messages)) &&
+      skillWorkflowAvailable()
+    ),
     mcpToolIds: new Set(mcpIdList ?? []),
     mcpResourceServerIds: new Set(
       directRepoLookup ? [] : resolveMcpResourceServers(assistant).map((server) => server.id)
@@ -842,6 +857,7 @@ export async function resolveTools(
     browserEnabled,
     computerUseEnabled,
     genUiEnabled,
+    skillWorkflowEnabled,
     directRepoLookup
   } = signals ?? (await resolveRequestToolSignals(request, assistant))
   if (mcpToolIds.size) {
@@ -860,6 +876,7 @@ export async function resolveTools(
       browserEnabled,
       computerUseEnabled,
       genUiEnabled,
+      skillWorkflowEnabled,
       mcpToolIds,
       mcpResourceServerIds,
       hasFileAttachments,

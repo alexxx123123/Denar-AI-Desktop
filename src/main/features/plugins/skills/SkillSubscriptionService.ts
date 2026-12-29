@@ -3,14 +3,18 @@
 import { Mutex } from 'async-mutex'
 
 import { application } from '@application'
+import { loggerService } from '@logger'
 import { BaseService, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
+import { extensionsPlugin, isPluginToolEnabled } from '@main/services/plugins/builtinAgentPlugins'
 import { IpcError } from '@shared/ipc/errors/IpcError'
 import { skillErrorCodes } from '@shared/ipc/errors/skill'
+import type { SkillSearchResult } from '@shared/types/skill'
 import type {
   MarketplaceInstallResult,
   MarketplaceSkillMember,
   SkillSubscriptionSnapshot
 } from '@shared/types/skillMarketplace'
+import { buildGithubSkillResult } from '@shared/utils/skillMarketplace'
 import { normalizeSubscriptionUrl, skillInstallIdentity } from '@shared/utils/skillSubscription'
 
 import { downloadSkillPackage } from './cherrySkillMarketplace'
@@ -19,6 +23,13 @@ import { readSkillSubscription } from './skillSubscriptionCatalog'
 
 const SOURCES_KEY = 'ui.marketplace.skill_sources'
 const CACHE_KEY = 'skill.subscription.catalogs'
+const REFRESH_MS = 24 * 60 * 60 * 1000
+const OFFICIAL_SOURCES = [
+  { id: 'denar-public-openai', url: 'https://github.com/openai/skills' },
+  { id: 'denar-public-anthropic', url: 'https://github.com/anthropics/skills' },
+  { id: 'denar-public-vercel', url: 'https://github.com/vercel-labs/agent-skills' }
+] as const
+const logger = loggerService.withContext('SkillSubscriptionService')
 
 @Injectable('SkillSubscriptionService')
 @ServicePhase(Phase.WhenReady)
@@ -28,6 +39,9 @@ export class SkillSubscriptionService extends BaseService {
   // PluginManagerService owns in-flight installs; preserve deduplication across subscription service restarts.
   private readonly installs = new Map<string, Promise<MarketplaceInstallResult>>()
   private controller = new AbortController()
+  private officialRefresh?: Promise<void>
+  private officialLastAttempt = 0
+  private officialTimer?: ReturnType<typeof setInterval>
 
   protected onInit() {
     this.controller = new AbortController()
@@ -36,6 +50,95 @@ export class SkillSubscriptionService extends BaseService {
   protected onStop() {
     this.controller.abort()
     this.refreshes.clear()
+    clearInterval(this.officialTimer)
+    this.officialTimer = undefined
+    this.officialRefresh = undefined
+    this.officialLastAttempt = 0
+  }
+
+  /** Refresh known publisher catalogs without installing anything, only after skills are requested. */
+  private refreshOfficialCatalogs() {
+    if (this.controller.signal.aborted || this.officialRefresh || Date.now() - this.officialLastAttempt < REFRESH_MS)
+      return
+    if (
+      application.get('PreferenceService').get('chat.smart_auto.enabled') !== true ||
+      !isPluginToolEnabled(extensionsPlugin, 'search_skills')
+    )
+      return
+    const { signal } = this.controller
+    this.officialLastAttempt = Date.now()
+    const task = Promise.allSettled(
+      OFFICIAL_SOURCES.map(async ({ id, url }) => {
+        const existing = this.catalogs()[id]
+        if (existing && Date.now() - existing.fetchedAt < REFRESH_MS) return
+        const snapshot = await readSkillSubscription(
+          { id, url, name: '', kind: 'github', createdAt: Date.now() },
+          signal
+        )
+        await this.mutations.runExclusive(() => {
+          signal.throwIfAborted()
+          application
+            .get('CacheService')
+            .setPersist(CACHE_KEY, {
+              ...this.catalogs(),
+              [id]: {
+                ...snapshot,
+                items: snapshot.items.map((item) => ({ ...item, longDescription: { en: '', zh: null } }))
+              }
+            })
+        })
+      })
+    )
+      .then((results) => {
+        if (signal.aborted) return
+        for (const [index, result] of results.entries()) {
+          if (result.status === 'rejected')
+            logger.warn('Public skill catalog refresh failed', { source: OFFICIAL_SOURCES[index].url })
+        }
+      })
+      .finally(() => {
+        if (this.officialRefresh === task) this.officialRefresh = undefined
+      })
+    this.officialRefresh = task
+  }
+
+  searchPublicCatalogs(query: string): { results: SkillSearchResult[]; refreshing: boolean } {
+    this.refreshOfficialCatalogs()
+    this.officialTimer ??= setInterval(() => this.refreshOfficialCatalogs(), REFRESH_MS)
+    this.officialTimer.unref?.()
+    const terms = query
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+    const catalogs = this.catalogs()
+    const ids = [...OFFICIAL_SOURCES.map((source) => source.id), ...this.sources().map((source) => source.id)]
+    const ranked = ids
+      .flatMap((id) =>
+        (catalogs[id]?.items ?? []).flatMap((item) => {
+          const exact = item.subscription?.kind === 'github' ? buildGithubSkillResult(item.subscription.url) : null
+          if (!exact) return []
+          const haystack = (item.name.en + ' ' + item.description.en).toLowerCase()
+          const score = terms.filter((term) => haystack.includes(term)).length
+          return score
+            ? [
+                {
+                  score,
+                  result: { ...exact, name: item.name.en, description: item.description.en, author: item.author }
+                }
+              ]
+            : []
+        })
+      )
+      .sort((a, b) => b.score - a.score)
+    const seen = new Set<string>()
+    const results = ranked
+      .flatMap(({ result }) => {
+        if (seen.has(result.installSource)) return []
+        seen.add(result.installSource)
+        return [result]
+      })
+      .slice(0, 8)
+    return { results, refreshing: Boolean(this.officialRefresh) }
   }
 
   private sources() {

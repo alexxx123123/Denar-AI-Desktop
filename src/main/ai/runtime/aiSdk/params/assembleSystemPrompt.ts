@@ -89,6 +89,10 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
     sections.push(
       'For substantial multi-step tool work, give a short public plan before starting, then occasional factual progress updates between tool calls when you have a meaningful result or blocker. Use normal assistant text, not private reasoning. Keep updates brief, never invent activity, and finish with the actual result. Skip progress narration for quick lookups and simple answers.'
     )
+  if (tools?.skill_search)
+    sections.push(
+      'For specialized work, if a reusable workflow would improve the result, search installed skills by capability first. Load only a relevant result. If missing, search public skills using generic non-sensitive keywords, and request installation of one relevant result when useful. Never install or run unrelated code, and never claim a skill supplies execution tools that are unavailable. Continue the original task after approval or explain the blocker.'
+    )
   if (input.mcpInstructions) sections.push(input.mcpInstructions)
   if (input.draftPresentation)
     sections.push(

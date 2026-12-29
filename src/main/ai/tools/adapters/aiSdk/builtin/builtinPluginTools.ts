@@ -71,3 +71,13 @@ function withPreferences(entry: ToolEntry, serverName: string): ToolEntry {
     }
   }
 }
+
+/** Public skill installation is an explicit grant even when ordinary extension tools are auto-approved. */
+export function bindSkillChatTool(
+  policy: 'search_skills' | 'install_skill',
+  name: string,
+  candidate: ToolEntry['tool'],
+  available: () => boolean
+) {
+  return bindBuiltinChatTool('extensions', policy, name, candidate, available, name === 'skill_install')
+}

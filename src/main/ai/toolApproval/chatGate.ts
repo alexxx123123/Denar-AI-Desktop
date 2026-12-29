@@ -133,9 +133,13 @@ export function bindBuiltinChatTool(
   tool: string,
   name: string,
   candidate: Tool,
-  isAvailable: () => boolean
+  isAvailable: () => boolean,
+  requireApproval = false
 ): Tool | undefined {
-  const access = () => sessionToolAccess(server, tool) ?? unavailableMcpTool
+  const access = () => {
+    const configured = sessionToolAccess(server, tool) ?? unavailableMcpTool
+    return requireApproval ? { ...configured, approval: 'prompt' as const } : configured
+  }
   const initial = toolExposure(access())
   if (!initial) return undefined
   const bound: Tool = { ...candidate, needsApproval: initial.needsApproval }
