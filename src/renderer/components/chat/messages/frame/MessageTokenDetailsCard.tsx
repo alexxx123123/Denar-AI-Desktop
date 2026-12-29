@@ -230,6 +230,7 @@ function InputTokenInspector({
       // Deliberately exclude tool names, provider IDs, credential metadata, input text and outputs.
       const safeSteps = steps.map(({ offered, called, ...counts }) => ({
         ...counts,
+        runId: undefined,
         offeredCount: offered.length,
         calledCount: called.length
       }))
@@ -299,15 +300,15 @@ function InputTokenInspector({
       {!steps.length ? (
         <p className="text-muted-foreground">{t('denar.diagnostics.empty')}</p>
       ) : (
-        steps.map((step) => {
+        steps.map((step, index) => {
           const estimated = estimate(step)
           return (
             <details
-              key={step.step}
+              key={step.runId ? step.runId + ':' + step.step : step.step}
               className="rounded-md border border-border-subtle p-2"
               open={steps.length === 1 || undefined}>
               <summary className="cursor-pointer font-medium">
-                {t('denar.diagnostics.step', { step: step.step + 1 })} · {fmt(step.reportedInput)} /{' '}
+                {t('denar.diagnostics.step', { step: index + 1 })} · {fmt(step.reportedInput)} /{' '}
                 {fmt(step.reportedOutput)}
               </summary>
               <div className="mt-2 space-y-1">
@@ -659,6 +660,14 @@ const MessageTokenDetailsCard = ({
                     label={t('denar.smart.tools_omitted')}
                     value={t(route.lean ? 'denar.smart.yes' : 'denar.smart.no')}
                   />
+                  {stats.denarInputSteps?.length ? (
+                    <DetailMetric
+                      label={t('denar.smart.mcp_offered')}
+                      value={numberFormatter.format(
+                        stats.denarInputSteps[0].offered.filter((name) => name.startsWith('mcp__')).length
+                      )}
+                    />
+                  ) : null}
                 </>
               ) : null}
             </dl>

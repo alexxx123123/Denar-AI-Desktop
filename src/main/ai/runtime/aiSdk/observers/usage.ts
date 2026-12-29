@@ -21,6 +21,8 @@
  * each step (see the invariant on `CherryUIMessageMetadata`).
  */
 
+import { randomUUID } from 'node:crypto'
+
 import type { LanguageModelUsage } from 'ai'
 
 import { getContextTokens } from '@cherrystudio/ai-core'
@@ -109,6 +111,7 @@ export function attachUsageObserver(agent: Agent): void {
     total = ZERO_USAGE
     lastStepTotalTokens = undefined
     agent.denarInputSteps.length = 0
+    agent.denarInputRunId = randomUUID()
   })
 
   agent.on('onStepFinish', (step) => {

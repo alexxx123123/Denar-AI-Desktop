@@ -2035,7 +2035,16 @@ export function mergeMessageRuntimeStats(
     delete merged.timeCompletionMs
     delete merged.timeThinkingMs
   }
-  if (incoming?.denarInputSteps) merged.denarInputSteps = incoming.denarInputSteps
+  if (incoming?.denarInputSteps) {
+    const next = incoming.denarInputSteps
+    if (next.length && next.every((step) => step.runId)) {
+      const snapshots = new Map(
+        (existing?.denarInputSteps ?? []).map((step) => [`${step.runId ?? 'legacy'}:${step.step}`, step])
+      )
+      for (const step of next) snapshots.set(`${step.runId}:${step.step}`, step)
+      merged.denarInputSteps = [...snapshots.values()].slice(-20)
+    } else merged.denarInputSteps = next
+  }
   if (incoming?.contextTokens !== undefined) {
     merged.contextTokens = incoming.contextTokens
   }

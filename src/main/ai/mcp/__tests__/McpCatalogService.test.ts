@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BaseService } from '@main/core/lifecycle'
+import {
+  DENAR_GITHUB_READONLY_ENDPOINT,
+  DENAR_GITHUB_REPOSITORIES_TOOL,
+  DENAR_PROTECTED_GITHUB_PREFIX
+} from '@shared/ai/denarIntegrationCatalog'
 
 const { loggerDebug, loggerWarn } = vi.hoisted(() => ({ loggerDebug: vi.fn(), loggerWarn: vi.fn() }))
 const getById = vi.fn()
@@ -123,6 +128,28 @@ describe('McpCatalogService', () => {
       ])
     )
     expect(runtimeService.setServerStatus).toHaveBeenCalledWith('server-1', 'connected')
+  })
+
+  it('projects the authenticated listing as a model-only tool with normal enabled filtering', async () => {
+    const config = server({
+      type: 'streamableHttp',
+      baseUrl: DENAR_GITHUB_READONLY_ENDPOINT,
+      headers: { Authorization: DENAR_PROTECTED_GITHUB_PREFIX + 'fixture' }
+    })
+    getById.mockReturnValue(config)
+    listTools.mockResolvedValue([sdkTool('get_me'), sdkTool('search_repositories')])
+    const service = new McpCatalogService()
+    await service.refreshTools('server-1')
+    expect(service.listTools('server-1', { audience: 'model' }).map((tool) => tool.name)).toContain(
+      DENAR_GITHUB_REPOSITORIES_TOOL
+    )
+    expect(service.listTools('server-1', { audience: 'app' }).map((tool) => tool.name)).not.toContain(
+      DENAR_GITHUB_REPOSITORIES_TOOL
+    )
+    getById.mockReturnValue({ ...config, toolSettings: { [DENAR_GITHUB_REPOSITORIES_TOOL]: { enabled: false } } })
+    expect(service.listTools('server-1', { audience: 'model' }).map((tool) => tool.name)).not.toContain(
+      DENAR_GITHUB_REPOSITORIES_TOOL
+    )
   })
 
   it('refreshTools always runs non-interactively without invoking listToolsWithContext', async () => {

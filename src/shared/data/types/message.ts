@@ -83,6 +83,7 @@ export type MessageRuntimeSpan = MessageRuntimeTiming['spans'][number]
 // Local estimates only: no prompt text, credentials, tool arguments or outputs are stored.
 export const DenarInputStepSchema = z.strictObject({
   step: z.number().int().nonnegative(),
+  runId: z.string().max(80).optional(),
   tokenizer: z.string().max(80),
   system: z.number().nonnegative(),
   memory: z.number().nonnegative(),

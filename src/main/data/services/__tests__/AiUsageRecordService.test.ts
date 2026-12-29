@@ -972,6 +972,28 @@ describe('AiUsageRecordService', () => {
     expect(requestIds).toEqual(['tokens-derived-120', 'tokens-explicit-100', 'tokens-unknown'])
   })
 
+  it('retains diagnostics across approval continuations and deduplicates repeated terminal writes', () => {
+    const base = {
+      step: 0,
+      tokenizer: 'fixture',
+      system: 1,
+      memory: 0,
+      user: 1,
+      history: 0,
+      toolResults: 0,
+      media: 0,
+      tools: 1,
+      messageCount: 1,
+      offered: [],
+      called: []
+    }
+    const first = { ...base, runId: 'first', reportedInput: 5 }
+    const second = { ...base, runId: 'second', reportedInput: 6 }
+    const merged = mergeMessageRuntimeStats({ denarInputSteps: [first] }, { denarInputSteps: [second] })
+    expect(merged?.denarInputSteps).toEqual([first, second])
+    expect(mergeMessageRuntimeStats(merged, { denarInputSteps: [second] })?.denarInputSteps).toEqual([first, second])
+  })
+
   it('merges continuation timing without replacing record-owned performance or retaining scalar timing', () => {
     const merged = mergeMessageRuntimeStats(
       {

@@ -12,6 +12,7 @@ import type { SharedCacheKey } from '@shared/data/cache/cacheSchemas'
 import type { McpServer } from '@shared/data/types/mcpServer'
 import type { McpPrompt, McpResource, McpTool } from '@shared/types/mcp'
 
+import { denarGitHubRepositoriesTool, supportsDenarGitHubRepositories } from './denarGitHubRepositories'
 import { classifyDesktopEventSupport, type DesktopEventSupport, type EventDescriptor } from './extensions/events'
 import { isMcpToolVisibleTo, type McpToolAudience } from './mcpAppTool'
 
@@ -138,7 +139,10 @@ export class McpCatalogService extends BaseService {
   }
 
   private projectTools(server: McpServer, tools: Tool[]): McpTool[] {
-    return tools.map((tool) => ({
+    const projected = supportsDenarGitHubRepositories(server)
+      ? [...tools.filter((tool) => tool.name !== denarGitHubRepositoriesTool.name), denarGitHubRepositoriesTool]
+      : tools
+    return projected.map((tool) => ({
       ...tool,
       id: buildMcpToolWireId({ serverId: server.id, serverName: server.name, toolName: tool.name }),
       serverId: server.id,

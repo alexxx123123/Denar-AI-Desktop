@@ -2,6 +2,8 @@
  * AI SDK execution and stream lifecycle. See `docs/dev/references/ai/agent-loop.md`.
  */
 
+import { randomUUID } from 'node:crypto'
+
 import {
   type FinishReason,
   InvalidResponseDataError,
@@ -53,6 +55,7 @@ type ObserverMap = {
 export class Agent<T extends AppProviderKey = AppProviderKey> {
   private readonly observers: ObserverMap = {}
   readonly denarInputSteps: DenarInputStep[] = []
+  denarInputRunId = randomUUID()
   private currentWriter?: WritableStreamDefaultWriter<UIMessageChunk>
 
   constructor(public readonly params: AgentLoopParams<T>) {
@@ -165,7 +168,7 @@ export class Agent<T extends AppProviderKey = AppProviderKey> {
             prepared?.activeTools ?? opts.activeTools,
             prepared?.system
           )
-          this.denarInputSteps[options.stepNumber] = snapshot
+          this.denarInputSteps[options.stepNumber] = { ...snapshot, runId: this.denarInputRunId }
         } catch {
           // A diagnostic must never interrupt the request.
         }
@@ -427,7 +430,7 @@ export class Agent<T extends AppProviderKey = AppProviderKey> {
             hasUsedProvidedMessageId = true
             return params.messageId
           }
-          return crypto.randomUUID()
+          return randomUUID()
         }
       })
       const reader = uiStream.getReader()

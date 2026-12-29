@@ -4799,6 +4799,49 @@ describe('assistant render_ui selection', () => {
 })
 
 describe('Smart Auto connected tools', () => {
+  it('keeps the direct repository lookup narrow and preserves its approval requirement', async () => {
+    const assistant = makeAssistant({ id: 'assistant-1', mcpServerIds: [] })
+    const lookupId = 'mcp__github__denarListMyRepositories_1234567890abcdef1234'
+    const otherId = 'mcp__github__get_issue'
+    const server = {
+      id: 'github',
+      name: 'GitHub',
+      isActive: true,
+      baseUrl: 'https://api.githubcopilot.com/mcp/x/all/readonly',
+      toolSettings: { denar_list_my_repositories: { autoApprove: false } }
+    }
+    const spy = vi.spyOn(assistantDataService, 'getById').mockReturnValue(assistant)
+    preferenceGetMock.mockImplementation((key) => key === 'chat.smart_auto.enabled')
+    listMcpServers.mockReturnValue({ items: [server] })
+    listMcpTools.mockReturnValue(
+      [
+        { id: lookupId, name: 'denar_list_my_repositories' },
+        { id: otherId, name: 'get_issue' }
+      ].map((tool) => ({ ...tool, serverId: 'github', serverName: 'GitHub', inputSchema: { type: 'object' } }))
+    )
+    try {
+      const result = await resolveTools(
+        {
+          conversation: CONVERSATION,
+          assistantId: assistant.id,
+          messages: [{ id: 'request', role: 'user', parts: [{ type: 'text', text: 'List my GitHub repositories.' }] }]
+        },
+        assistant,
+        makeModel(),
+        false,
+        []
+      )
+      expect([...result.mcpToolIds]).toEqual([lookupId])
+      expect(result.tools?.[lookupId]).toBeDefined()
+      expect(result.tools?.render_ui).toBeUndefined()
+      expect((result.tools![lookupId].needsApproval as () => boolean)()).toBe(true)
+    } finally {
+      spy.mockRestore()
+      registry.deregister(lookupId)
+      registry.deregister(otherId)
+    }
+  })
+
   it.each([true, false])(
     'exposes repository lookup on later turns (assistant bound: %s), with approval intact',
     async (bound) => {

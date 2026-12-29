@@ -13,6 +13,8 @@ export interface DenarIntegration {
 
 export const DENAR_PROTECTED_GITHUB_PREFIX = 'denar-protected-github:v1:'
 
+export const DENAR_GITHUB_REPOSITORIES_TOOL = 'denar_list_my_repositories'
+
 export const DENAR_GITHUB_READONLY_ENDPOINT = 'https://api.githubcopilot.com/mcp/x/all/readonly'
 
 export function isDenarGitHubReadOnlyEndpoint(url?: string): boolean {

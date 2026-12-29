@@ -433,7 +433,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
       ? [
           'Use the appropriate connected MCP tools for requested account data, not local Git or a public web lookup. Report only verified results and explain actual permission or tool errors.',
           isRepositoryLookup(mcpRoutingQuery(request.messages))
-            ? 'For GitHub repository discovery, use the signed-in account identity to run repository search with user:<login> and the requested name. If that yields no matches, try the owner-only search and filter returned repository names. A profile or repository count alone does not verify a list. Distinguish no matching accessible repositories from missing private-repository permissions or a failed search.'
+            ? 'For GitHub repository discovery, prefer the direct list-my-repositories tool when offered, passing only the requested name filter. A successful result needs no profile or search call. If no direct listing tool is offered, use the signed-in account identity to run repository search with user:<login> and the requested name. If that yields no matches, try the owner-only search and filter returned repository names. A profile or repository count alone does not verify a list. Distinguish no matching accessible repositories from missing private-repository permissions or a failed search.'
             : undefined
         ]
           .filter(Boolean)
@@ -672,7 +672,7 @@ function isRepositoryLookup(text?: string): boolean {
   const query = text?.replace(/\b(?:do not|don't|never)\s+[^.!?]*/gi, '') ?? ''
   return (
     /\b(?:github|my|our)\b/i.test(query) &&
-    /\b(?:repos|repositories|repository)\b/i.test(query) &&
+    /\b(?:repo|repos|repositories|repository)\b/i.test(query) &&
     /\b(?:list|find|show|search)\b/i.test(query) &&
     !/\b(?:local|on disk|and then|create|update|delete|merge|modify|write|edit|publish|deploy|chart|image|visual|diagram|table)\b/i.test(
       query
@@ -733,16 +733,31 @@ async function resolveRequestToolSignals(
         ? await resolveAssistantMcpToolIds(request.assistantId)
         : undefined
   }
+  const directRepoLookup =
+    !request.mcpToolIds &&
+    !request.oneShot &&
+    !request.utilityTask &&
+    !request.callOverrides?.tools &&
+    request.contextOwner !== 'caller' &&
+    application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
+    mcpIdList?.length === 1 &&
+    /__denarListMyRepositories_/i.test(mcpIdList[0]) &&
+    isRepositoryLookup(mcpRoutingQuery(request.messages)) &&
+    request.messages?.findLast((message) => message.role === 'user')?.parts.every((part) => part.type === 'text')
   return {
     mcpToolIds: new Set(mcpIdList ?? []),
-    mcpResourceServerIds: new Set(resolveMcpResourceServers(assistant).map((server) => server.id)),
+    mcpResourceServerIds: new Set(
+      directRepoLookup ? [] : resolveMcpResourceServers(assistant).map((server) => server.id)
+    ),
     browserEnabled: Boolean(
+      !directRepoLookup &&
       request.conversation.topicId &&
       assistant &&
       assistant.settings.enableBrowser !== false &&
       isAutomationSurfaceEnabled(browserPlugin)
     ),
     computerUseEnabled: Boolean(
+      !directRepoLookup &&
       request.conversation.topicId &&
       assistant &&
       request.contextOwner !== 'caller' &&
@@ -764,7 +779,9 @@ async function resolveRequestToolSignals(
       isPluginToolEnabled(genUiPlugin, 'render_ui')
     ),
     hasAnyKnowledgeBase:
-      knowledgeMcp.tools.some((name) => isPluginToolEnabled(knowledgePlugin, name)) && resolveHasAnyKnowledgeBase()
+      !directRepoLookup &&
+      knowledgeMcp.tools.some((name) => isPluginToolEnabled(knowledgePlugin, name)) &&
+      resolveHasAnyKnowledgeBase()
   }
 }
 

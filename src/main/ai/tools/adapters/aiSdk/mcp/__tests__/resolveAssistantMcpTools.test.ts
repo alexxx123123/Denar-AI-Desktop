@@ -100,6 +100,29 @@ describe('resolveAssistantMcpToolIds', () => {
     expect(warmMock).not.toHaveBeenCalledWith('github')
   })
 
+  it('prefers only the direct authenticated repository listing, preserving disabled tool choices', async () => {
+    const github = {
+      id: 'github',
+      name: 'GitHub',
+      isActive: true,
+      type: 'streamableHttp',
+      baseUrl: DENAR_INTEGRATIONS[0].endpoint
+    }
+    listServersMock.mockReturnValue({ items: [github] })
+    getByIdMock.mockReturnValue(assistant({ mcpServerIds: ['github'] }))
+    listToolsMock.mockReturnValue([
+      { id: 'direct', name: 'denar_list_my_repositories' },
+      { id: 'profile', name: 'get_me' },
+      { id: 'search', name: 'search_repositories' }
+    ])
+    const query = 'Use my connected GitHub plugin to list my Denar AI repositories. Do not modify anything.'
+    expect(await resolveAssistantMcpToolIds('a1', undefined, query)).toEqual(['direct'])
+    listServersMock.mockReturnValue({
+      items: [{ ...github, toolSettings: { denar_list_my_repositories: { enabled: false } } }]
+    })
+    expect(await resolveAssistantMcpToolIds('a1', undefined, query)).toEqual(['profile', 'search'])
+  })
+
   it('automatically exposes only repository discovery tools for the reported prompt with no manual link', async () => {
     const github = {
       id: 'github',

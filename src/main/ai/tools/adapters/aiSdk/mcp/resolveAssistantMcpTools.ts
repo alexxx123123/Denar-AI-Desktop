@@ -10,6 +10,8 @@ import { chatResource, chatTool } from '@main/ai/toolApproval/chatGate'
 import { mcpServerService } from '@main/data/services/McpServerService'
 import {
   DENAR_INTEGRATIONS,
+  DENAR_GITHUB_REPOSITORIES_TOOL,
+  isDenarGitHubReadOnlyEndpoint,
   type DenarIntegration,
   findDenarIntegrationServer
 } from '@shared/ai/denarIntegrationCatalog'
@@ -124,7 +126,7 @@ function smartServerMatches(query: string, servers: McpServer[]): McpServer[] {
     const repositories =
       integration.id === 'github' &&
       /\b(?:my|our)\b/i.test(positive) &&
-      /\b(?:repos|repositories)\b/i.test(positive) &&
+      /\b(?:repo|repos|repository|repositories)\b/i.test(positive) &&
       !/\b(?:local|on disk|on my (?:computer|pc|machine)|working tree)\b/i.test(positive)
     const server = explicit || repositories ? findDenarIntegrationServer(integration, servers) : undefined
     return server ? [server] : []
@@ -133,13 +135,22 @@ function smartServerMatches(query: string, servers: McpServer[]): McpServer[] {
 }
 
 /** For simple discovery requests, prefer matching read tools; ambiguous requests keep the server catalog. */
-function selectSmartTools<T extends { name: string }>(query: string, tools: T[]): T[] {
+function selectSmartTools<T extends { name: string }>(query: string, tools: T[], server: McpServer): T[] {
   const positive = query.replace(/\b(?:do not|don't|never)\s+[^.!?]*/gi, '')
   if (
     !/\b(?:list|show|find|search)\b/i.test(positive) ||
     /\b(?:and|then|also|compare|create|update|delete|merge|write|modify|edit)\b/i.test(positive)
   )
     return tools
+  if (
+    isDenarGitHubReadOnlyEndpoint(server.baseUrl) &&
+    /\b(?:my|our)\b/i.test(positive) &&
+    /\b(?:repo|repos|repository|repositories)\b/i.test(positive) &&
+    !/\b(?:local|on disk|on my (?:computer|pc|machine)|working tree)\b/i.test(positive)
+  ) {
+    const direct = tools.filter(({ name }) => name === DENAR_GITHUB_REPOSITORIES_TOOL)
+    if (direct.length) return direct
+  }
   const subjects = positive.toLowerCase().match(/\b[a-z]{3,}\b/g) ?? []
   const normalize = (word: string) => word.replace(/^(?:repositories|repository|repos|repo)$/, 'repo').replace(/s$/, '')
   const generic = new Set([
@@ -225,7 +236,7 @@ export async function resolveAssistantMcpToolIds(
     const authorized = tools.filter((tool) => chatTool(server, tool))
     const selected =
       smartQuery && matched.some((item) => item.id === server.id)
-        ? selectSmartTools(smartQuery, authorized)
+        ? selectSmartTools(smartQuery, authorized, server)
         : authorized
     return selected.map((tool) => tool.id)
   }
