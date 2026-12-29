@@ -18,6 +18,7 @@ import { mcpServerService } from '@main/data/services/McpServerService'
 import type { AutomationRun } from '@main/services/automation'
 import { knowledgeMcp } from '@main/services/plugins/builtin/knowledge/plugin'
 import {
+  filesPlugin,
   browserPlugin,
   isAutomationSurfaceEnabled,
   isPluginToolEnabled,
@@ -46,6 +47,7 @@ import {
   isStandaloneRepositoryListing,
   isStandaloneWeather
 } from '@shared/ai/denarSmartPolicy'
+import { NATIVE_ARTIFACT_TOOL, wantsNativeArtifact, isStandaloneNativeArtifact } from '@shared/ai/nativeArtifact'
 import type { WebSearchCapability } from '@shared/data/preference/preferenceTypes'
 import { isCodexProviderId } from '@shared/data/presets/codex'
 import {
@@ -234,6 +236,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             ? toolSignals.browserEnabled === true ||
               toolSignals.computerUseEnabled === true ||
               toolSignals.genUiEnabled ||
+              toolSignals.artifactEnabled ||
               toolSignals.skillWorkflowEnabled ||
               toolSignals.mcpToolIds.size > 0 ||
               // Same `applies` gate the mcp_resource_* tools use, so a resource-only assistant is not
@@ -559,6 +562,13 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     })
   }
 
+  if (toolSignals?.standaloneArtifact && tools?.create_artifact) {
+    const existing = options.stopWhen
+    options.stopWhen = [
+      ...(Array.isArray(existing) ? existing : existing ? [existing] : []),
+      createToolCallLimitStopCondition(6)
+    ]
+  }
   const lastUser = request.messages?.findLast((message) => message.role === 'user')
   if (
     request.compactInlineUi &&
@@ -735,6 +745,8 @@ async function resolveRequestToolSignals(
   computerUseEnabled?: boolean
   genUiEnabled: boolean
   directRepoLookup?: boolean
+  standaloneArtifact?: boolean
+  artifactEnabled?: boolean
   skillWorkflowEnabled?: boolean
 }> {
   let mcpIdList = request.mcpToolIds
@@ -773,9 +785,29 @@ async function resolveRequestToolSignals(
     ) &&
     isStandaloneRepositoryListing([{ type: 'text', text: mcpRoutingQuery(request.messages) }]) &&
     request.messages?.findLast((message) => message.role === 'user')?.parts.every((part) => part.type === 'text')
+  const artifactQuery = mcpRoutingQuery(request.messages) ?? ''
+  const artifactEnabled = Boolean(
+    assistant &&
+    request.conversation.topicId &&
+    !request.oneShot &&
+    !request.utilityTask &&
+    request.contextOwner !== 'caller' &&
+    !request.callOverrides?.tools &&
+    wantsNativeArtifact(artifactQuery) &&
+    isPluginToolEnabled(filesPlugin, NATIVE_ARTIFACT_TOOL)
+  )
+  const standaloneArtifact =
+    artifactEnabled &&
+    application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
+    !mcpIdList?.length &&
+    request.messages?.findLast((message) => message.role === 'user')?.parts.every((part) => part.type === 'text') &&
+    isStandaloneNativeArtifact(artifactQuery)
   return {
+    artifactEnabled,
+    standaloneArtifact: Boolean(standaloneArtifact),
     directRepoLookup: Boolean(directRepoLookup),
     skillWorkflowEnabled: Boolean(
+      !standaloneArtifact &&
       !directRepoLookup &&
       assistant &&
       request.conversation.topicId &&
@@ -792,6 +824,7 @@ async function resolveRequestToolSignals(
       directRepoLookup ? [] : resolveMcpResourceServers(assistant).map((server) => server.id)
     ),
     browserEnabled: Boolean(
+      !standaloneArtifact &&
       !directRepoLookup &&
       request.conversation.topicId &&
       assistant &&
@@ -799,6 +832,7 @@ async function resolveRequestToolSignals(
       isAutomationSurfaceEnabled(browserPlugin)
     ),
     computerUseEnabled: Boolean(
+      !standaloneArtifact &&
       !directRepoLookup &&
       request.conversation.topicId &&
       assistant &&
@@ -809,6 +843,7 @@ async function resolveRequestToolSignals(
     // Conversations only: a caller without a topic has no message list to draw the UI in, and a
     // one-shot window cannot send the message a Button fills in.
     genUiEnabled: Boolean(
+      !standaloneArtifact &&
       !request.omitInlineUi &&
       !(
         application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
@@ -858,6 +893,7 @@ export async function resolveTools(
     computerUseEnabled,
     genUiEnabled,
     skillWorkflowEnabled,
+    artifactEnabled,
     directRepoLookup
   } = signals ?? (await resolveRequestToolSignals(request, assistant))
   if (mcpToolIds.size) {
@@ -877,6 +913,7 @@ export async function resolveTools(
       computerUseEnabled,
       genUiEnabled,
       skillWorkflowEnabled,
+      artifactEnabled,
       mcpToolIds,
       mcpResourceServerIds,
       hasFileAttachments,

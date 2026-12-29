@@ -48,6 +48,7 @@ import { createAutomationReplToolEntries } from '../../../../tools/adapters/aiSd
 import { createFsReadToolEntry } from '../../../../tools/adapters/aiSdk/builtin/FsReadTool'
 import { createGenUiToolEntry } from '../../../../tools/adapters/aiSdk/builtin/GenUiTool'
 import { createMcpResourceReadToolEntry } from '../../../../tools/adapters/aiSdk/builtin/McpResourceReadTool'
+import { createNativeArtifactToolEntry } from '../../../../tools/adapters/aiSdk/builtin/NativeArtifactTool'
 import { createSkillToolEntries } from '../../../../tools/adapters/aiSdk/builtin/SkillTools'
 import type { RequestContext } from '../../../../tools/adapters/aiSdk/context'
 import { registry } from '../../../../tools/adapters/aiSdk/registry'
@@ -4805,7 +4806,7 @@ describe('assistant render_ui selection', () => {
 describe('Smart Auto skill discovery', () => {
   it('routes specialized normal chats, not casual chats, utility calls or Smart Auto off', async () => {
     const assistant = makeAssistant({ id: 'assistant-1', mcpServerIds: [] })
-    const entries = createSkillToolEntries()
+    const entries = [...createSkillToolEntries(), createNativeArtifactToolEntry()]
     for (const entry of entries) registry.register(entry)
     const spy = vi.spyOn(assistantDataService, 'getById').mockReturnValue(assistant)
     mockBuiltinPlugins()
@@ -4825,7 +4826,12 @@ describe('Smart Auto skill discovery', () => {
           false,
           []
         )
-      expect((await resolve('Create an Excel compliance report')).tools?.skill_search).toBeDefined()
+      expect((await resolve('Create an Excel compliance report')).tools?.create_artifact).toBeDefined()
+      expect((await resolve('Create an Excel compliance report')).tools?.skill_search).toBeUndefined()
+      expect((await resolve('Research current policies and create an Excel report')).tools?.skill_search).toBeDefined()
+      expect((await resolve('Audit repository code')).tools?.skill_search).toBeDefined()
+      expect((await resolve('Hello')).tools?.create_artifact).toBeUndefined()
+      expect((await resolve('Create an Excel report', true)).tools?.create_artifact).toBeUndefined()
       expect((await resolve('Hello')).tools?.skill_search).toBeUndefined()
       expect((await resolve('Create an Excel report', true)).tools?.skill_search).toBeUndefined()
       preferenceGetMock.mockReturnValue(false)

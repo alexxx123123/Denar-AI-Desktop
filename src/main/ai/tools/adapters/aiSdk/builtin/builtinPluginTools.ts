@@ -15,6 +15,7 @@ import {
   computerUsePlugin,
   isPluginToolEnabled
 } from '@main/services/plugins/builtinAgentPlugins'
+import { NATIVE_ARTIFACT_TOOL } from '@shared/ai/nativeArtifact'
 
 // Keep executable adapters out of catalog imports. Each request still evaluates the entry's applies predicate.
 const factories = {
@@ -80,4 +81,8 @@ export function bindSkillChatTool(
   available: () => boolean
 ) {
   return bindBuiltinChatTool('extensions', policy, name, candidate, available, name === 'skill_install')
+}
+
+export function bindNativeArtifactChatTool(candidate: ToolEntry['tool'], available: () => boolean) {
+  return bindBuiltinChatTool('files', NATIVE_ARTIFACT_TOOL, NATIVE_ARTIFACT_TOOL, candidate, available)
 }

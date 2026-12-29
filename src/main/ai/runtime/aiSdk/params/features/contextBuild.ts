@@ -104,7 +104,9 @@ export function buildContextOptions(scope: RequestScope): ContextMiddlewareOptio
 
     truncate: {
       threshold: resolveInFlightTruncateThreshold(
-        settings.truncateThreshold,
+        scope.canOffloadToolOutputs && scope.registry.getAll().some((entry) => entry.name === 'fs_read')
+          ? Math.min(settings.truncateThreshold, 6000)
+          : settings.truncateThreshold,
         scope.model.contextWindow,
         resolveRequestedMaxOutputTokens(
           scope.request.callOverrides?.maxOutputTokens,

@@ -20,6 +20,7 @@ export interface ToolOutputCodec extends EntityToolOutputCodec {
  */
 export interface ToolApplyScope {
   readonly assistant?: Assistant
+  readonly artifactEnabled?: boolean
   readonly skillWorkflowEnabled?: boolean
   readonly browserEnabled?: boolean
   readonly computerUseEnabled?: boolean

@@ -3,6 +3,7 @@ import type { Model } from '@shared/data/types/model'
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 
 import { isAutomaticMemoryStatement, isStandaloneMemoryCommand, memoryRecallFields } from './denarMemory'
+import { wantsNativeArtifact } from './nativeArtifact'
 
 export type SmartTask = 'greeting' | 'simple' | 'complex' | 'recovery' | 'general'
 
@@ -364,6 +365,7 @@ export function classifySmartTask(parts: readonly { type: string; text?: string 
     return 'simple'
   if (isStandaloneArithmetic(parts) || isStandaloneWeather(parts) || isStandaloneDraft(parts)) return 'simple'
   if (isConversationRecall(parts)) return 'simple'
+  if (wantsNativeArtifact(text)) return 'complex'
   if (isTextComparisonFollowup(parts)) return 'complex'
   if (/\b(?:previous|again|still broken|regression|debug|fix (?:it|the error)|review.*(?:bug|function))\b/i.test(text))
     return 'recovery'

@@ -219,6 +219,14 @@ describe('buildContextOptions — storage routing', () => {
     expect(getByIdMock).not.toHaveBeenCalled()
   })
 
+  it('compacts anchored active tool output early only when read-back is offered', () => {
+    const withReadback = buildContextOptions(makeScope({ entries: [{ name: 'fs_read', truncatable: false }] }))!
+    const withoutReadback = buildContextOptions(makeScope({ entries: [] }))!
+    expect(withReadback.truncate?.threshold).toBe(6000)
+    expect(withoutReadback.truncate?.threshold).toBeGreaterThan(6000)
+    expect(withReadback.truncate?.storage).toBeDefined()
+  })
+
   it('non-anchored oversized results still truncate inline (no files, no marker path)', async () => {
     const out = await runTransform(makePrompt('mcp__srv__dump', BIG), makeScope({ canOffloadToolOutputs: false }))
     const { value } = toolOutput(out)

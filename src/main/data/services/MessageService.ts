@@ -8,7 +8,7 @@
  * - Cascade delete and reparenting
  */
 
-import { isToolUIPart } from 'ai'
+import { getToolName, isToolUIPart } from 'ai'
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm'
 
 import { application } from '@application'
@@ -20,6 +20,7 @@ import { topicTable } from '@data/db/schemas/topic'
 import type { DbOrTx } from '@data/db/types'
 import { loggerService } from '@logger'
 import { buildSearchSnippet } from '@main/utils/searchSnippet'
+import { NATIVE_ARTIFACT_TOOL, nativeArtifactResultSchema } from '@shared/ai/nativeArtifact'
 import { collectToolOutputMediaRefIds } from '@shared/ai/toolMediaRef'
 import { applyApprovalDecisions, type ApprovalDecision, blobRefsOf, isPersistedToolOutput } from '@shared/ai/transport'
 import { DataApiErrorFactory } from '@shared/data/api/errors'
@@ -239,6 +240,10 @@ function extractChatMessageFileRefs(
     if (part.type === 'file') {
       add(readCherryMeta(part)?.fileEntryId, 'attachment')
     } else if (isToolUIPart(part) && part.state === 'output-available') {
+      if (getToolName(part) === NATIVE_ARTIFACT_TOOL) {
+        const parsed = nativeArtifactResultSchema.safeParse(part.output)
+        if (parsed.success) add(parsed.data.id, 'tool_output')
+      }
       if (isPersistedToolOutput(part.output)) {
         for (const blob of blobRefsOf(part.output.$persistedToolOutput)) add(blob.fileEntryId, 'tool_output')
       } else {

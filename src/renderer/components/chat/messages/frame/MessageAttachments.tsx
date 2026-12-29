@@ -1,4 +1,4 @@
-import { ExternalLink } from 'lucide-react'
+import { Download, ExternalLink } from 'lucide-react'
 import type { FC, MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -6,6 +6,7 @@ import { Button, CircularProgress } from '@cherrystudio/ui'
 import { cn } from '@cherrystudio/ui/lib/utils'
 import { useQuery } from '@data/hooks/useDataApi'
 import { FileIcon } from '@renderer/components/icons/FileIcon'
+import { ipcApi } from '@renderer/ipc'
 import { popup } from '@renderer/services/popup'
 import type { InputFilePreview } from '@renderer/types/inputFilePreview'
 import type { FileHandle } from '@shared/data/types/file'
@@ -19,11 +20,12 @@ interface Props {
   inputFilePreview?: InputFilePreview
   name: string
   ext: string
+  downloadable?: boolean
   createdAt?: string
   transfer?: { state: 'uploading' | 'ready' | 'error'; percent: number }
 }
 
-const MessageAttachments: FC<Props> = ({ handle, inputFilePreview, name, ext, createdAt, transfer }) => {
+const MessageAttachments: FC<Props> = ({ handle, inputFilePreview, name, ext, createdAt, transfer, downloadable }) => {
   const { t } = useTranslation()
   const actions = useOptionalMessageListActions()
   const messageUi = useOptionalMessageListUi()
@@ -59,6 +61,18 @@ const MessageAttachments: FC<Props> = ({ handle, inputFilePreview, name, ext, cr
     })
   }
 
+  const handleDownload = async () => {
+    if (!handle) return
+    try {
+      const { content } = await ipcApi.request('file.read', { handle, options: { mode: 'full', encoding: 'binary' } })
+      const suffix = displayExt.replace(/^\./, '')
+      const filename =
+        suffix && !fileName.toLowerCase().endsWith('.' + suffix.toLowerCase()) ? fileName + '.' + suffix : fileName
+      await window.api.file.save(filename, content)
+    } catch {
+      void popup.error({ content: t('common.save_failed'), centered: true })
+    }
+  }
   const handlePreview = (event: MouseEvent<HTMLButtonElement>) => {
     if (previewInputFile && inputFilePreview) {
       void previewInputFile({ ...inputFilePreview, displayName: fileName })
@@ -103,6 +117,16 @@ const MessageAttachments: FC<Props> = ({ handle, inputFilePreview, name, ext, cr
             </span>
           </span>
         </Button>
+        {downloadable && handle && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            title={t('common.download')}
+            aria-label={t('common.download')}
+            onClick={() => void handleDownload()}>
+            <Download className="size-4" />
+          </Button>
+        )}
         {transfer ? (
           <div className="flex shrink-0 items-center gap-2 pr-3" role="status">
             <span className="text-muted-foreground text-xs">

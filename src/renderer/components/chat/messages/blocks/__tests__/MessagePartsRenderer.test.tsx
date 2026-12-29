@@ -2122,6 +2122,20 @@ describe('MessagePartsRenderer', () => {
       expect(attachmentNames).not.toContain('retired.bin')
     })
 
+    it('shows a native artifact outside collapsed tool history, deduplicated by file id', () => {
+      const output = { id: '019606a0-0000-7000-8000-0000000000ff', name: 'report.xlsx', format: 'xlsx', size: 1234 }
+      renderParts(
+        [
+          { ...toolPart('artifact1', 'output-available', 'create_artifact'), output },
+          { ...toolPart('artifact2', 'output-available', 'create_artifact'), output },
+          { ...toolPart('error', 'output-available', 'create_artifact'), output: { error: 'failed' } }
+        ] as CherryMessagePart[],
+        msg({ role: 'assistant' })
+      )
+      expect(screen.getAllByTestId('mock-attachments')).toHaveLength(1)
+      expect(screen.getByTestId('mock-attachments')).toHaveAttribute('data-file-name', 'report.xlsx')
+    })
+
     it('preserves original file identity when moving a managed attachment outside the bubble', () => {
       const { files } = getHoistedAttachments(
         [

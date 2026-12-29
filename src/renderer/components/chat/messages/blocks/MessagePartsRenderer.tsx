@@ -11,7 +11,7 @@
  * - Consecutive tool-* / dynamic-tool parts → nested ToolBlockGroup row
  * - data-video parts with same filePath → video block row
  */
-import { isDataUIPart, isFileUIPart, isToolUIPart } from 'ai'
+import { getToolName, isDataUIPart, isFileUIPart, isToolUIPart } from 'ai'
 import { maxBy } from 'es-toolkit'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import React, { useCallback, useMemo } from 'react'
@@ -50,6 +50,7 @@ import {
   convertReferencesToCitations
 } from '@renderer/utils/partsToBlocks'
 import type { CompactionAnchorData } from '@shared/ai/compaction'
+import { NATIVE_ARTIFACT_TOOL, nativeArtifactResultSchema } from '@shared/ai/nativeArtifact'
 import type { FileHandle } from '@shared/data/types/file'
 import type { CherryMessagePart, ContentReference, ReasoningUIPart } from '@shared/data/types/message'
 import {
@@ -58,7 +59,7 @@ import {
   type ComposerMessageToken
 } from '@shared/data/types/uiParts'
 import { AbsoluteFilePathSchema, type FileUrlString } from '@shared/types/file'
-import { fileUrlToPath } from '@shared/utils/file'
+import { createFileEntryHandle, fileUrlToPath } from '@shared/utils/file'
 
 import MessageAttachments from '../frame/MessageAttachments'
 import ChatMarkdown, { type InlineHtmlPreviewMode } from '../markdown/ChatMarkdown'
@@ -2461,6 +2462,19 @@ const MessagePartsRenderer: React.FC<Props> = ({ message, hoistAttachments }) =>
         : messageParts,
     [isActiveTurnProcessing, messageParts]
   )
+  // Addressed live rows intentionally avoid traversing settled parts on every token.
+  // Present the downloadable cards once the turn settles, using the materialized history.
+  const artifacts = useMemo(() => {
+    const outputs = new Map<string, ReturnType<typeof nativeArtifactResultSchema.parse>>()
+    if (isActiveTurnProcessing || message.role !== 'assistant') return outputs
+    for (const part of currentParts) {
+      if (isToolUIPart(part) && getToolName(part) === NATIVE_ARTIFACT_TOOL && part.state === 'output-available') {
+        const parsed = nativeArtifactResultSchema.safeParse(part.output)
+        if (parsed.success) outputs.set(parsed.data.id, parsed.data)
+      }
+    }
+    return outputs
+  }, [currentParts, isActiveTurnProcessing, message.role])
   return (
     <ProjectionPartContext value={isActiveTurnProcessing ? reader : undefined}>
       <MessagePartsRendererContent
@@ -2475,6 +2489,17 @@ const MessagePartsRenderer: React.FC<Props> = ({ message, hoistAttachments }) =>
         auxiliary={layout && auxiliary}
         priorCitationParts={priorCitationParts}
       />
+      {message.role === 'assistant' &&
+        [...artifacts.values()].map((artifact) => (
+          <MessageAttachments
+            key={artifact.id}
+            downloadable
+            handle={createFileEntryHandle(artifact.id)}
+            name={artifact.name}
+            ext={'.' + artifact.format}
+            createdAt={message.createdAt}
+          />
+        ))}
     </ProjectionPartContext>
   )
 }
