@@ -57,6 +57,36 @@ describe('assembleSystemPrompt', () => {
     expect(await assembleSystemPrompt({ assistant, model })).not.toContain('Report only verified actions')
   })
 
+  it('requests public progress only for tool-dependent work with progress enabled', async () => {
+    const assistant = makeAssistant({ prompt: 'base' })
+    const marker = 'occasional factual progress updates between tool calls'
+    expect(await assembleSystemPrompt({ assistant, model, reportTaskOutcome: true, showWorkProgress: true })).toContain(
+      marker
+    )
+    expect(
+      await assembleSystemPrompt({ assistant, model, reportTaskOutcome: true, showWorkProgress: false })
+    ).not.toContain(marker)
+    expect(await assembleSystemPrompt({ assistant, model, showWorkProgress: true })).not.toContain(marker)
+    expect(
+      await assembleSystemPrompt({
+        assistant,
+        model,
+        reportTaskOutcome: true,
+        showWorkProgress: true,
+        standaloneWeather: true
+      })
+    ).not.toContain(marker)
+    expect(
+      await assembleSystemPrompt({
+        assistant,
+        model,
+        reportTaskOutcome: true,
+        showWorkProgress: true,
+        draftPresentation: true
+      })
+    ).not.toContain(marker)
+  })
+
   it('returns just the assistant prompt when no tool_search is present, regardless of mcpMode', async () => {
     const out = await assembleSystemPrompt({
       assistant: makeAssistant({ prompt: 'base', settings: { ...makeAssistant().settings, mcpMode: 'auto' } }),

@@ -485,6 +485,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
                     ?.parts.find((part) => part.type === 'text')?.text ?? ''
                 ))
             ),
+            showWorkProgress: application.get('PreferenceService').get('chat.message.keep_intermediate_text') === true,
             draftPresentation: request.draftPresentation,
             compactInlineUi: request.compactInlineUi,
             smartPublicLookup: request.smartPublicLookup,

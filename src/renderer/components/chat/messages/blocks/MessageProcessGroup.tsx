@@ -144,6 +144,11 @@ function ProcessHeader({ digest, expanded, props }: { digest: ToolGroupDigest; e
     }
     detail =
       digest.runningCount > 1 ? t('message.tools.groupHeader', { count: digest.runningCount }) : t(actions[bucket])
+  } else if (!expanded && !active && digest.total > 0 && !waiting && !props.waitingForInput) {
+    detail =
+      digest.total === 1
+        ? digest.lastCompletedItem?.view.identity.displayName
+        : t('message.tools.groupHeader', { count: digest.total })
   }
   return (
     <span

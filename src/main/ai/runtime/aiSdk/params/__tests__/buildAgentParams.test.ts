@@ -5000,6 +5000,32 @@ describe('assistant automation tool selection', () => {
     ]).not.toContain('automation_repl')
   })
 
+  it('keeps model progress guidance tied to the saved preference and actual tool availability', async () => {
+    resolveProviderAiSdkConfigMock.mockResolvedValue({
+      config: { providerId: 'openai-compatible', providerSettings: {} },
+      credentialReceipt: { attribution: 'unknown' }
+    })
+    let progress = true
+    preferenceGetMock.mockImplementation((key) => {
+      if (key === 'app.browser.agent_control.enabled') return true
+      if (key === 'chat.message.keep_intermediate_text') return progress
+      return undefined
+    })
+    const build = (disableTools = false) =>
+      buildAgentParams({
+        request: { conversation: CONVERSATION, disableTools },
+        assistant: makeAssistant({ prompt: 'base' }),
+        signal: undefined,
+        provider: makeProvider(),
+        model: makeModel({ capabilities: [MODEL_CAPABILITY.FUNCTION_CALL] })
+      })
+    const marker = 'occasional factual progress updates between tool calls'
+    expect((await build()).system).toContain(marker)
+    expect((await build(true)).system).not.toContain(marker)
+    progress = false
+    expect((await build()).system).not.toContain(marker)
+  })
+
   const setAccess = (browser: boolean, computer: boolean) => {
     preferenceGetMock.mockImplementation((key) => {
       if (key === 'app.browser.agent_control.enabled') return browser

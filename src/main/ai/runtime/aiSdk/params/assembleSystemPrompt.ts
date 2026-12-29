@@ -32,6 +32,7 @@ export interface AssembleSystemPromptInput {
   smartPublicLookup?: boolean
   standaloneWeather?: boolean
   reportTaskOutcome?: boolean
+  showWorkProgress?: boolean
   /** Injectable clock for deterministic tests. */
   now?: Date
 }
@@ -83,6 +84,10 @@ export async function assembleSystemPrompt(input: AssembleSystemPromptInput): Pr
   if (input.reportTaskOutcome)
     sections.push(
       'Report only verified actions as completed. If a tool fails, access is missing, or work is partial, state what succeeded, what blocked completion, and the next safe step. Never imply success without evidence.'
+    )
+  if (input.reportTaskOutcome && input.showWorkProgress && !input.draftPresentation && !input.standaloneWeather)
+    sections.push(
+      'For substantial multi-step tool work, give a short public plan before starting, then occasional factual progress updates between tool calls when you have a meaningful result or blocker. Use normal assistant text, not private reasoning. Keep updates brief, never invent activity, and finish with the actual result. Skip progress narration for quick lookups and simple answers.'
     )
   if (input.mcpInstructions) sections.push(input.mcpInstructions)
   if (input.draftPresentation)

@@ -12,6 +12,7 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, string>) => {
       if (key === 'message.processing') return 'Processing...'
+      if (key === 'message.tools.groupHeader') return `${options?.count} tool calls`
       if (key === 'message.tools.placeholder.elapsed.seconds') return `${options?.seconds ?? '0'} seconds`
       return key
     }
@@ -122,6 +123,9 @@ describe('MessageProcessGroup', () => {
     expect(screen.getByTestId('process-header')).not.toHaveTextContent('message.tools.labels.readFile')
     rerender(group('completed', [read]))
     expect(screen.getByTestId('process-header')).not.toHaveTextContent('message.tools.labels.readFile')
+    expect(screen.getByTestId('process-header')).toHaveTextContent('Read')
+    rerender(group('completed', [read, { ...read, id: 'read-2' }]))
+    expect(screen.getByTestId('process-header')).toHaveTextContent('2 tool calls')
   })
 
   it('excludes overlapping approval waits from the completed processing time', () => {
