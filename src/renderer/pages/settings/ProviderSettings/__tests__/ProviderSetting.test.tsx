@@ -22,6 +22,8 @@ vi.mock('../hooks/providerSetting/useProviderApiKey', () => ({
   useProviderApiKey: (...args: any[]) => useProviderApiKeyMock(...args)
 }))
 
+vi.mock('../components/ProviderBenchmark', () => ({ default: () => null }))
+
 vi.mock('../components/ProviderHeader', () => ({
   default: ({ providerId }: any) => <div>{`provider-header-${providerId}`}</div>
 }))

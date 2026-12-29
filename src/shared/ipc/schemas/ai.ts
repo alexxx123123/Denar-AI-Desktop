@@ -10,6 +10,12 @@ import type { AgentDelegationSnapshot } from '@shared/ai/agentSessionDelivery'
 import type { ClaudeCodeBinaryStatus } from '@shared/ai/claudeCodeBinary'
 import type { ComposerFollowupQueueItem } from '@shared/ai/composerFollowups'
 import {
+  benchmarkCustomSchema,
+  benchmarkEffortSchema,
+  benchmarkModeSchema,
+  type BenchmarkObservation
+} from '@shared/ai/denarBenchmark'
+import {
   LocalAgentAccountSchema,
   LocalAgentConfigurationSchema,
   LocalAgentLaunchSettingsSchema,
@@ -450,6 +456,17 @@ export const aiRequestSchemas = {
       models: z.array(ModelSchema.partial()),
       skippedModels: z.array(z.string()).optional()
     })
+  }),
+  'ai.provider.benchmark.probe': defineRoute({
+    input: z.strictObject({
+      requestId: z.uuid(),
+      modelId: UniqueModelIdSchema,
+      effort: benchmarkEffortSchema,
+      mode: benchmarkModeSchema,
+      caseId: z.string().max(80),
+      custom: benchmarkCustomSchema.optional()
+    }),
+    output: z.custom<BenchmarkObservation>()
   }),
   'ai.provider.model.check': defineRoute({
     input: z.strictObject({

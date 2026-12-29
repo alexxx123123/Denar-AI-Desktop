@@ -421,6 +421,8 @@ export interface AiGenerateRequest extends AiChatRequest {
 
 /** Result of non-streaming text generation. */
 export interface AiGenerateResult {
+  callerToolCalls?: { name: string; input: unknown }[]
+  callerResponseModelId?: string
   text: string
   usage?: LanguageModelUsage
   finishReason: FinishReason

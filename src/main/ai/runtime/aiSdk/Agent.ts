@@ -199,7 +199,14 @@ export class Agent<T extends AppProviderKey = AppProviderKey> {
     mode: 'generate' | 'stream' = 'generate',
     /** Stream mode only: each text delta as it arrives, before the result resolves. */
     onTextDelta?: (delta: string) => void
-  ): Promise<{ text: string; usage: LanguageModelUsage; finishReason: FinishReason; rawFinishReason?: string }> {
+  ): Promise<{
+    text: string
+    usage: LanguageModelUsage
+    finishReason: FinishReason
+    rawFinishReason?: string
+    callerToolCalls?: { name: string; input: unknown }[]
+    callerResponseModelId?: string
+  }> {
     const hooks = this.composedHooks()
     try {
       await safeCall('onStart', hooks.onStart)
@@ -261,6 +268,16 @@ export class Agent<T extends AppProviderKey = AppProviderKey> {
         text: result.text,
         usage: result.usage,
         finishReason: result.finishReason,
+        ...(this.params.contextOwner === 'caller' && typeof result.steps?.[0]?.response?.modelId === 'string'
+          ? { callerResponseModelId: result.steps[0].response.modelId }
+          : {}),
+        ...(this.params.contextOwner === 'caller' && result.steps?.some((step) => step.toolCalls?.length)
+          ? {
+              callerToolCalls: result.steps.flatMap((step) =>
+                step.toolCalls.map((call) => ({ name: call.toolName, input: call.input }))
+              )
+            }
+          : {}),
         ...(result.rawFinishReason === undefined ? {} : { rawFinishReason: result.rawFinishReason })
       }
     } catch (err) {

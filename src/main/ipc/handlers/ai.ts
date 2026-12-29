@@ -19,6 +19,7 @@ import { createBuiltinSupportSession } from '@main/ai/agents/createBuiltinSuppor
 import { childTimelines } from '@main/ai/agentSession/childTimelines'
 import { readToolResult } from '@main/ai/messages/toolResultRead'
 import { generateProfileStarters } from '@main/ai/profileStarters'
+import { runBenchmarkProbe } from '@main/ai/provider/benchmarkProbe'
 import { AgentSessionForkError } from '@main/ai/runtime/fork'
 import { checkLocalAgent, listLocalAgentModels, readLocalAgentAccount } from '@main/ai/runtime/LocalRuntimeDriver'
 import { AiStreamAdmissionError, type MainDispatchRequest } from '@main/ai/streamManager'
@@ -255,6 +256,7 @@ export const aiHandlers: IpcHandlersFor<typeof aiRequestSchemas> = {
   // ── Provider model catalog & reachability probe. ──
   'ai.provider.model.list': (request) =>
     exposeAiError('ai.provider.model.list', () => application.get('AiService').listModels(request)),
+  'ai.provider.benchmark.probe': (request) => runBenchmarkProbe(application.get('AiService'), request),
   'ai.provider.model.check': (request) =>
     exposeAiError('ai.provider.model.check', () => application.get('AiService').checkModel(request)),
 

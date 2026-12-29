@@ -6,6 +6,7 @@ import { useTheme } from '@renderer/hooks/useTheme'
 import { cn } from '@renderer/utils/style'
 import { isLoginBasedProvider } from '@shared/utils/provider'
 
+import ProviderBenchmark from './components/ProviderBenchmark'
 import ProviderHeader from './components/ProviderHeader'
 import AuthenticationSection from './ConnectionSettings/AuthenticationSection'
 import type { ProviderApiSetupInitialStep } from './ConnectionSettings/ProviderApiSetupDialog'
@@ -57,6 +58,7 @@ function ProviderSettingSections({
             onOpenApiSetup={() => openApiSetup('api-key')}
             onContinueApiSetup={() => openApiSetup('models')}
           />
+          <ProviderBenchmark key={providerId} providerId={providerId} />
           <div className="flex shrink-0 flex-col">
             <ModelList
               scrollElement={scrollElement}

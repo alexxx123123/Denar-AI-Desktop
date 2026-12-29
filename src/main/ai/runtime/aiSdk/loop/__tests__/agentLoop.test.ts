@@ -26,7 +26,10 @@ const TEST_USAGE = {
 
 vi.mock('@cherrystudio/ai-core', async (importOriginal) => ({
   ...(await importOriginal<typeof AiCore>()),
-  createExecutor: async () => ({ streamText: (await mockCreateAgent()).stream }),
+  createExecutor: async () => {
+    const agent = await mockCreateAgent()
+    return { streamText: agent.stream, generateText: agent.generate }
+  },
   createAgent: (...args: unknown[]) => mockCreateAgent(...args)
 }))
 
@@ -478,6 +481,31 @@ describe('Agent', () => {
       }
     }
   )
+
+  it('returns caller-owned tool-call evidence and reported model without executing tools', async () => {
+    const execute = vi.fn()
+    const generate = vi.fn().mockResolvedValue({
+      text: '',
+      usage: TEST_USAGE,
+      finishReason: 'tool-calls',
+      steps: [
+        {
+          response: { modelId: 'reported-model' },
+          toolCalls: [{ toolName: 'benchmark_lookup', input: { item: 'alpha' } }]
+        }
+      ]
+    })
+    mockCreateAgent.mockResolvedValue({ generate })
+    const agent = await makeAgent({
+      contextOwner: 'caller',
+      tools: { benchmark_lookup: tool({ inputSchema: z.object({ item: z.string() }), execute }) }
+    })
+    const result = await agent.generate({ prompt: 'call benchmark_lookup' })
+    expect(result.callerToolCalls).toEqual([{ name: 'benchmark_lookup', input: { item: 'alpha' } }])
+    expect(result.callerResponseModelId).toBe('reported-model')
+    expect(generate.mock.calls[0][0].tools.benchmark_lookup.execute).toBeUndefined()
+    expect(execute).not.toHaveBeenCalled()
+  })
 
   it('forwards length to the caller that owns the loop', async () => {
     const finish = { type: 'finish', finishReason: 'length' } as const
