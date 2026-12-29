@@ -3,16 +3,7 @@ import { type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { relayOriginSchema } from '@cherrystudio/remote-protocol'
-import {
-  Button,
-  ControlRow,
-  Field,
-  FieldError,
-  FieldLabel,
-  Input,
-  RadioGroup,
-  RadioGroupItem
-} from '@cherrystudio/ui'
+import { Button, ControlRow, Field, FieldError, FieldLabel, Input, RadioGroup, RadioGroupItem } from '@cherrystudio/ui'
 import { useSharedCacheValue } from '@data/hooks/useCache'
 import { SettingTitleExternalLink } from '@renderer/components/SettingsPrimitives'
 
@@ -60,7 +51,8 @@ export function RemoteRelaySettings({
   const [isInvalid, setIsInvalid] = useState(false)
   const address = draft ?? origin ?? ''
   const isSavedAddress = !!origin && address.trim() === origin
-  const status = enabled && runtime && runtime !== 'disabled' && runtime !== 'sign_in_required' ? runtime : 'disconnected'
+  const status =
+    enabled && runtime && runtime !== 'disabled' && runtime !== 'sign_in_required' ? runtime : 'disconnected'
 
   const saveCustomAddress = async () => {
     if (!address.trim() && origin) {
@@ -120,22 +112,22 @@ export function RemoteRelaySettings({
 
   return (
     <div className="flex flex-col gap-4">
-        <fieldset className="space-y-1.5">
-          <legend className="text-sm font-medium">{t('deviceConnections.setup.path')}</legend>
-          <RadioGroup
-            className="flex flex-wrap gap-x-5"
-            value={path}
-            aria-label={t('deviceConnections.setup.path')}
-            onValueChange={(value) => {
-              if (value === 'lan' || value === 'relay') onCustomPath(value)
-            }}>
-            {(['lan', 'relay'] as const).map((value) => (
-              <ControlRow key={value} control={<RadioGroupItem value={value} />}>
-                {t(value === 'lan' ? 'deviceConnections.lan.title' : 'deviceConnections.setup.self_hosted')}
-              </ControlRow>
-            ))}
-          </RadioGroup>
-        </fieldset>
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">{t('deviceConnections.setup.path')}</legend>
+        <RadioGroup
+          className="flex flex-wrap gap-x-5"
+          value={path}
+          aria-label={t('deviceConnections.setup.path')}
+          onValueChange={(value) => {
+            if (value === 'lan' || value === 'relay') onCustomPath(value)
+          }}>
+          {(['lan', 'relay'] as const).map((value) => (
+            <ControlRow key={value} control={<RadioGroupItem value={value} />}>
+              {t(value === 'lan' ? 'deviceConnections.lan.title' : 'deviceConnections.setup.self_hosted')}
+            </ControlRow>
+          ))}
+        </RadioGroup>
+      </fieldset>
       {path === 'relay' && (
         <form
           id={formId}

@@ -182,12 +182,7 @@ export const DeviceConnectionsPanel: FC<{ resetScrollOnPairing?: boolean }> = ({
   const isPathReady =
     path === 'lan'
       ? isDirectReady
-      : !!(
-          isRelayEnabled &&
-          relay?.status === 'connected' &&
-          readyRelay &&
-          readyRelay.origin === origin
-        )
+      : !!(isRelayEnabled && relay?.status === 'connected' && readyRelay && readyRelay.origin === origin)
   const isRelayAddressSaved = !!origin && (relayDraft ?? origin).trim() === origin
   const [scanKey, setScanKey] = useState<string>()
   const [preferredQrChannel, setPreferredQrChannel] = useState<'relay' | 'lan'>('relay')
@@ -379,8 +374,7 @@ export const DeviceConnectionsPanel: FC<{ resetScrollOnPairing?: boolean }> = ({
 
   const canBeginScan = isOnboardingComplete
     ? isRelayReady || isLanReady
-    : isPathReady &&
-      (path === 'lan' ? !isEditingEndpoint && hasSelectedAddress : isRelayAddressSaved)
+    : isPathReady && (path === 'lan' ? !isEditingEndpoint && hasSelectedAddress : isRelayAddressSaved)
   const isSelectedAddressAvailable =
     activePath !== 'lan' ||
     !!invitation?.advertisedEndpoint ||

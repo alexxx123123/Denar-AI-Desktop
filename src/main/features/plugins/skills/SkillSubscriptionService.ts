@@ -77,15 +77,13 @@ export class SkillSubscriptionService extends BaseService {
         )
         await this.mutations.runExclusive(() => {
           signal.throwIfAborted()
-          application
-            .get('CacheService')
-            .setPersist(CACHE_KEY, {
-              ...this.catalogs(),
-              [id]: {
-                ...snapshot,
-                items: snapshot.items.map((item) => ({ ...item, longDescription: { en: '', zh: null } }))
-              }
-            })
+          application.get('CacheService').setPersist(CACHE_KEY, {
+            ...this.catalogs(),
+            [id]: {
+              ...snapshot,
+              items: snapshot.items.map((item) => ({ ...item, longDescription: { en: '', zh: null } }))
+            }
+          })
         })
       })
     )

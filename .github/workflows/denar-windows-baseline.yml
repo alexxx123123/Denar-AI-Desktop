@@ -7,6 +7,9 @@ on:
       - "src/**"
       - "resources/denar-updater/**"
       - "scripts/release/denar-portable-update*.mjs"
+      - "scripts/release/denar-publish-release*.mjs"
+      - "tests/helpers/db/**"
+      - "vitest.config.ts"
       - "scripts/release/denar-windows-runtime.ps1"
       - "scripts/release/denar-microsoft-signature.test.ps1"
       - "scripts/release/denar-native-check.test.cjs"
@@ -66,7 +69,7 @@ jobs:
             ~/AppData/Local/electron-builder/Cache
           key: denar-electron-Windows-x64-${{ hashFiles('pnpm-lock.yaml', '.node-version', 'package.json') }}
       - name: Test portable incremental updater
-        run: node --test scripts/release/denar-portable-update.test.mjs scripts/release/denar-native-check.test.cjs scripts/release/denar-cloud-config.test.mjs
+        run: node --test scripts/release/denar-portable-update.test.mjs scripts/release/denar-publish-release.test.mjs scripts/release/denar-native-check.test.cjs scripts/release/denar-cloud-config.test.mjs
       - name: Test Microsoft publisher verification (Windows PowerShell)
         shell: powershell
         run: ./scripts/release/denar-microsoft-signature.test.ps1
@@ -113,32 +116,33 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Runtime rebuild failed.' }
           }
           "Runtime cache hit: ${{ steps.runtime-cache.outputs.cache-hit }}" >> $env:GITHUB_STEP_SUMMARY
+      # Real file-backed SQLite cleanup can exceed the stock hook timeout on Windows CI.
       - name: Test Denar account isolation
-        run: pnpm test:main src/main/ipc/handlers/__tests__/cherryCloud.test.ts src/main/ipc/handlers/__tests__/cherryin.test.ts src/main/services/denar/__tests__/googleDrive.test.ts src/main/services/denar/__tests__/firebaseConnection.test.ts src/main/services/denar/__tests__/chatSync.test.ts src/main/services/denar/__tests__/branding.test.ts src/main/ai/memory/__tests__/sharedProfileMemory.test.ts src/main/ai/runtime/piDurable/denarLeanGreeting.test.ts src/main/ai/runtime/piDurable/PiTurnUsage.test.ts src/main/ai/streamManager/context/__tests__/denarSmartPolicy.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/toolLoopTermination.test.ts src/main/ai/runtime/aiSdk/params/__tests__/buildAgentParams.test.ts src/main/ai/runtime/aiSdk/params/__tests__/assembleSystemPrompt.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/GenUiTool.test.ts src/main/ai/streamManager/context/__tests__/PersistentChatContextProvider.test.ts src/main/ai/utils/__tests__/usageNormalize.test.ts src/main/ai/runtime/piDurable/durablePromptPreview.test.ts src/main/data/db/seeding/seeders/__tests__/DenarBuiltinBrandingSeeder.test.ts
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ipc/handlers/__tests__/cherryCloud.test.ts src/main/ipc/handlers/__tests__/cherryin.test.ts src/main/services/denar/__tests__/googleDrive.test.ts src/main/services/denar/__tests__/firebaseConnection.test.ts src/main/services/denar/__tests__/chatSync.test.ts src/main/services/denar/__tests__/branding.test.ts src/main/ai/memory/__tests__/sharedProfileMemory.test.ts src/main/ai/runtime/piDurable/denarLeanGreeting.test.ts src/main/ai/runtime/piDurable/PiTurnUsage.test.ts src/main/ai/streamManager/context/__tests__/denarSmartPolicy.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/toolLoopTermination.test.ts src/main/ai/runtime/aiSdk/params/__tests__/buildAgentParams.test.ts src/main/ai/runtime/aiSdk/params/__tests__/assembleSystemPrompt.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/GenUiTool.test.ts src/main/ai/streamManager/context/__tests__/PersistentChatContextProvider.test.ts src/main/ai/utils/__tests__/usageNormalize.test.ts src/main/ai/runtime/piDurable/durablePromptPreview.test.ts src/main/data/db/seeding/seeders/__tests__/DenarBuiltinBrandingSeeder.test.ts
       - name: Test database isolation with bounded Windows hook timeout
         run: pnpm test:main --maxWorkers=1 --hookTimeout=60000 src/main/data/services/__tests__/TopicService.test.ts src/main/data/services/__tests__/ModelService.test.ts
       - name: Test native Office and PDF generation and tool permissions
-        run: pnpm test:main src/main/ai/tools/artifacts/__tests__/nativeArtifact.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/NativeArtifactTool.test.ts src/main/ai/runtime/aiSdk/params/features/__tests__/contextBuild.test.ts
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/tools/artifacts/__tests__/nativeArtifact.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/NativeArtifactTool.test.ts src/main/ai/runtime/aiSdk/params/features/__tests__/contextBuild.test.ts
       - name: Test API benchmark verification and provider isolation
         run: |
           pnpm test:shared src/shared/ai/__tests__/denarBenchmark.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm test:main src/main/ai/provider/__tests__/benchmarkProbe.test.ts src/main/ipc/handlers/__tests__/ai.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/agentLoop.test.ts
+          pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/provider/__tests__/benchmarkProbe.test.ts src/main/ipc/handlers/__tests__/ai.test.ts src/main/ai/runtime/aiSdk/loop/__tests__/agentLoop.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:renderer src/renderer/pages/settings/ProviderSettings/__tests__/ProviderBenchmark.test.tsx src/renderer/pages/settings/ProviderSettings/__tests__/ProviderSetting.test.tsx
       - name: Test provider marketplace public sources and setup safety
         run: |
-          pnpm test:main src/main/services/denar/__tests__/providerMarketplace.test.ts
+          pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/services/denar/__tests__/providerMarketplace.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test:renderer src/renderer/pages/marketplace/__tests__/DenarProviderMarketplace.test.tsx src/renderer/pages/marketplace/__tests__/MarketplacePage.test.tsx
       - name: Test context budgets and browser compatibility
-        run: pnpm test:main src/main/ai/streamManager/context/__tests__/denarContextProjection.test.ts src/main/services/automation/__tests__/AutomationKernel.test.ts
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/streamManager/context/__tests__/denarContextProjection.test.ts src/main/services/automation/__tests__/AutomationKernel.test.ts
       - name: Test zero-inference dispatch and provider bypass
-        run: pnpm test:main src/main/ai/streamManager/context/__tests__/denarLocalArithmetic.test.ts src/main/ai/streamManager/__tests__/AiStreamManager.test.ts src/main/ai/tools/__tests__/webLookup.test.ts
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/streamManager/context/__tests__/denarLocalArithmetic.test.ts src/main/ai/streamManager/__tests__/AiStreamManager.test.ts src/main/ai/tools/__tests__/webLookup.test.ts
       - name: Test conversation mode and context display
         run: pnpm test:renderer src/renderer/components/Avatar/__tests__/denarAvatar.test.ts src/renderer/hooks/__tests__/useDenarGoogleAccount.test.tsx src/renderer/components/chat/DenarConversationMode.test.tsx src/renderer/components/chat/agent/__tests__/AgentContextUsageSummary.test.tsx src/renderer/components/composer/variants/__tests__/ChatComposer.test.tsx src/renderer/pages/home/Tabs/components/topics/__tests__/Topics.test.tsx src/renderer/components/__tests__/ModelSpeedControl.ui.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokenDetailsCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageTokens.test.tsx src/renderer/components/chat/messages/frame/__tests__/messagePerformance.test.ts src/renderer/components/chat/messages/frame/__tests__/denarResponseImage.test.ts src/renderer/components/chat/messages/markdown/__tests__/DenarDraftCard.test.tsx src/renderer/components/chat/messages/frame/__tests__/MessageMenuBar.editAffordance.test.tsx
       - name: Test Denar apps, tool selection and input diagnostics
-        run: pnpm test:main src/main/ai/mcp/__tests__/denarGitHubRepositories.test.ts src/main/ai/mcp/__tests__/McpCatalogService.test.ts src/main/data/services/__tests__/AiUsageRecordService.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/denarIntegrationCatalog.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/resolveAssistantMcpTools.test.ts src/main/ai/runtime/aiSdk/observers/__tests__/denarInputDiagnostics.test.ts src/main/ai/streamManager/listeners/__tests__/PersistenceListener.test.ts src/main/ai/mcp/oauth/__tests__/denarGitHubCredential.test.ts src/main/ai/mcp/oauth/__tests__/callback.test.ts src/main/ai/mcp/__tests__/failureFacts.test.ts src/main/ai/mcp/__tests__/McpRuntimeService.test.ts src/main/ai/mcp/connections/__tests__/ExternalMcpConnection.test.ts src/main/data/services/__tests__/McpServerService.test.ts
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/mcp/__tests__/denarGitHubRepositories.test.ts src/main/ai/mcp/__tests__/McpCatalogService.test.ts src/main/data/services/__tests__/AiUsageRecordService.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/denarIntegrationCatalog.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/resolveAssistantMcpTools.test.ts src/main/ai/runtime/aiSdk/observers/__tests__/denarInputDiagnostics.test.ts src/main/ai/streamManager/listeners/__tests__/PersistenceListener.test.ts src/main/ai/mcp/oauth/__tests__/denarGitHubCredential.test.ts src/main/ai/mcp/oauth/__tests__/callback.test.ts src/main/ai/mcp/__tests__/failureFacts.test.ts src/main/ai/mcp/__tests__/McpRuntimeService.test.ts src/main/ai/mcp/connections/__tests__/ExternalMcpConnection.test.ts src/main/data/services/__tests__/McpServerService.test.ts
       - name: Test Denar app directory and recovery
         run: pnpm test:renderer src/renderer/components/app/__tests__/DenarSidebar.test.tsx src/renderer/pages/marketplace/__tests__/DenarIntegrationDirectory.test.tsx src/renderer/pages/marketplace/__tests__/MarketplaceMcp.test.tsx src/renderer/components/chat/messages/blocks/__tests__/ErrorBlock.test.tsx
       - name: Test Denar Google welcome screen
@@ -151,7 +155,7 @@ jobs:
       - name: Test chart readability
         run: pnpm exec vitest run --project ui packages/ui/src/components/composites/chart/charts/__tests__/build-cartesian-option.test.ts
       - name: Test graceful update restart
-        run: pnpm test:main src/main/core/application/__tests__/Application.quitGuards.test.ts src/main/core/application/__tests__/Application.shutdown.test.ts src/main/services/denar/__tests__/prebuiltUpdate.test.ts
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/core/application/__tests__/Application.quitGuards.test.ts src/main/core/application/__tests__/Application.shutdown.test.ts src/main/services/denar/__tests__/prebuiltUpdate.test.ts
       - name: Type check and compile changed application
         # The application and utility bundles still need to be rebuilt with current source.
         # Package outputs above are reused only for an exact source/dependency cache key.
@@ -283,25 +287,28 @@ jobs:
           if (!(Test-Path $native)) { throw 'Packaged SQLite binary missing.' }
           $native | Get-FileHash -Algorithm SHA256 | Format-Table | Out-String >> $env:GITHUB_STEP_SUMMARY
           $exe | Get-FileHash -Algorithm SHA256 | Format-Table | Out-String >> $env:GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@v7
+      - name: Upload verified Windows application
+        id: windows-artifact
+        uses: actions/upload-artifact@v7
         with:
           name: denar-ai-v${{ env.DENAR_VERSION }}-windows-test-x64
           path: dist/win-unpacked/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
           compression-level: 1
 
-      - name: Publish verified portable update archive
+      - name: Publish verified portable update archive (or report verified artifact fallback)
         if: success()
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          DENAR_VERIFIED_ARTIFACT_ID: ${{ steps.windows-artifact.outputs.artifact-id }}
+          DENAR_VERIFIED_ARTIFACT_DIGEST: ${{ steps.windows-artifact.outputs.artifact-digest }}
         run: |
           $ErrorActionPreference = 'Stop'
           $archive = Join-Path $env:RUNNER_TEMP 'Denar-AI-Windows-x64.zip'
           if (!(Test-Path -LiteralPath $archive)) { throw 'Verified ZIP is missing.' }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $tag = "denar-build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           $manifest = Join-Path $env:RUNNER_TEMP 'Denar-AI-Windows-x64.manifest.json'
           $patch = Join-Path $env:RUNNER_TEMP 'Denar-AI-Windows-x64.patch.zip'
           $assets = @()
@@ -337,12 +344,5 @@ jobs:
             Write-Warning "Incremental packaging unavailable; publishing complete build only."
             $assets = @()
           }
-          gh release create $tag $archive --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Denar AI V$env:DENAR_VERSION Windows test build ($env:GITHUB_RUN_ID)" --notes "Verified unpacked Windows x64 build from denar-dev. No application installer required. Bundled signed Microsoft runtime and optional one-click repair. Incremental assets when beneficial." --prerelease
-          if ($LASTEXITCODE -ne 0) { throw 'Portable release upload failed.' }
-          if ($assets.Count -gt 0) {
-            try {
-              gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY
-              if ($LASTEXITCODE -ne 0) { throw 'Optional incremental upload failed.' }
-            } catch { Write-Warning 'Incremental upload incomplete; complete release remains available.' }
-          }
-          exit 0
+          node scripts/release/denar-publish-release.mjs $archive @assets
+          if ($LASTEXITCODE -ne 0) { throw 'Portable release verification failed.' }
