@@ -289,6 +289,24 @@ export function isIndependentPublicResearch(parts: readonly { type: string; text
   )
 }
 
+/** Only a self-contained, explicitly connected read request may shed historical tool transcripts. */
+export function isStandaloneRepositoryListing(parts: readonly { type: string; text?: string }[]): boolean {
+  const text = boundedText(parts)
+  if (!text || text.length > 200 || /[\r\n]/.test(text)) return false
+  const query = text.replace(/\s*[.!?]\s*(?:do not modify anything|do not make any changes|read only)[.!?]?$/i, '')
+  if (
+    /\b(?:local|previous|earlier|above|below|same|again|other|those|this|that|these|and|then|also|compare|create|update|delete|modify|write|edit|using|based|except|with|without|organization|org|private only)\b/i.test(
+      query
+    )
+  )
+    return false
+  return (
+    /^(?:(?:please )?use (?:my )?(?:connected )?github (?:plugin|connector) to )?(?:please )?(?:list|show)(?: me)? (?:all )?my (?:github )?(?:[\p{L}\d_-]+ ){0,5}(?:repos|repositories)[.!?]?$/iu.test(
+      query
+    ) && /\bgithub\b/i.test(query)
+  )
+}
+
 export type SmartContextMode =
   | 'standalone'
   | 'text-followup'
@@ -297,6 +315,7 @@ export type SmartContextMode =
   | 'independent-text'
   | 'previous-text'
   | 'public-research'
+  | 'connector-read'
 
 /** A pure-text route is independent of the model's chosen reasoning effort.
  * The caller must confirm the history projection before disabling tools. */
@@ -315,6 +334,7 @@ export function isTextOnlyContextMode(
 export function selectSmartContextMode(
   parts: readonly { type: string; text?: string }[]
 ): SmartContextMode | undefined {
+  if (isStandaloneRepositoryListing(parts)) return 'connector-read'
   if (isStandaloneArithmetic(parts) || isStandaloneDraft(parts) || isStandaloneWeather(parts)) return 'standalone'
   if (isTextComparisonFollowup(parts)) return 'text-followup'
   if (isConversationRecall(parts)) return 'recall'

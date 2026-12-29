@@ -289,3 +289,49 @@ it('retains rendered comparison data in an ordinary text follow-up without repla
   expect(JSON.stringify(rows)).toBe(before)
   expect(JSON.stringify(projected).length).toBeLessThan(before.length / 100)
 })
+
+describe('standalone connected reads', () => {
+  const latest = user('new', 'Use my connected GitHub plugin to list my Denar AI repositories. Do not modify anything.')
+  const audit: CompactionRow = {
+    id: 'audit',
+    role: 'assistant',
+    parts: [
+      { type: 'text', text: 'I checked the repository.' },
+      {
+        type: 'dynamic-tool',
+        toolName: 'mcp__github__readFile',
+        state: 'output-available',
+        output: 'source code from audit '.repeat(12_000)
+      },
+      { type: 'text', text: 'The audit passed. No files modified.' }
+    ]
+  }
+  it('keeps prior directives and all visible answers without resending enormous completed tool output', () => {
+    const rows = [user('u1', 'Always respond in English. Audit my code.'), audit, latest]
+    const before = JSON.stringify(rows)
+    expect(contextualSmartMode(latest.parts, rows.slice(0, -1))).toBe('connector-read')
+    const projected = projectSmartHistory(rows, 'connector-read')
+    expect(projected).toEqual([rows[0], { ...audit, parts: [audit.parts[0], audit.parts[2]] }, latest])
+    expect(JSON.stringify(projected).length).toBeLessThan(before.length / 100)
+    expect(JSON.stringify(rows)).toBe(before)
+  })
+  it.each([
+    'List my local GitHub repositories.',
+    'List my GitHub repositories and delete the old ones.',
+    'List my previous GitHub repositories.',
+    'List my GitHub repositories based on the earlier report.',
+    'Are you sure?'
+  ])('does not omit evidence for ambiguous or compound request %s', (prompt) => {
+    expect(contextualSmartMode(user('x', prompt).parts, [audit])).not.toBe('connector-read')
+  })
+  it('retains full history for unresolved approvals, attachments, UI-only answers and compacted history', () => {
+    for (const row of [
+      { ...audit, parts: [{ ...audit.parts[1], state: 'approval-requested' }, audit.parts[2]] },
+      { ...audit, parts: [audit.parts[1]] },
+      { ...audit, parts: [{ ...audit.parts[1], toolName: 'render_ui' }, audit.parts[2]] },
+      { ...audit, compactionSummary: 'Earlier context' },
+      { ...user('file', 'attachment'), parts: [{ type: 'file' }] }
+    ])
+      expect(projectSmartHistory([row, latest], 'connector-read')).toBeUndefined()
+  })
+})

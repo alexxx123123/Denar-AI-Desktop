@@ -22,3 +22,13 @@ export function resolveInputRoom(contextWindow: number, reservation: number | un
   // non-positive budget, which reads as "compact everything, forever".
   return Math.max(contextWindow - reservation, Math.floor(contextWindow * MIN_INPUT_ROOM_RATIO))
 }
+
+/** Smart Auto's default long-chat cost ceiling, not a model context limit. Explicit thresholds win. */
+export function resolveHistoryCompactionTrigger(
+  inputRoom: number,
+  thresholdPercent: number,
+  smartAutoDefault: boolean
+): number {
+  const windowTrigger = Math.floor((inputRoom * thresholdPercent) / 100)
+  return smartAutoDefault && thresholdPercent === 80 ? Math.min(windowTrigger, 48_000) : windowTrigger
+}

@@ -47,7 +47,7 @@ import { getKnowledgeBaseIdsFromParts, hasClearContextPart } from '@shared/data/
 import { applyMaxMessagesWindow } from '@shared/utils/contextSettings'
 
 import { resolveMinContextWindow } from '../../contextBuild/resolveContextWindow'
-import { resolveInputRoom } from '../../contextBuild/resolveInputRoom'
+import { resolveHistoryCompactionTrigger, resolveInputRoom } from '../../contextBuild/resolveInputRoom'
 import { resolveOutputReservation } from '../../contextBuild/resolveOutputReservation'
 import { resolveRequestContextSettings } from '../../contextBuild/resolveRequestContextSettings'
 import { toModelMessages } from '../../messages/messageRules'
@@ -1266,7 +1266,13 @@ export class PersistentChatContextProvider implements ChatContextProvider {
     // Selects the media cost tables only; text stays on tokenx, matching the
     // in-loop hook so the two triggers cannot disagree on the same history.
     const dialect = resolveRowDialect(models[0])
-    const trigger = Math.floor((inputRoom * contextSettings.compress.thresholdPercent) / 100)
+    // Proactive turn-start compaction amortizes the summary cost across later turns.
+    // Keep the overflow/in-loop safety limit and any explicit assistant threshold unchanged.
+    const trigger = resolveHistoryCompactionTrigger(
+      inputRoom,
+      contextSettings.compress.thresholdPercent,
+      smartAutoEnabled() && assistantContextOverride?.compress?.thresholdPercent == null
+    )
     if (this.estimateContext(effective, dialect) <= trigger) {
       return serve(effective)
     }

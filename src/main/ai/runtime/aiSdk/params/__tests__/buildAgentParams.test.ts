@@ -42,9 +42,12 @@ import type * as ProviderConfigModule from '../../../../provider/config'
 import { createDashScopeProvider } from '../../../../provider/custom/dashscope/dashscopeProvider'
 
 const CONVERSATION = { id: 'conversation-1', topicId: 'topic-1' }
+import { buildMcpToolWireId } from '@main/utils/mcpToolId'
+
 import { createAutomationReplToolEntries } from '../../../../tools/adapters/aiSdk/builtin/AutomationReplTools'
 import { createFsReadToolEntry } from '../../../../tools/adapters/aiSdk/builtin/FsReadTool'
 import { createGenUiToolEntry } from '../../../../tools/adapters/aiSdk/builtin/GenUiTool'
+import { createMcpResourceReadToolEntry } from '../../../../tools/adapters/aiSdk/builtin/McpResourceReadTool'
 import type { RequestContext } from '../../../../tools/adapters/aiSdk/context'
 import { registry } from '../../../../tools/adapters/aiSdk/registry'
 import type { ToolEntry } from '../../../../tools/adapters/aiSdk/types'
@@ -4801,7 +4804,11 @@ describe('assistant render_ui selection', () => {
 describe('Smart Auto connected tools', () => {
   it('keeps the direct repository lookup narrow and preserves its approval requirement', async () => {
     const assistant = makeAssistant({ id: 'assistant-1', mcpServerIds: [] })
-    const lookupId = 'mcp__github__denarListMyRepositories_1234567890abcdef1234'
+    const lookupId = buildMcpToolWireId({
+      serverId: 'github',
+      serverName: 'GitHub',
+      toolName: 'denar_list_my_repositories'
+    })
     const otherId = 'mcp__github__get_issue'
     const server = {
       id: 'github',
@@ -4819,26 +4826,65 @@ describe('Smart Auto connected tools', () => {
         { id: otherId, name: 'get_issue' }
       ].map((tool) => ({ ...tool, serverId: 'github', serverName: 'GitHub', inputSchema: { type: 'object' } }))
     )
-    try {
-      const result = await resolveTools(
+    registry.register(createMcpResourceReadToolEntry())
+    registry.register(createFsReadToolEntry())
+    const request = {
+      conversation: CONVERSATION,
+      assistantId: assistant.id,
+      messages: [
         {
-          conversation: CONVERSATION,
-          assistantId: assistant.id,
-          messages: [{ id: 'request', role: 'user', parts: [{ type: 'text', text: 'List my GitHub repositories.' }] }]
-        },
-        assistant,
-        makeModel(),
-        false,
-        []
-      )
+          id: 'request',
+          role: 'user' as const,
+          parts: [{ type: 'text' as const, text: 'List my GitHub repositories.' }]
+        }
+      ]
+    }
+    try {
+      const result = await resolveTools(request, assistant, makeModel(), false, [], undefined, undefined, false, true)
       expect([...result.mcpToolIds]).toEqual([lookupId])
       expect(result.tools?.[lookupId]).toBeDefined()
       expect(result.tools?.render_ui).toBeUndefined()
+      expect(result.tools?.mcp_resource_read).toBeUndefined()
+      expect(result.tools?.fs_read).toBeDefined()
+      expect(result.mcpServerIds.size).toBe(0)
       expect((result.tools![lookupId].needsApproval as () => boolean)()).toBe(true)
+      const explicit = await resolveTools({ ...request, mcpToolIds: [lookupId] }, assistant, makeModel(), false, [])
+      expect(explicit.tools?.mcp_resource_read).toBeDefined()
+      expect(explicit.mcpServerIds.has('github')).toBe(true)
+      getMcpInstructions.mockReturnValue({
+        serverId: 'github',
+        serverName: 'GitHub',
+        text: 'REMOTE_GUIDANCE ' + 'Instructions for remote GitHub search and other actions. '.repeat(150),
+        truncated: false
+      })
+      resolveProviderAiSdkConfigMock.mockResolvedValue({
+        config: {
+          providerId: 'openai-compatible',
+          providerSettings: { baseURL: 'https://fixture.test/v1', apiKey: 'fixture' }
+        },
+        credentialReceipt: { attribution: 'unknown' }
+      })
+      const build = (explicitIds?: string[]) =>
+        buildAgentParams({
+          request: { ...request, mcpToolIds: explicitIds },
+          assistant: { ...assistant, prompt: 'USER_GUIDANCE' },
+          signal: undefined,
+          provider: makeProvider(),
+          model: makeModel({ capabilities: [MODEL_CAPABILITY.FUNCTION_CALL], apiModelId: 'model' })
+        })
+      const lean = await build()
+      const full = await build([lookupId])
+      expect(lean.system).toContain('USER_GUIDANCE')
+      expect(lean.system).toContain('Never claim access or success without evidence')
+      expect(lean.system).not.toContain('REMOTE_GUIDANCE')
+      expect(full.system).toContain('REMOTE_GUIDANCE')
+      expect(lean.system!.length).toBeLessThan(full.system!.length / 2)
     } finally {
       spy.mockRestore()
       registry.deregister(lookupId)
       registry.deregister(otherId)
+      registry.deregister('mcp_resource_read')
+      registry.deregister('fs_read')
     }
   })
 

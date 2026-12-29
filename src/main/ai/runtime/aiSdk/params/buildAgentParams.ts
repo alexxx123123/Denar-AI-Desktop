@@ -14,6 +14,7 @@ import { getSharedProfileMemory } from '@main/ai/memory/sharedProfileMemory'
 import { collectMcpToolResources } from '@main/ai/messages/mcpToolResources'
 import { bindChatApprovals } from '@main/ai/toolApproval/chatGate'
 import { resolveKnowledgeBaseScope } from '@main/ai/utils/knowledgeScope'
+import { mcpServerService } from '@main/data/services/McpServerService'
 import type { AutomationRun } from '@main/services/automation'
 import { knowledgeMcp } from '@main/services/plugins/builtin/knowledge/plugin'
 import {
@@ -30,11 +31,21 @@ import {
 } from '@main/services/plugins/builtinAgentPlugins'
 import { getProviderById, getProviderForCapability, isPermanentWebSearchConfigError } from '@main/services/webSearch'
 import { mergeHeaders } from '@main/utils/http'
-import { FS_READ_TOOL_NAME } from '@shared/ai/builtinTools'
+import { buildMcpToolWireId } from '@main/utils/mcpToolId'
+import { FS_READ_TOOL_NAME, MCP_RESOURCE_READ_TOOL_NAME } from '@shared/ai/builtinTools'
 import type { CompactionSink } from '@shared/ai/compaction'
-import { detectDenarReadIntegration } from '@shared/ai/denarIntegrationCatalog'
+import {
+  DENAR_GITHUB_REPOSITORIES_TOOL,
+  detectDenarReadIntegration,
+  isDenarGitHubReadOnlyEndpoint
+} from '@shared/ai/denarIntegrationCatalog'
 import type { DenarMemoryMatchReason } from '@shared/ai/denarMemory'
-import { isStandaloneArithmetic, isExplicitVisualOnly, isStandaloneWeather } from '@shared/ai/denarSmartPolicy'
+import {
+  isStandaloneArithmetic,
+  isExplicitVisualOnly,
+  isStandaloneRepositoryListing,
+  isStandaloneWeather
+} from '@shared/ai/denarSmartPolicy'
 import type { WebSearchCapability } from '@shared/data/preference/preferenceTypes'
 import { isCodexProviderId } from '@shared/data/presets/codex'
 import {
@@ -428,8 +439,11 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     ?.findLast((message) => message.role === 'user')
     ?.parts.flatMap((part) => (part.type === 'text' ? [part.text] : []))
     .join(' ')
-  const connectorGuidance =
-    mcpToolIds.size || mcpResourceServerIds.size
+  const directRepoToolOffered =
+    toolSignals?.directRepoLookup === true && [...mcpToolIds].some((id) => tools && id in tools)
+  const connectorGuidance = directRepoToolOffered
+    ? 'For this connected GitHub read, call the offered repository-listing tool with the requested name filter. Return the verified repositories and links; distinguish incomplete, public-only, or permission-limited results. Never claim access or success without evidence; no local Git or public web lookup.'
+    : mcpToolIds.size || mcpResourceServerIds.size
       ? [
           'Use the appropriate connected MCP tools for requested account data, not local Git or a public web lookup. Report only verified results and explain actual permission or tool errors.',
           isRepositoryLookup(mcpRoutingQuery(request.messages))
@@ -459,6 +473,7 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             webSearchEnabled: finalWebToolRoutes.webSearch !== 'none',
             mcpInstructions,
             reportTaskOutcome: Boolean(
+              !directRepoToolOffered &&
               request.conversation.topicId &&
               !request.utilityTask &&
               !request.oneShot &&
@@ -716,6 +731,7 @@ async function resolveRequestToolSignals(
   browserEnabled?: boolean
   computerUseEnabled?: boolean
   genUiEnabled: boolean
+  directRepoLookup?: boolean
 }> {
   let mcpIdList = request.mcpToolIds
   if (!mcpIdList) {
@@ -741,10 +757,20 @@ async function resolveRequestToolSignals(
     request.contextOwner !== 'caller' &&
     application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
     mcpIdList?.length === 1 &&
-    /__denarListMyRepositories_/i.test(mcpIdList[0]) &&
-    isRepositoryLookup(mcpRoutingQuery(request.messages)) &&
+    mcpServerService.list({ isActive: true }).items.some(
+      (server) =>
+        server.isActive &&
+        isDenarGitHubReadOnlyEndpoint(server.baseUrl) &&
+        buildMcpToolWireId({
+          serverId: server.id,
+          serverName: server.name,
+          toolName: DENAR_GITHUB_REPOSITORIES_TOOL
+        }) === mcpIdList[0]
+    ) &&
+    isStandaloneRepositoryListing([{ type: 'text', text: mcpRoutingQuery(request.messages) }]) &&
     request.messages?.findLast((message) => message.role === 'user')?.parts.every((part) => part.type === 'text')
   return {
+    directRepoLookup: Boolean(directRepoLookup),
     mcpToolIds: new Set(mcpIdList ?? []),
     mcpResourceServerIds: new Set(
       directRepoLookup ? [] : resolveMcpResourceServers(assistant).map((server) => server.id)
@@ -808,8 +834,15 @@ export async function resolveTools(
   mcpResourceServerIds: ReadonlySet<string>
   mcpServerIds: ReadonlySet<string>
 }> {
-  const { mcpToolIds, mcpResourceServerIds, hasAnyKnowledgeBase, browserEnabled, computerUseEnabled, genUiEnabled } =
-    signals ?? (await resolveRequestToolSignals(request, assistant))
+  const {
+    mcpToolIds,
+    mcpResourceServerIds,
+    hasAnyKnowledgeBase,
+    browserEnabled,
+    computerUseEnabled,
+    genUiEnabled,
+    directRepoLookup
+  } = signals ?? (await resolveRequestToolSignals(request, assistant))
   if (mcpToolIds.size) {
     // Reconcile selected tool ids against every active server's cache-only catalog,
     // resolving ownership by exact id without MCP network round trips.
@@ -835,6 +868,7 @@ export async function resolveTools(
       knowledgeBaseIds,
       webToolRoutes
     })
+    .filter((entry) => !directRepoLookup || entry.name !== MCP_RESOURCE_READ_TOOL_NAME)
     .map((entry) =>
       request.compactInlineUi && entry.name === GEN_UI_TOOL_NAME ? createGenUiToolEntry('compact') : entry
     )
@@ -876,7 +910,11 @@ export async function resolveTools(
     mcpResourceServerIds,
     mcpServerIds: new Set([
       ...mcpResourceServerIds,
-      ...activeEntries.flatMap((entry) => (entry.namespace.startsWith('mcp:') ? [entry.namespace.slice(4)] : []))
+      ...activeEntries.flatMap((entry) =>
+        entry.namespace.startsWith('mcp:') && !(directRepoLookup && mcpToolIds.has(entry.name))
+          ? [entry.namespace.slice(4)]
+          : []
+      )
     ])
   }
 }

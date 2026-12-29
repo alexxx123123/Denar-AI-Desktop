@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveInputRoom } from '../resolveInputRoom'
+import { resolveHistoryCompactionTrigger, resolveInputRoom } from '../resolveInputRoom'
 
 describe('resolveInputRoom', () => {
   // Most openai-compatible requests send no max_tokens at all, so subtracting
@@ -28,5 +28,14 @@ describe('resolveInputRoom', () => {
 
   it('never returns more room than the window', () => {
     expect(resolveInputRoom(8_000, 0)).toBeLessThanOrEqual(8_000)
+  })
+})
+
+describe('Smart Auto durable history budget', () => {
+  it('caps large default windows, not small windows or manually chosen limits', () => {
+    expect(resolveHistoryCompactionTrigger(1_000_000, 80, true)).toBe(48_000)
+    expect(resolveHistoryCompactionTrigger(32_000, 80, true)).toBe(25_600)
+    expect(resolveHistoryCompactionTrigger(1_000_000, 80, false)).toBe(800_000)
+    expect(resolveHistoryCompactionTrigger(1_000_000, 90, true)).toBe(900_000)
   })
 })

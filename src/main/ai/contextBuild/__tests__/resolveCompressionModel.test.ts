@@ -1,6 +1,7 @@
 import { generateText } from 'ai'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { aiUsageRecordService } from '@data/services/AiUsageRecordService'
 import { ENDPOINT_TYPE } from '@shared/data/types/model'
 
 import { makeModel, makeProvider } from '../../__tests__/fixtures'
@@ -72,6 +73,39 @@ describe('resolveCompressionModel', () => {
       })
     )
     expect(await resolveCompressionModel('openrouter::typesafe/jev-router', CONVERSATION)).not.toBeNull()
+  })
+
+  it('records real compressor usage once without attributing it to an unrelated assistant reply', async () => {
+    const record = vi.spyOn(aiUsageRecordService, 'recordInvocation').mockImplementation(() => {})
+    providerConfig.mockResolvedValue({
+      providerId: 'openai-compatible',
+      providerSettings: {
+        name: 'opencode',
+        baseURL: 'https://provider.test/v1',
+        fetch: async () =>
+          Response.json({
+            id: 'summary-usage',
+            created: 0,
+            model: 'small',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'SUMMARY' }, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 123, completion_tokens: 17, total_tokens: 140 }
+          })
+      }
+    })
+    try {
+      const descriptor = await resolveCompressionModel('opencode::small', CONVERSATION)
+      expect((await generateText({ model: descriptor!.languageModel, prompt: 'Summarize.' })).text).toBe('SUMMARY')
+      expect(record).toHaveBeenCalledTimes(1)
+      expect(record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: expect.objectContaining({ providerId: 'opencode', modelId: 'small', messageRef: null }),
+          modality: 'language',
+          usage: expect.objectContaining({ inputTokens: 123, outputTokens: 17, totalTokens: 140 })
+        })
+      )
+    } finally {
+      record.mockRestore()
+    }
   })
 
   it('budgets the summary against the compressor own window', async () => {

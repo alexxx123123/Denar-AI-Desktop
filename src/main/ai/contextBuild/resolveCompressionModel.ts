@@ -12,12 +12,15 @@ import { defaultSettingsMiddleware, wrapLanguageModel } from 'ai'
 
 import { createExecutor } from '@cherrystudio/ai-core'
 import { loggerService } from '@logger'
+import { createLanguageUsageMiddleware } from '@main/ai/hooks/billingHook'
 import { buildConversationHeaders } from '@main/ai/provider/conversationHeader'
 import { resolveEffectiveEndpoint } from '@main/ai/provider/endpoint'
 import { resolveSdkConfig } from '@main/ai/provider/sdkConfig'
+import { createAiUsageCaptureContext, resolveUsageFreeQuota } from '@main/ai/utils/usageCapture'
 import { modelService } from '@main/data/services/ModelService'
 import { providerService } from '@main/data/services/ProviderService'
 import { isUniqueModelId, parseUniqueModelId } from '@shared/data/types/model'
+import { getDefaultProviderBilling } from '@shared/utils/providerBillingDefaults'
 
 import type { ConversationRef } from '../types'
 import { resolveContextWindow } from './resolveContextWindow'
@@ -72,22 +75,45 @@ export async function resolveCompressionModel(
   }
 
   try {
-    const { sdkConfig } = await resolveSdkConfig(provider, model, resolveEffectiveEndpoint(provider, model))
+    const endpoint = resolveEffectiveEndpoint(provider, model)
+    const { sdkConfig, credentialReceipt } = await resolveSdkConfig(provider, model, endpoint)
     // App provider extensions are registered beyond the executor's built-in type union.
     const executor = await createExecutor(
       sdkConfig.providerId as Parameters<typeof createExecutor>[0],
       sdkConfig.providerSettings as Parameters<typeof createExecutor>[1]
     )
     const languageModel = await executor.languageModel(sdkConfig.modelId)
+    const defaultBilling = getDefaultProviderBilling(provider, model, endpoint.baseUrl)
+    const usage = createLanguageUsageMiddleware(() =>
+      createAiUsageCaptureContext({
+        providerId: provider.id,
+        providerName: provider.name,
+        modelId: sdkConfig.modelId,
+        modelName: model.name,
+        pricing: model.pricing,
+        billing: provider.settings.billing ?? defaultBilling,
+        defaultBilling,
+        billingModelId: modelId,
+        isFreeQuota: resolveUsageFreeQuota({ providerId, modelId, hasCustomPricing: model.hasCustomPricing }),
+        trustProviderReportedCost: provider.reportsActualCost,
+        reportedCostCurrency: provider.reportedCostCurrency,
+        credentialReceipt
+      })
+    )
     return {
-      languageModel: sdkConfig.conversationHeader
-        ? wrapLanguageModel({
-            model: languageModel,
-            middleware: defaultSettingsMiddleware({
-              settings: { headers: buildConversationHeaders(sdkConfig.conversationHeader, conversation.id) }
-            })
-          })
-        : languageModel,
+      languageModel: wrapLanguageModel({
+        model: languageModel,
+        middleware: [
+          usage,
+          ...(sdkConfig.conversationHeader
+            ? [
+                defaultSettingsMiddleware({
+                  settings: { headers: buildConversationHeaders(sdkConfig.conversationHeader, conversation.id) }
+                })
+              ]
+            : [])
+        ]
+      }),
       contextWindow: resolveContextWindow(model.contextWindow)
     }
   } catch (error) {

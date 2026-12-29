@@ -196,10 +196,46 @@ export function contextualSmartMode(
   return undefined
 }
 
+/** Preserve every visible text message and all directives. Only completed historical tool traffic is
+ * omitted for independently answerable connected reads; raw rows remain available on subsequent turns. */
+function projectConnectorRead(rows: CompactionRow[]): CompactionRow[] | undefined {
+  const projected: CompactionRow[] = []
+  let removedChars = 0
+  for (const row of rows) {
+    if (row.compactionSummary || !['user', 'assistant'].includes(row.role)) return undefined
+    if (row.role === 'user') {
+      if (row.parts.some((part) => part.type !== 'text')) return undefined
+      projected.push(row)
+      continue
+    }
+    const toolParts = row.parts.filter((part) => part.type.startsWith('tool-') || part.type === 'dynamic-tool')
+    if (!toolParts.length) {
+      if (row.parts.some((part) => !['text', 'reasoning', 'step-start'].includes(part.type))) return undefined
+      projected.push(row)
+      continue
+    }
+    if (
+      row.parts.some((part) => !toolParts.includes(part) && !['text', 'reasoning', 'step-start'].includes(part.type)) ||
+      toolParts.some((part) => !['output-available', 'output-error'].includes(String(part.state))) ||
+      toolParts.some(
+        (part) =>
+          (part.type === 'dynamic-tool' ? part.toolName : part.type) === 'render_ui' || part.type === 'tool-render_ui'
+      )
+    )
+      return undefined
+    const lastTool = row.parts.findLastIndex((part) => toolParts.includes(part))
+    if (!row.parts.slice(lastTool + 1).some((part) => part.type === 'text' && part.text?.trim())) return undefined
+    removedChars += toolParts.reduce((n, part) => n + JSON.stringify(part).length, 0)
+    projected.push({ ...row, parts: row.parts.filter((part) => part.type === 'text') })
+  }
+  return removedChars >= 8_000 ? projected : undefined
+}
+
 export function projectSmartHistory(rows: CompactionRow[], mode: SmartContextMode): CompactionRow[] | undefined {
   const latest = rows.at(-1)
   if (!latest || latest.role !== 'user' || contextualSmartMode(latest.parts, rows.slice(0, -1)) !== mode)
     return undefined
+  if (mode === 'connector-read') return projectConnectorRead(rows)
   const earlier = rows.slice(0, -1)
   if (
     earlier.some(
