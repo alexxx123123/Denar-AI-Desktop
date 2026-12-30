@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { denarStrings } from '@renderer/i18n/denarStrings'
 
 import { DenarLocalSetup } from '../DenarLocalSetup'
+import { DenarStrataSetup } from '../DenarStrataSetup'
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
@@ -34,6 +35,7 @@ describe('On-demand Local AI settings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.request.mockImplementation(async (route: string) => {
+      if (route === 'app.denar.local.choose_folder') return 'D:/Denar-Local-ollama'
       if (route === 'app.denar.local.inspect')
         return {
           supported: true,
@@ -62,11 +64,32 @@ describe('On-demand Local AI settings', () => {
     expect(screen.queryByText('Approve and set up')).not.toBeInTheDocument()
   })
 
+  it('shows a folder selected by the native picker and passes it only on approved setup', async () => {
+    render(<DenarLocalSetup />)
+    fireEvent.click(screen.getByRole('button', { name: 'Choose installation folder' }))
+    expect(await screen.findByText('D:/Denar-Local-ollama')).toBeInTheDocument()
+    expect(mocks.request).toHaveBeenCalledWith('app.denar.local.inspect', 'D:/Denar-Local-ollama')
+    expect(mocks.createProvider).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve and set up' }))
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith('app.denar.local.setup', {
+        model: 'qwen3.5:9b',
+        folder: 'D:/Denar-Local-ollama'
+      })
+    )
+  })
+
+  it('does not inspect, install or start Strata on mount', () => {
+    render(<DenarStrataSetup />)
+    expect(mocks.request).not.toHaveBeenCalled()
+    expect(screen.queryByText('Approve and set up Strata')).not.toBeInTheDocument()
+  })
+
   it('requires approval after hardware inspection before registering a free model', async () => {
     render(<DenarLocalSetup />)
     fireEvent.click(screen.getByRole('button', { name: 'Check this PC' }))
     const approved = await screen.findByRole('button', { name: 'Approve and set up' })
-    expect(mocks.request).toHaveBeenCalledExactlyOnceWith('app.denar.local.inspect')
+    expect(mocks.request).toHaveBeenCalledExactlyOnceWith('app.denar.local.inspect', undefined)
     expect(mocks.createProvider).not.toHaveBeenCalled()
     fireEvent.click(approved)
     await waitFor(() => expect(mocks.createModel).toHaveBeenCalledOnce())

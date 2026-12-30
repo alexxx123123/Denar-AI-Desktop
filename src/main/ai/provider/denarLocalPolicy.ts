@@ -1,4 +1,5 @@
 import { application } from '@application'
+import { DENAR_STRATA_PROVIDER_ID, isStrataBaseUrl, isStrataModel } from '@shared/ai/denarLocalSetup'
 import { LOCAL_EMBEDDING_PROVIDER_ID } from '@shared/data/presets/localEmbedding'
 import type { Model } from '@shared/data/types/model'
 import type { Provider } from '@shared/data/types/provider'
@@ -32,6 +33,10 @@ export function defaultLocalContextWindow(baseUrl: string, trainedContext?: numb
 
 export function assertLocalInferenceAllowed(provider: Provider, model: Model, baseUrl: string): void {
   if (provider.id === LOCAL_EMBEDDING_PROVIDER_ID) return
+  if (provider.id === DENAR_STRATA_PROVIDER_ID) {
+    if (isStrataBaseUrl(baseUrl) && isStrataModel(getRawModelId(model))) return
+    throw new Error('Denar Strata requires its approved Qwen4 loopback endpoint.')
+  }
   const localPreset =
     matchesPreset(provider, SystemProviderIds.ollama) || matchesPreset(provider, SystemProviderIds.lmstudio)
   // Ollama may serve cloud models through localhost, so reject known cloud tags too.

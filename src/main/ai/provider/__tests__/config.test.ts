@@ -119,6 +119,15 @@ vi.mock('@main/services/denar/localOllamaRuntime', () => ({
   validateDenarLocalModel: validateLocalModel
 }))
 
+const { strataFetchMock, stopIdleStrataMock } = vi.hoisted(() => ({
+  strataFetchMock: vi.fn(async () => new Response('{}')),
+  stopIdleStrataMock: vi.fn()
+}))
+vi.mock('@main/services/denar/localStrataRuntime', () => ({
+  strataFetch: strataFetchMock,
+  stopIdleStrata: stopIdleStrataMock
+}))
+
 describe('Denar on-demand local provider', () => {
   const provider = makeProvider({
     id: 'denar-local-ollama',
@@ -155,6 +164,40 @@ describe('Denar on-demand local provider', () => {
     const config = await providerToAiSdkConfig(provider, model)
     await expect(config.providerSettings.fetch!('http://127.0.0.1:11435/api/chat')).rejects.toThrow('Unverified model')
     expect(net.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('Denar managed Strata provider', () => {
+  const provider = makeProvider({
+    id: 'denar-local-strata',
+    defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    endpointConfigs: { [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'http://127.0.0.1:11436/v1' } }
+  })
+  const model = makeModel({
+    providerId: provider.id,
+    apiModelId: 'qwen4-35b-a3b-compact',
+    endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]
+  })
+  it('uses only its protected local fetch and defers execution', async () => {
+    const config = await providerToAiSdkConfig(provider, model)
+    expect(strataFetchMock).not.toHaveBeenCalled()
+    expect(resolveApiKeyMock).not.toHaveBeenCalled()
+    await config.providerSettings.fetch!('http://127.0.0.1:11436/v1/chat/completions', { method: 'POST' })
+    expect(strataFetchMock).toHaveBeenCalledOnce()
+    expect(net.fetch).not.toHaveBeenCalled()
+  })
+  it('rejects modified endpoint or unapproved model even with global local-only disabled', async () => {
+    await expect(
+      providerToAiSdkConfig(
+        {
+          ...provider,
+          endpointConfigs: { [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'https://example.com/v1' } }
+        },
+        model
+      )
+    ).rejects.toThrow('approved')
+    await expect(providerToAiSdkConfig(provider, { ...model, apiModelId: 'qwen4-cloud' })).rejects.toThrow('approved')
+    expect(strataFetchMock).not.toHaveBeenCalled()
   })
 })
 

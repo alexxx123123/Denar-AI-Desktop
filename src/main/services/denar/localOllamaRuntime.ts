@@ -13,6 +13,8 @@ import {
   localModelChoiceSchema
 } from '@shared/ai/denarLocalSetup'
 
+import { defaultEngineRoot, engineRoot } from './localEngineStorage'
+
 const VERSION = '0.40.14'
 export const OLLAMA_RELEASE = `v${VERSION}`
 export const OLLAMA_RUNTIME_FOLDER = `ollama-${VERSION}`
@@ -21,10 +23,15 @@ export function localOllamaRoot(): string {
   return application.getPath('app.userdata', 'denar-local-ai')
 }
 
-export async function existingOllamaExecutable(): Promise<string | undefined> {
+export async function existingOllamaExecutable(
+  root = localOllamaRoot(),
+  managedOnly = false
+): Promise<string | undefined> {
   const candidates = [
-    path.join(localOllamaRoot(), OLLAMA_RUNTIME_FOLDER, 'ollama.exe'),
-    ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe')] : [])
+    path.join(root, OLLAMA_RUNTIME_FOLDER, 'ollama.exe'),
+    ...(!managedOnly && process.env.LOCALAPPDATA
+      ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe')]
+      : [])
   ]
   for (const candidate of candidates) {
     try {
@@ -52,15 +59,15 @@ export async function ollamaResponding(origin: string, signal?: AbortSignal): Pr
   }
 }
 
-function approvalPath(origin: string): string {
+function approvalPath(origin: string, root = localOllamaRoot()): string {
   if (origin !== DENAR_LOCAL_MANAGED_ORIGIN && origin !== DENAR_LOCAL_EXTERNAL_ORIGIN)
     throw new Error('Invalid Denar local endpoint.')
-  return path.join(localOllamaRoot(), `approved-${new URL(origin).port}`)
+  return path.join(root, `approved-${new URL(origin).port}`)
 }
 
-export async function approveOllamaOrigin(origin: string): Promise<void> {
-  const file = approvalPath(origin)
-  await fs.mkdir(localOllamaRoot(), { recursive: true })
+export async function approveOllamaOrigin(origin: string, root = localOllamaRoot()): Promise<void> {
+  const file = approvalPath(origin, root)
+  await fs.mkdir(root, { recursive: true })
   await fs.writeFile(file, origin)
 }
 
@@ -101,17 +108,21 @@ export function ollamaEnvironment(origin: string, inherited: NodeJS.ProcessEnv):
 
 let owned: ChildProcess | undefined
 let ownedOrigin: string | undefined
+let ownedRoot: string | undefined
 let starting: Promise<void> | undefined
 let startingOrigin: string | undefined
 
 /** Only called after explicit setup or a request to the configured Denar local provider. */
-export async function ensureOllamaRunning(origin: string, setup = false): Promise<void> {
+export async function ensureOllamaRunning(origin: string, setup = false, requestedRoot?: string): Promise<void> {
   if (process.platform !== 'win32' || process.arch !== 'x64')
     throw new Error('Automatic Ollama setup requires Windows x64.')
   if (origin !== DENAR_LOCAL_MANAGED_ORIGIN && origin !== DENAR_LOCAL_EXTERNAL_ORIGIN)
     throw new Error('Invalid Denar local endpoint.')
+  const root = requestedRoot ?? (await engineRoot('ollama'))
+  if (owned && ownedRoot !== root)
+    throw new Error('Close Denar to stop the previous managed Ollama server before changing folders.')
   if (!setup) {
-    const approved = await fs.readFile(approvalPath(origin), 'utf8').catch(() => '')
+    const approved = await fs.readFile(approvalPath(origin, root), 'utf8').catch(() => '')
     if (approved !== origin) throw new Error('Open Smart Intelligence and complete Local AI setup first.')
   }
   if (starting) {
@@ -119,7 +130,7 @@ export async function ensureOllamaRunning(origin: string, setup = false): Promis
     return starting
   }
   startingOrigin = origin
-  starting = start(origin)
+  starting = start(origin, root)
   try {
     await starting
   } finally {
@@ -128,7 +139,7 @@ export async function ensureOllamaRunning(origin: string, setup = false): Promis
   }
 }
 
-async function start(origin: string): Promise<void> {
+async function start(origin: string, root: string): Promise<void> {
   if (await ollamaResponding(origin)) {
     if (origin === DENAR_LOCAL_MANAGED_ORIGIN && (!owned || ownedOrigin !== origin))
       throw new Error(
@@ -138,22 +149,28 @@ async function start(origin: string): Promise<void> {
   }
   if (owned && ownedOrigin !== origin) throw new Error('Another Denar local server is active.')
   if (owned && ownedOrigin === origin) throw new Error('The Denar local server is busy or unresponsive. Retry shortly.')
-  const executable = await existingOllamaExecutable()
+  const customRoot = root !== defaultEngineRoot('ollama')
+  const executable = await existingOllamaExecutable(root, customRoot)
   if (!executable) throw new Error('Ollama is not installed. Open Smart Intelligence and run Local AI setup.')
   const child = spawn(executable, ['serve'], {
-    env: ollamaEnvironment(origin, process.env),
+    env: {
+      ...ollamaEnvironment(origin, process.env),
+      ...(customRoot ? { OLLAMA_MODELS: path.join(root, 'models') } : {})
+    },
     windowsHide: true,
     stdio: 'ignore',
     shell: false
   })
   owned = child
   ownedOrigin = origin
+  ownedRoot = root
   let failure: Error | undefined
   const release = () => {
     app.removeListener('will-quit', stop)
     if (owned === child) {
       owned = undefined
       ownedOrigin = undefined
+      ownedRoot = undefined
     }
   }
   const stop = () => {
@@ -181,4 +198,14 @@ async function start(origin: string): Promise<void> {
     stop()
     throw error
   }
+}
+
+/** Only stop a Denar-owned server, after the shared activity lease excludes concurrent work. */
+export async function stopManagedOllama(): Promise<void> {
+  if (starting) throw new Error('Ollama is starting. Wait for it before switching engines.')
+  const child = owned
+  if (!child || child.exitCode !== null) return
+  killProcessTree(child)
+  for (let i = 0; i < 40 && owned === child; i++) await delay(250)
+  if (owned === child) throw new Error('Ollama is still shutting down. Retry shortly.')
 }

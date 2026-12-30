@@ -90,6 +90,21 @@ describe('buildFallbackModels', () => {
     expect(getByProviderId).not.toHaveBeenCalled()
   })
 
+  it('creates only managed Ollama resolvers for Strata, never a paid fallback', async () => {
+    getByKey.mockReturnValue(makeModel({ providerId: 'denar-local-ollama', apiModelId: 'qwen3.5:9b' }))
+    getByProviderId.mockReturnValue(makeProvider({ id: 'denar-local-ollama', presetProviderId: 'ollama' }))
+    stubBuildAgentParams('qwen3.5:9b')
+    const resolvers = buildFallbackModels({
+      ...baseArgs,
+      primaryUniqueModelId: 'denar-local-strata::qwen4-35b-a3b-compact',
+      retryPolicy: policy(['openai::paid-model'])
+    })
+    expect(resolvers).toHaveLength(2)
+    await resolvers[0]()
+    expect(getByProviderId).toHaveBeenCalledWith('denar-local-ollama')
+    expect(getByProviderId).not.toHaveBeenCalledWith('openai')
+  })
+
   it('skips an Astra video fallback because retry retains the primary tools', async () => {
     getByProviderId.mockReturnValue(makeProvider({ id: 'openai' }))
     getByKey.mockReturnValue(makeModel({ apiModelId: 'gpt-6.3-astra', capabilities: [VIDEO] }))

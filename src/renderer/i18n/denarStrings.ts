@@ -317,7 +317,19 @@ export const denarStrings = {
   'denar.local.inspect': 'Check this PC',
   'denar.local.checking': 'Checking hardware…',
   'denar.local.inspect_error': 'Could not inspect local AI requirements.',
-  'denar.local.free': 'free on Denar drive',
+  'denar.local.free': 'free on selected drive',
+  'denar.local.folder': 'Choose installation folder',
+  'denar.strata.title': 'Strata (experimental local engine)',
+  'denar.strata.description':
+    'Qwen4 Compact · Windows x64 · On-demand only. Existing Ollama models are preserved. Choose a drive with at least 70 GB free.',
+  'denar.strata.approval':
+    'Setup downloads the pinned verified Strata Terminal, official engine and Qwen4 Compact (at least 23 GB of model files). It may take a long time. No paid API requests. Existing installations are not moved.',
+  'denar.strata.setup': 'Approve and set up Strata',
+  'denar.strata.working':
+    'Installing verified components and testing local inference. This can take a while; keep Denar open.',
+  'denar.strata.ready':
+    'Strata passed the local text test. Only verified capabilities are enabled. It starts on demand.',
+  'denar.strata.probes': 'Text: {{ms}} ms · Synthetic tools: {{tools}}/3 · Vision: {{vision}}',
   'denar.local.runtime.external':
     'Existing local Ollama server detected. Denar will reuse it without changing its lifecycle or idle policy.',
   'denar.local.runtime.installed': 'An existing Ollama executable was found. No runtime download is needed.',
@@ -346,7 +358,7 @@ export const denarStrings = {
   'denar.local.stage.error': 'Setup failed',
   'denar.smart.local_only': 'Local-only AI inference (built-in runtime)',
   'denar.smart.local_only_hint':
-    'Select a downloaded Ollama or LM Studio model on this PC. Blocks cloud models, remote endpoints and paid fallback in the built-in model runtime. The recorded chat token budget is ignored in this mode. Not an offline firewall: local servers, plugins, external agents and scripts can still access the network. Disable Ollama cloud features separately.',
+    'Select a downloaded Ollama, approved Strata or LM Studio model on this PC. Blocks cloud models, remote endpoints and paid fallback in the built-in model runtime. The recorded chat token budget is ignored in this mode. Not an offline firewall: local servers, plugins, external agents and scripts can still access the network. Disable Ollama cloud features separately.',
   'denar.smart.economy': 'Optional greeting model',
   'denar.smart.same_model': 'Keep selected model',
   'denar.smart.economy_hint':

@@ -4,6 +4,7 @@ import { loggerService } from '@logger'
 import { localOnlyEnabled } from '@main/ai/provider/denarLocalPolicy'
 import { modelService } from '@main/data/services/ModelService'
 import { providerService } from '@main/data/services/ProviderService'
+import { DENAR_LOCAL_PROVIDER_ID, DENAR_STRATA_PROVIDER_ID } from '@shared/ai/denarLocalSetup'
 import { type Model, parseUniqueModelId, type UniqueModelId } from '@shared/data/types/model'
 import type { ReasoningEffortOption } from '@shared/types/aiSdk'
 import { isNonChatModel } from '@shared/utils/model'
@@ -72,6 +73,19 @@ export function routeSmartTurn(input: {
       } catch {
         // Deleted or unavailable model: retain the selected model.
       }
+    }
+  }
+  if (automatic && input.allowEconomy && task === 'greeting' && model.providerId === DENAR_STRATA_PROVIDER_ID) {
+    try {
+      if (providerService.getByProviderId(DENAR_LOCAL_PROVIDER_ID).isEnabled) {
+        const candidates = modelService.list({ providerId: DENAR_LOCAL_PROVIDER_ID, enabled: true })
+        const candidate =
+          candidates.find((item) => item.apiModelId === 'qwen3.5:4b') ??
+          candidates.find((item) => item.apiModelId === 'qwen3.5:9b')
+        if (candidate && !isNonChatModel(candidate)) model = candidate
+      }
+    } catch {
+      /* No configured local economy model: keep Strata. */
     }
   }
   const effort = selectSmartEffort(model, task, input.selection)

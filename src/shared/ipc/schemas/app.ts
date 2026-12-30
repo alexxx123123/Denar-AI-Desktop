@@ -3,7 +3,11 @@ import * as z from 'zod'
 
 import { diagnosticsModeSchema, diagnosticsReportSchema } from '../../ai/denarDiagnostics'
 import {
-  localModelChoiceSchema,
+  localOllamaSetupInputSchema,
+  localEngineSchema,
+  localFolderSchema,
+  localStrataInspectionSchema,
+  localStrataResultSchema,
   localSetupInspectionSchema,
   localSetupProgressSchema,
   localSetupResultSchema
@@ -141,8 +145,12 @@ export const appRequestSchemas = {
   'app.denar.google.auto': defineRoute({ input: z.boolean(), output: z.void() }),
   'app.denar.google.restore': defineRoute({ input: z.string().regex(/^[A-Za-z0-9_-]+$/), output: z.void() }),
   'app.denar.diagnostics.run': defineRoute({ input: diagnosticsModeSchema, output: diagnosticsReportSchema }),
-  'app.denar.local.inspect': defineRoute({ input: z.void(), output: localSetupInspectionSchema }),
-  'app.denar.local.setup': defineRoute({ input: localModelChoiceSchema, output: localSetupResultSchema }),
+  'app.denar.local.inspect': defineRoute({ input: localFolderSchema.optional(), output: localSetupInspectionSchema }),
+  'app.denar.local.setup': defineRoute({ input: localOllamaSetupInputSchema, output: localSetupResultSchema }),
+  'app.denar.local.choose_folder': defineRoute({ input: localEngineSchema, output: z.string().nullable() }),
+  'app.denar.strata.inspect': defineRoute({ input: localFolderSchema.optional(), output: localStrataInspectionSchema }),
+  'app.denar.strata.setup': defineRoute({ input: localFolderSchema.optional(), output: localStrataResultSchema }),
+  'app.denar.strata.cancel': defineRoute({ input: z.void(), output: z.void() }),
   'app.denar.local.progress': defineRoute({ input: z.void(), output: localSetupProgressSchema }),
   'app.denar.local.cancel': defineRoute({ input: z.void(), output: z.void() }),
   'app.denar.update': defineRoute({ input: z.void(), output: z.string() }),

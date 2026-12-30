@@ -32,6 +32,13 @@ vi.mock('../localOllamaRuntime', () => ({
   approveOllamaOrigin: mocks.approve
 }))
 
+vi.mock('../localEngineStorage', () => ({
+  engineRoot: async () => mocks.root,
+  resolveEngineFolder: async (_engine: string, root: string) => root,
+  availableDiskGb: async () => 100,
+  commitEngineRoot: vi.fn(async () => undefined)
+}))
+
 import { getLocalSetupProgress, inspectLocalSetup, setupLocalOllama } from '../localOllamaSetup'
 
 const modelDetails = {
@@ -86,8 +93,23 @@ describe('Local AI setup workflow against an existing Ollama server', () => {
       'http://127.0.0.1:11434/api/show',
       'http://127.0.0.1:11434/api/chat'
     ])
-    expect(mocks.approve).toHaveBeenCalledWith(DENAR_LOCAL_EXTERNAL_ORIGIN)
+    expect(mocks.approve).toHaveBeenCalledWith(DENAR_LOCAL_EXTERNAL_ORIGIN, mocks.root)
     expect(getLocalSetupProgress()).toEqual({ active: false, stage: 'ready' })
+  })
+
+  it('honors selected storage and uses a managed server instead of the existing external server', async () => {
+    const folder = path.join(path.dirname(mocks.root), 'chosen')
+    mocks.executable.mockResolvedValue('ollama.exe')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (url: string) =>
+          new Response(JSON.stringify(url.endsWith('/show') ? modelDetails : { message: { content: 'OK' } }))
+      )
+    )
+    await setupLocalOllama({ model: 'qwen3.5:9b', folder })
+    expect(mocks.start).toHaveBeenCalledWith('http://127.0.0.1:11435', true, folder)
+    expect(mocks.approve).toHaveBeenCalledWith('http://127.0.0.1:11435', folder)
   })
 
   it('does not approve an external server model alias that points to the cloud', async () => {

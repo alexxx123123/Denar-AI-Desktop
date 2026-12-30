@@ -48,7 +48,15 @@ export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
   'app.denar.google.restore': async (id) => (await import('@main/services/denar/googleDrive')).googleRestore(id),
   'app.denar.diagnostics.run': async (mode) =>
     (await import('@main/services/denar/systemDiagnostics')).runDenarDiagnostics(mode),
-  'app.denar.local.inspect': async () => (await import('@main/services/denar/localOllamaSetup')).inspectLocalSetup(),
+  'app.denar.local.inspect': async (folder) =>
+    (await import('@main/services/denar/localOllamaSetup')).inspectLocalSetup(folder),
+  'app.denar.local.choose_folder': async (engine) =>
+    (await import('@main/services/denar/localEngineStorage')).chooseEngineFolder(engine),
+  'app.denar.strata.inspect': async (folder) =>
+    (await import('@main/services/denar/localStrataRuntime')).inspectStrata(folder),
+  'app.denar.strata.setup': async (folder) =>
+    (await import('@main/services/denar/localStrataRuntime')).setupStrata(folder),
+  'app.denar.strata.cancel': async () => (await import('@main/services/denar/localStrataRuntime')).cancelStrataSetup(),
   'app.denar.local.setup': async (model) =>
     (await import('@main/services/denar/localOllamaSetup')).setupLocalOllama(model),
   'app.denar.local.progress': async () =>

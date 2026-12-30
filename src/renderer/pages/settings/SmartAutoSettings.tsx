@@ -11,6 +11,7 @@ import { isNonChatModel } from '@shared/utils/model'
 
 import { DenarDiagnostics } from './DenarDiagnostics'
 import { DenarLocalSetup } from './DenarLocalSetup'
+import { DenarStrataSetup } from './DenarStrataSetup'
 
 export function SmartAutoSettings() {
   const { t } = useTranslation()
@@ -46,6 +47,7 @@ export function SmartAutoSettings() {
       </div>
       <p className="text-xs text-muted-foreground">{t('denar.smart.local_only_hint')}</p>
       <DenarLocalSetup />
+      <DenarStrataSetup />
       <DenarDiagnostics />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm">{t('denar.smart.economy')}</span>

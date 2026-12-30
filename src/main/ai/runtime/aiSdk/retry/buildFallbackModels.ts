@@ -25,10 +25,11 @@ import { needsPlainToolReasoning } from '@main/ai/replay/routePolicy'
 import { modelService } from '@main/data/services/ModelService'
 import { providerService } from '@main/data/services/ProviderService'
 import { isAbortError } from '@main/utils/error'
-import { DENAR_LOCAL_PROVIDER_ID } from '@shared/ai/denarLocalSetup'
+import { DENAR_LOCAL_PROVIDER_ID, DENAR_STRATA_PROVIDER_ID } from '@shared/ai/denarLocalSetup'
 import { ErrorCode, isDataApiError } from '@shared/data/api/errors'
 import type { Assistant } from '@shared/data/types/assistant'
 import {
+  createUniqueModelId,
   ENDPOINT_TYPE,
   isUniqueModelId,
   type Model,
@@ -113,12 +114,18 @@ function withFallbackSystemPrompt(model: LanguageModelV3, system: string, provid
 
 export function buildFallbackModels(args: BuildFallbackModelsArgs): FallbackResolver[] {
   // A Denar-managed local turn never escalates to another provider on failure.
-  if (parseUniqueModelId(args.primaryUniqueModelId).providerId === DENAR_LOCAL_PROVIDER_ID) return []
+  const primaryProvider = parseUniqueModelId(args.primaryUniqueModelId).providerId
+  if (primaryProvider === DENAR_LOCAL_PROVIDER_ID) return []
   if (!args.retryPolicy.enabled) return []
+  // Strata may fall back only to Denar-managed, capability-gated Ollama models.
+  const fallbackIds =
+    primaryProvider === DENAR_STRATA_PROVIDER_ID
+      ? ['qwen3.5:9b', 'qwen3.5:4b'].map((model) => createUniqueModelId(DENAR_LOCAL_PROVIDER_ID, model))
+      : args.retryPolicy.fallbackModelIds
 
   const seen = new Set<UniqueModelId>()
   const resolvers: FallbackResolver[] = []
-  for (const configuredId of args.retryPolicy.fallbackModelIds) {
+  for (const configuredId of fallbackIds) {
     if (!isUniqueModelId(configuredId)) {
       logger.warn('skipping invalid fallback model id', { configuredId })
       continue

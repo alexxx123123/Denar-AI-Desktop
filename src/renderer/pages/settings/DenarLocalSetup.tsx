@@ -19,6 +19,7 @@ import { ENDPOINT_TYPE, createUniqueModelId } from '@shared/data/types/model'
 export function DenarLocalSetup() {
   const { t } = useTranslation()
   const [inspection, setInspection] = useState<LocalSetupInspection>()
+  const [folder, setFolder] = useState<string>()
   const [model, setModel] = useState<LocalModelChoice>('qwen3.5:4b')
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -50,11 +51,13 @@ export function DenarLocalSetup() {
     }
   }, [busy])
 
-  async function inspect() {
+  async function inspect(nextFolder = folder) {
     setChecking(true)
     setMessage('')
     try {
-      const info = await ipcApi.request('app.denar.local.inspect')
+      const info = nextFolder
+        ? await ipcApi.request('app.denar.local.inspect', nextFolder)
+        : await ipcApi.request('app.denar.local.inspect', undefined)
       setInspection(info)
       setModel(info.recommended)
     } catch {
@@ -70,7 +73,7 @@ export function DenarLocalSetup() {
     setProgress({ stage: 'checking', active: true })
     try {
       // This button is the explicit approval to download, run and test the chosen model.
-      const result = await ipcApi.request('app.denar.local.setup', model)
+      const result = await ipcApi.request('app.denar.local.setup', folder ? { model, folder } : model)
       const endpointConfigs = { [ENDPOINT_TYPE.OLLAMA_CHAT]: { baseUrl: result.origin } }
       const providers = await dataApiService.get('/providers')
       const existing = providers.find((entry) => entry.id === DENAR_LOCAL_PROVIDER_ID)
@@ -129,6 +132,25 @@ export function DenarLocalSetup() {
       <Button variant="outline" disabled={checking || busy} onClick={() => void inspect()}>
         {t(checking ? 'denar.local.checking' : 'denar.local.inspect')}
       </Button>
+      <Button
+        variant="outline"
+        disabled={checking || busy}
+        onClick={async () => {
+          try {
+            const next = await ipcApi.request('app.denar.local.choose_folder', 'ollama')
+            if (next) {
+              setFolder(next)
+              await inspect(next)
+            }
+          } catch {
+            setMessage(t('denar.local.inspect_error'))
+          }
+        }}>
+        {t('denar.local.folder')}
+      </Button>
+      {(folder || inspection?.root) && (
+        <p className="break-all text-xs text-muted-foreground">{folder || inspection?.root}</p>
+      )}
       {inspection && (
         <div className="space-y-2">
           <p className="text-sm">

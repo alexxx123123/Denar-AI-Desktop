@@ -13,7 +13,12 @@ import { providerService, type ResolvedProviderApiKey } from '@main/data/service
 import { t } from '@main/i18n'
 import { copilotService } from '@main/services/CopilotService'
 import { mergeHeaders } from '@main/utils/http'
-import { DENAR_LOCAL_PROVIDER_ID, isDenarLocalOrigin } from '@shared/ai/denarLocalSetup'
+import {
+  DENAR_LOCAL_PROVIDER_ID,
+  DENAR_STRATA_PROVIDER_ID,
+  isDenarLocalOrigin,
+  isStrataBaseUrl
+} from '@shared/ai/denarLocalSetup'
 import { CHERRYAI_PROVIDER_ID, isManagedCherryCloudModel } from '@shared/data/presets/cherryai'
 import { OPENAI_CODEX_PROVIDER_ID } from '@shared/data/presets/codex'
 import { GROK_CLI_PROVIDER_ID } from '@shared/data/presets/grokCli'
@@ -246,11 +251,17 @@ export async function resolveProviderAiSdkConfig(
 ): Promise<ResolvedProviderAiSdkConfig> {
   const { endpointType, baseUrl } = options?.resolvedEndpoint ?? resolveEffectiveEndpoint(provider, model)
   const denarLocal = provider.id === DENAR_LOCAL_PROVIDER_ID
-  if (!options?.routeOnly && (localOnlyEnabled() || denarLocal)) assertLocalInferenceAllowed(provider, model, baseUrl)
+  const denarStrata = provider.id === DENAR_STRATA_PROVIDER_ID
+  if (!options?.routeOnly && (localOnlyEnabled() || denarLocal || denarStrata))
+    assertLocalInferenceAllowed(provider, model, baseUrl)
   if (denarLocal && !isDenarLocalOrigin(baseUrl))
     throw new Error('Denar Local AI requires its approved loopback endpoint.')
 
-  const aiSdkProviderId = appProviderIds[resolveAiSdkProviderId(provider, endpointType)]
+  if (denarStrata && (!isStrataBaseUrl(baseUrl) || endpointType !== ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS))
+    throw new Error('Denar Strata requires its approved chat endpoint.')
+  const aiSdkProviderId = denarStrata
+    ? 'openai-compatible'
+    : appProviderIds[resolveAiSdkProviderId(provider, endpointType)]
 
   const formattedBaseUrl = formatBaseURL(baseUrl, provider, endpointType)
   const { baseURL, endpoint } = routeToEndpoint(formattedBaseUrl)
@@ -475,7 +486,9 @@ export async function resolveProviderAiSdkConfig(
 
   const builder = builders.find((b) => b.match(provider, aiSdkProviderId))
   let resolved: ResolvedProviderConfigBuild
-  if (builder) {
+  if (denarStrata) {
+    resolved = { config: buildOpenAICompatibleConfig(ctx), credentialReceipt: { attribution: 'unknown' } }
+  } else if (builder) {
     resolved = await builder.build(ctx)
   } else if (hasProviderConfig(aiSdkProviderId) && aiSdkProviderId !== 'openai-compatible') {
     resolved = await withSelectedApiKey(buildGenericProviderConfig)(ctx)
@@ -492,6 +505,11 @@ export async function resolveProviderAiSdkConfig(
     (endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS || endpointType === undefined)
   const transport = isOpenAICompatibleChat ? withSseKeepaliveFilter(baseFetch) : baseFetch
   config.providerSettings.fetch = async (input, init) => {
+    if (denarStrata) {
+      assertLocalInferenceAllowed(provider, model, baseUrl)
+      const { strataFetch } = await import('@main/services/denar/localStrataRuntime')
+      return strataFetch(getRawModelId(model), input, init)
+    }
     if (!localOnlyEnabled() && !denarLocal) return transport(input, init)
     assertLocalInferenceAllowed(provider, model, baseUrl)
     const target = input instanceof Request ? input.url : String(input)
@@ -501,8 +519,18 @@ export async function resolveProviderAiSdkConfig(
       if (!isDenarLocalOrigin(target) || new URL(target).origin !== origin)
         throw new Error('Denar Local AI blocked a request outside its approved endpoint.')
       const { ensureOllamaRunning, validateDenarLocalModel } = await import('@main/services/denar/localOllamaRuntime')
-      await ensureOllamaRunning(origin)
-      await validateDenarLocalModel(origin, getRawModelId(model), init?.signal ?? undefined)
+      const { acquireLocalEngine, trackLocalResponse } = await import('@main/services/denar/localEngineActivity')
+      const release = acquireLocalEngine('ollama')
+      try {
+        const { stopIdleStrata } = await import('@main/services/denar/localStrataRuntime')
+        await stopIdleStrata()
+        await ensureOllamaRunning(origin)
+        await validateDenarLocalModel(origin, getRawModelId(model), init?.signal ?? undefined)
+        return trackLocalResponse(await transport(input, { ...init, redirect: 'error' }), release)
+      } catch (error) {
+        release()
+        throw error
+      }
     }
     return transport(input, { ...init, redirect: 'error' })
   }

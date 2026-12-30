@@ -15,6 +15,7 @@ import {
   DENAR_LOCAL_MANAGED_ORIGIN,
   LOCAL_MODEL_CHOICES,
   type LocalModelChoice,
+  type LocalOllamaSetupInput,
   type LocalSetupInspection,
   type LocalSetupProgress,
   type LocalSetupResult,
@@ -22,6 +23,8 @@ import {
 } from '@shared/ai/denarLocalSetup'
 import { MODEL_CAPABILITY } from '@shared/data/types/model'
 
+import { acquireLocalEngine } from './localEngineActivity'
+import { availableDiskGb, commitEngineRoot, engineRoot, resolveEngineFolder } from './localEngineStorage'
 import {
   approveOllamaOrigin,
   ensureOllamaRunning,
@@ -57,7 +60,9 @@ function stage(value: LocalSetupProgress['stage'], bytes?: number, total?: numbe
   }
 }
 
-export async function inspectLocalSetup(): Promise<LocalSetupInspection> {
+export async function inspectLocalSetup(folder?: string): Promise<LocalSetupInspection> {
+  const root = folder ? await resolveEngineFolder('ollama', folder) : await engineRoot('ollama')
+  const custom = root !== localOllamaRoot()
   const supported = process.platform === 'win32' && process.arch === 'x64'
   const gpuInfo = supported ? await app.getGPUInfo('complete').catch(() => ({})) : {}
   const devices =
@@ -69,21 +74,21 @@ export async function inspectLocalSetup(): Promise<LocalSetupInspection> {
     .filter(Boolean)
     .join(', ')
   const amd = devices.some((device) => device.vendorId === 0x1002) || /AMD|Radeon/i.test(gpu)
-  const free = await fs.statfs(path.dirname(localOllamaRoot())).catch(() => undefined)
-  const external = supported && (await ollamaResponding(DENAR_LOCAL_EXTERNAL_ORIGIN))
+  const freeGb = await availableDiskGb(root)
+  const external = supported && !custom && (await ollamaResponding(DENAR_LOCAL_EXTERNAL_ORIGIN))
   return {
     supported,
+    root,
     gpu: gpu || 'Unknown graphics adapter',
     amd,
     ramGb: Math.round(os.totalmem() / GIB),
-    freeGb: free ? Math.floor((free.bavail * free.bsize) / GIB) : 0,
-    availableRuntime: external ? 'external' : (await existingOllamaExecutable()) ? 'installed' : 'download',
+    freeGb,
+    availableRuntime: external ? 'external' : (await existingOllamaExecutable(root, custom)) ? 'installed' : 'download',
     recommended: localSetupRecommendation(gpu)
   }
 }
 
-async function installRuntime(amd: boolean, signal: AbortSignal): Promise<void> {
-  const root = localOllamaRoot()
+async function installRuntime(amd: boolean, signal: AbortSignal, root: string): Promise<void> {
   await fs.mkdir(root, { recursive: true })
   const staging = await fs.mkdtemp(path.join(root, '.install-'))
   const content = path.join(staging, 'runtime')
@@ -203,26 +208,32 @@ export async function readPullProgress(
   }
 }
 
-export async function setupLocalOllama(model: LocalModelChoice): Promise<LocalSetupResult> {
+export async function setupLocalOllama(input: LocalOllamaSetupInput): Promise<LocalSetupResult> {
+  const model = typeof input === 'string' ? input : input.model
+  const folder = typeof input === 'string' ? undefined : input.folder
   if (controller) throw new Error('Local AI setup is already running.')
   const selected = LOCAL_MODEL_CHOICES.find((choice) => choice.id === model)
   if (!selected) throw new Error('Unsupported local model.')
+  const release = acquireLocalEngine('ollama')
   controller = new AbortController()
   const { signal } = controller
   let result: LocalSetupResult
   try {
     stage('checking')
-    const info = await inspectLocalSetup()
+    const { stopIdleStrata } = await import('./localStrataRuntime')
+    await stopIdleStrata()
+    const info = await inspectLocalSetup(folder)
+    const root = info.root ?? localOllamaRoot()
     if (!info.supported) throw new Error('Automatic local AI setup currently supports Windows x64.')
     signal.throwIfAborted()
     const origin = info.availableRuntime === 'external' ? DENAR_LOCAL_EXTERNAL_ORIGIN : DENAR_LOCAL_MANAGED_ORIGIN
     if (info.availableRuntime === 'download') {
       if (info.freeGb < selected.minimumFreeGb)
         throw new Error('Not enough free space for the runtime and selected model.')
-      await installRuntime(info.amd || info.gpu === 'Unknown graphics adapter', signal)
+      await installRuntime(info.amd || info.gpu === 'Unknown graphics adapter', signal, root)
     }
     stage('start')
-    await ensureOllamaRunning(origin, true)
+    await ensureOllamaRunning(origin, true, root)
     signal.throwIfAborted()
     let details = await showModel(origin, model, signal)
     if (!details) {
@@ -260,7 +271,12 @@ export async function setupLocalOllama(model: LocalModelChoice): Promise<LocalSe
     if (!response?.message?.content?.trim())
       throw new Error('Local inference test failed. Check the GPU driver or try the smaller model.')
     signal.throwIfAborted()
-    await approveOllamaOrigin(origin)
+    if (folder) {
+      await approveOllamaOrigin(origin, root)
+      await commitEngineRoot('ollama', root)
+    } else {
+      await approveOllamaOrigin(origin, root)
+    }
     result = { origin, model, context, capabilities, smokeTest: true }
     stage('ready')
   } catch (error) {
@@ -268,6 +284,7 @@ export async function setupLocalOllama(model: LocalModelChoice): Promise<LocalSe
     throw error
   } finally {
     controller = undefined
+    release()
   }
   return result
 }
