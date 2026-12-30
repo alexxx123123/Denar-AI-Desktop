@@ -3,6 +3,7 @@ import type * as FsPromises from 'node:fs/promises'
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { net } from 'electron'
 import { create } from 'tar'
@@ -29,7 +30,8 @@ let service: ClaudeCodeBinaryService
 const filename = process.platform === 'win32' ? 'claude.exe' : 'claude'
 
 async function settled(instance = service) {
-  await vi.waitFor(() => expect(['ready', 'error']).toContain(instance.getStatus().phase))
+  // Real temporary-file extraction can exceed Vitest's default one-second polling timeout on Windows.
+  await vi.waitFor(() => expect(['ready', 'error']).toContain(instance.getStatus().phase), { timeout: 10_000 })
   return instance.getStatus()
 }
 
@@ -188,8 +190,13 @@ describe('Claude runtime acquisition', () => {
   })
 
   it('cleans leftover versions when the current version is already installed without downloading again', async () => {
-    service.ensure()
-    await settled()
+    // Model a slow Windows runner rather than assuming installation settles within one second.
+    vi.mocked(net.fetch).mockImplementationOnce(async () => {
+      await delay(1250)
+      return new Response(new Uint8Array(archive))
+    })
+    const executable = await service.ensureExecutable()
+    expect(await readFile(executable, 'utf8')).toBe('native-cli-fixture')
     await service._doStop()
     await mkdir(path.join(root, '1.2.2'))
     vi.mocked(net.fetch).mockRejectedValue(new Error('must remain usable offline'))
@@ -199,6 +206,7 @@ describe('Claude runtime acquisition', () => {
     await restarted._doStop()
     expect(await readdir(root)).not.toContain('1.2.2')
     expect(await readFile(restarted.requireExecutable(), 'utf8')).toBe('native-cli-fixture')
+    expect(vi.mocked(net.fetch)).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the current version usable when an old version cannot be removed, and retries cleanup later', async () => {
