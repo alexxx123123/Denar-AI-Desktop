@@ -9,6 +9,8 @@ import { classifySmartTask } from '@shared/ai/denarSmartPolicy'
 import type { UniqueModelId } from '@shared/data/types/model'
 import { isNonChatModel } from '@shared/utils/model'
 
+import { DenarLocalSetup } from './DenarLocalSetup'
+
 export function SmartAutoSettings() {
   const { t } = useTranslation()
   const [routingCheck, setRoutingCheck] = useState<boolean | null>(null)
@@ -42,6 +44,7 @@ export function SmartAutoSettings() {
         <Switch checked={localOnly} onCheckedChange={(value) => void setLocalOnly(value)} />
       </div>
       <p className="text-xs text-muted-foreground">{t('denar.smart.local_only_hint')}</p>
+      <DenarLocalSetup />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm">{t('denar.smart.economy')}</span>
         <ModelSelector

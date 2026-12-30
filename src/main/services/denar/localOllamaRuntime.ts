@@ -1,0 +1,184 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+
+import { app } from 'electron'
+
+import { application } from '@application'
+import { killProcessTree } from '@main/utils/processRunner'
+import {
+  DENAR_LOCAL_EXTERNAL_ORIGIN,
+  DENAR_LOCAL_MANAGED_ORIGIN,
+  localModelChoiceSchema
+} from '@shared/ai/denarLocalSetup'
+
+const VERSION = '0.40.14'
+export const OLLAMA_RELEASE = `v${VERSION}`
+export const OLLAMA_RUNTIME_FOLDER = `ollama-${VERSION}`
+
+export function localOllamaRoot(): string {
+  return application.getPath('app.userdata', 'denar-local-ai')
+}
+
+export async function existingOllamaExecutable(): Promise<string | undefined> {
+  const candidates = [
+    path.join(localOllamaRoot(), OLLAMA_RUNTIME_FOLDER, 'ollama.exe'),
+    ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama.exe')] : [])
+  ]
+  for (const candidate of candidates) {
+    try {
+      if ((await fs.stat(candidate)).isFile()) return candidate
+    } catch {
+      // An uninstalled candidate is normal.
+    }
+  }
+  return undefined
+}
+
+export async function ollamaResponding(origin: string, signal?: AbortSignal): Promise<boolean> {
+  if (origin !== DENAR_LOCAL_EXTERNAL_ORIGIN && origin !== DENAR_LOCAL_MANAGED_ORIGIN) return false
+  try {
+    const timeout = AbortSignal.timeout(1500)
+    const response = await fetch(`${origin}/api/version`, {
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+    })
+    if (!response.ok) return false
+    const body: unknown = await response.json()
+    return !!body && typeof body === 'object' && 'version' in body && typeof body.version === 'string'
+  } catch {
+    return false
+  }
+}
+
+function approvalPath(origin: string): string {
+  if (origin !== DENAR_LOCAL_MANAGED_ORIGIN && origin !== DENAR_LOCAL_EXTERNAL_ORIGIN)
+    throw new Error('Invalid Denar local endpoint.')
+  return path.join(localOllamaRoot(), `approved-${new URL(origin).port}`)
+}
+
+export async function approveOllamaOrigin(origin: string): Promise<void> {
+  const file = approvalPath(origin)
+  await fs.mkdir(localOllamaRoot(), { recursive: true })
+  await fs.writeFile(file, origin)
+}
+
+/** Inspect downloaded model metadata before dispatch; reject remote aliases even on localhost. */
+export async function validateDenarLocalModel(origin: string, model: string, signal?: AbortSignal): Promise<void> {
+  if (origin !== DENAR_LOCAL_MANAGED_ORIGIN && origin !== DENAR_LOCAL_EXTERNAL_ORIGIN)
+    throw new Error('Invalid Denar local endpoint.')
+  if (!localModelChoiceSchema.safeParse(model).success) throw new Error('Select a model approved by Local AI setup.')
+  const timeout = AbortSignal.timeout(5000)
+  const response = await fetch(`${origin}/api/show`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model }),
+    redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+  })
+  if (!response.ok) throw new Error('The local model is unavailable. Run Local AI setup to repair it.')
+  const result = (await response.json()) as {
+    remote_model?: string
+    remote_host?: string
+    model_info?: Record<string, unknown>
+  }
+  if (!result.model_info || result.remote_host || result.remote_model)
+    throw new Error('Denar Local AI blocked a remote or unverified model.')
+}
+
+export function ollamaEnvironment(origin: string, inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    ...inherited,
+    OLLAMA_HOST: new URL(origin).host,
+    OLLAMA_NO_CLOUD: '1',
+    OLLAMA_KEEP_ALIVE: '2m',
+    OLLAMA_NUM_PARALLEL: '1',
+    OLLAMA_CONTEXT_LENGTH: '8192',
+    OLLAMA_MAX_LOADED_MODELS: '1'
+  }
+}
+
+let owned: ChildProcess | undefined
+let ownedOrigin: string | undefined
+let starting: Promise<void> | undefined
+let startingOrigin: string | undefined
+
+/** Only called after explicit setup or a request to the configured Denar local provider. */
+export async function ensureOllamaRunning(origin: string, setup = false): Promise<void> {
+  if (process.platform !== 'win32' || process.arch !== 'x64')
+    throw new Error('Automatic Ollama setup requires Windows x64.')
+  if (origin !== DENAR_LOCAL_MANAGED_ORIGIN && origin !== DENAR_LOCAL_EXTERNAL_ORIGIN)
+    throw new Error('Invalid Denar local endpoint.')
+  if (!setup) {
+    const approved = await fs.readFile(approvalPath(origin), 'utf8').catch(() => '')
+    if (approved !== origin) throw new Error('Open Smart Intelligence and complete Local AI setup first.')
+  }
+  if (starting) {
+    if (startingOrigin !== origin) throw new Error('Another local runtime is starting.')
+    return starting
+  }
+  startingOrigin = origin
+  starting = start(origin)
+  try {
+    await starting
+  } finally {
+    starting = undefined
+    startingOrigin = undefined
+  }
+}
+
+async function start(origin: string): Promise<void> {
+  if (await ollamaResponding(origin)) {
+    if (origin === DENAR_LOCAL_MANAGED_ORIGIN && (!owned || ownedOrigin !== origin))
+      throw new Error(
+        'Denar local port 11435 is already in use. Stop the other service or use the existing Ollama instance.'
+      )
+    return
+  }
+  if (owned && ownedOrigin !== origin) throw new Error('Another Denar local server is active.')
+  if (owned && ownedOrigin === origin) throw new Error('The Denar local server is busy or unresponsive. Retry shortly.')
+  const executable = await existingOllamaExecutable()
+  if (!executable) throw new Error('Ollama is not installed. Open Smart Intelligence and run Local AI setup.')
+  const child = spawn(executable, ['serve'], {
+    env: ollamaEnvironment(origin, process.env),
+    windowsHide: true,
+    stdio: 'ignore',
+    shell: false
+  })
+  owned = child
+  ownedOrigin = origin
+  let failure: Error | undefined
+  const release = () => {
+    app.removeListener('will-quit', stop)
+    if (owned === child) {
+      owned = undefined
+      ownedOrigin = undefined
+    }
+  }
+  const stop = () => {
+    if (owned === child && child.exitCode === null) killProcessTree(child)
+  }
+  child.once('error', (error) => {
+    failure = error
+    release()
+  })
+  child.once('exit', release)
+  // oxlint-disable-next-line lifecycle/no-direct-quit -- Observe final quit only to terminate this on-demand child, never initiate or veto quit.
+  app.once('will-quit', stop)
+  try {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if (failure) throw failure
+      if (child.exitCode !== null || owned !== child) throw new Error('Ollama exited before becoming ready.')
+      if (await ollamaResponding(origin)) {
+        if (owned !== child || child.exitCode !== null) throw new Error('Ollama failed to bind its port.')
+        return
+      }
+      await delay(500)
+    }
+    throw new Error('Ollama did not become ready. Check the GPU driver and available memory.')
+  } catch (error) {
+    stop()
+    throw error
+  }
+}

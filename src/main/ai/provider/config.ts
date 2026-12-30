@@ -13,6 +13,7 @@ import { providerService, type ResolvedProviderApiKey } from '@main/data/service
 import { t } from '@main/i18n'
 import { copilotService } from '@main/services/CopilotService'
 import { mergeHeaders } from '@main/utils/http'
+import { DENAR_LOCAL_PROVIDER_ID, isDenarLocalOrigin } from '@shared/ai/denarLocalSetup'
 import { CHERRYAI_PROVIDER_ID, isManagedCherryCloudModel } from '@shared/data/presets/cherryai'
 import { OPENAI_CODEX_PROVIDER_ID } from '@shared/data/presets/codex'
 import { GROK_CLI_PROVIDER_ID } from '@shared/data/presets/grokCli'
@@ -28,7 +29,7 @@ import {
   withoutTrailingApiVersion,
   withoutTrailingSlash
 } from '@shared/utils/api'
-import { isGenerateImageModel } from '@shared/utils/model'
+import { getRawModelId, isGenerateImageModel } from '@shared/utils/model'
 import {
   isAzureOpenAIProvider,
   isGeminiProvider,
@@ -244,7 +245,10 @@ export async function resolveProviderAiSdkConfig(
   options?: ProviderToAiSdkConfigOptions
 ): Promise<ResolvedProviderAiSdkConfig> {
   const { endpointType, baseUrl } = options?.resolvedEndpoint ?? resolveEffectiveEndpoint(provider, model)
-  if (!options?.routeOnly && localOnlyEnabled()) assertLocalInferenceAllowed(provider, model, baseUrl)
+  const denarLocal = provider.id === DENAR_LOCAL_PROVIDER_ID
+  if (!options?.routeOnly && (localOnlyEnabled() || denarLocal)) assertLocalInferenceAllowed(provider, model, baseUrl)
+  if (denarLocal && !isDenarLocalOrigin(baseUrl))
+    throw new Error('Denar Local AI requires its approved loopback endpoint.')
 
   const aiSdkProviderId = appProviderIds[resolveAiSdkProviderId(provider, endpointType)]
 
@@ -488,10 +492,18 @@ export async function resolveProviderAiSdkConfig(
     (endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS || endpointType === undefined)
   const transport = isOpenAICompatibleChat ? withSseKeepaliveFilter(baseFetch) : baseFetch
   config.providerSettings.fetch = async (input, init) => {
-    if (!localOnlyEnabled()) return transport(input, init)
+    if (!localOnlyEnabled() && !denarLocal) return transport(input, init)
     assertLocalInferenceAllowed(provider, model, baseUrl)
     const target = input instanceof Request ? input.url : String(input)
     if (!isLoopbackModelUrl(target)) throw new Error('Local-only inference blocked a non-loopback request.')
+    if (denarLocal) {
+      const origin = new URL(baseUrl).origin
+      if (!isDenarLocalOrigin(target) || new URL(target).origin !== origin)
+        throw new Error('Denar Local AI blocked a request outside its approved endpoint.')
+      const { ensureOllamaRunning, validateDenarLocalModel } = await import('@main/services/denar/localOllamaRuntime')
+      await ensureOllamaRunning(origin)
+      await validateDenarLocalModel(origin, getRawModelId(model), init?.signal ?? undefined)
+    }
     return transport(input, { ...init, redirect: 'error' })
   }
 

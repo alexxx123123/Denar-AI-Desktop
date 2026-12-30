@@ -25,6 +25,7 @@ import { needsPlainToolReasoning } from '@main/ai/replay/routePolicy'
 import { modelService } from '@main/data/services/ModelService'
 import { providerService } from '@main/data/services/ProviderService'
 import { isAbortError } from '@main/utils/error'
+import { DENAR_LOCAL_PROVIDER_ID } from '@shared/ai/denarLocalSetup'
 import { ErrorCode, isDataApiError } from '@shared/data/api/errors'
 import type { Assistant } from '@shared/data/types/assistant'
 import {
@@ -111,6 +112,8 @@ function withFallbackSystemPrompt(model: LanguageModelV3, system: string, provid
 }
 
 export function buildFallbackModels(args: BuildFallbackModelsArgs): FallbackResolver[] {
+  // A Denar-managed local turn never escalates to another provider on failure.
+  if (parseUniqueModelId(args.primaryUniqueModelId).providerId === DENAR_LOCAL_PROVIDER_ID) return []
   if (!args.retryPolicy.enabled) return []
 
   const seen = new Set<UniqueModelId>()

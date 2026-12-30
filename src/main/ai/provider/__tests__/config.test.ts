@@ -110,6 +110,54 @@ async function expectFetchDelegatesToCustomFetch(fetchFn: unknown) {
   expect(net.fetch).toHaveBeenCalled()
 }
 
+const { ensureLocalRuntime, validateLocalModel } = vi.hoisted(() => ({
+  ensureLocalRuntime: vi.fn(async () => undefined),
+  validateLocalModel: vi.fn(async () => undefined)
+}))
+vi.mock('@main/services/denar/localOllamaRuntime', () => ({
+  ensureOllamaRunning: ensureLocalRuntime,
+  validateDenarLocalModel: validateLocalModel
+}))
+
+describe('Denar on-demand local provider', () => {
+  const provider = makeProvider({
+    id: 'denar-local-ollama',
+    presetProviderId: 'ollama',
+    defaultChatEndpoint: ENDPOINT_TYPE.OLLAMA_CHAT,
+    endpointConfigs: { [ENDPOINT_TYPE.OLLAMA_CHAT]: { baseUrl: 'http://127.0.0.1:11435' } }
+  })
+  const model = makeModel({
+    providerId: provider.id,
+    apiModelId: 'qwen3.5:9b',
+    endpointTypes: [ENDPOINT_TYPE.OLLAMA_CHAT]
+  })
+
+  it('defers runtime start until a local request is actually dispatched', async () => {
+    const config = await providerToAiSdkConfig(provider, model)
+    expect(ensureLocalRuntime).not.toHaveBeenCalled()
+    vi.mocked(net.fetch).mockResolvedValueOnce(new Response('{}'))
+    await config.providerSettings.fetch!('http://127.0.0.1:11435/api/chat', { method: 'POST', body: '{}' })
+    expect(ensureLocalRuntime).toHaveBeenCalledOnce()
+    expect(ensureLocalRuntime).toHaveBeenCalledWith('http://127.0.0.1:11435')
+    expect(validateLocalModel).toHaveBeenCalledWith('http://127.0.0.1:11435', 'qwen3.5:9b', undefined)
+  })
+
+  it('blocks alternate loopback and cloud targets, even when the global guard is off', async () => {
+    const config = await providerToAiSdkConfig(provider, model)
+    await expect(config.providerSettings.fetch!('http://127.0.0.1:11434/api/chat')).rejects.toThrow('approved endpoint')
+    await expect(config.providerSettings.fetch!('https://example.com/api/chat')).rejects.toThrow('non-loopback')
+    expect(ensureLocalRuntime).not.toHaveBeenCalled()
+    expect(net.fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not dispatch when the local model cannot be verified', async () => {
+    validateLocalModel.mockRejectedValueOnce(new Error('Unverified model'))
+    const config = await providerToAiSdkConfig(provider, model)
+    await expect(config.providerSettings.fetch!('http://127.0.0.1:11435/api/chat')).rejects.toThrow('Unverified model')
+    expect(net.fetch).not.toHaveBeenCalled()
+  })
+})
+
 describe('Denar local-only inference', () => {
   const localProvider = (baseUrl = 'http://127.0.0.1:11434') =>
     makeProvider({

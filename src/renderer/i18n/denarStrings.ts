@@ -244,6 +244,39 @@ export const denarStrings = {
   'denar.smart.doctor': 'Open Denar Doctor',
   'denar.smart.description':
     'One normal chat can use existing enabled tools for harder tasks. Local routing adjusts supported reasoning only when Smart Auto is selected; manual selections win. No AI request is made just to classify a prompt. For predictable text tasks, the optional interactive UI tool is omitted; explicitly requested visuals and other configured tools remain available. Agents remain available for dedicated agent sessions.',
+  'denar.local.title': 'On-demand Local AI',
+  'denar.local.description':
+    'Nothing is downloaded or started at Denar startup. Check this PC, choose a model and approve setup. Later, the Denar-managed runtime starts only when it receives a local inference request.',
+  'denar.local.inspect': 'Check this PC',
+  'denar.local.checking': 'Checking hardware…',
+  'denar.local.inspect_error': 'Could not inspect local AI requirements.',
+  'denar.local.free': 'free on Denar drive',
+  'denar.local.runtime.external':
+    'Existing local Ollama server detected. Denar will reuse it without changing its lifecycle or idle policy.',
+  'denar.local.runtime.installed': 'An existing Ollama executable was found. No runtime download is needed.',
+  'denar.local.runtime.download':
+    'Ollama is not installed. Setup downloads a verified standalone runtime (about 1.5–1.8 GB) without registering startup tasks.',
+  'denar.local.approval':
+    'Setup approves the runtime and selected model downloads, if needed, and a short local inference test. Model size is approximate. No paid AI request is made by setup.',
+  'denar.local.activate': 'Make this the default for new chats and turn on local-only inference',
+  'denar.local.setup': 'Approve and set up',
+  'denar.local.cancel': 'Cancel setup',
+  'denar.local.ready':
+    'Local AI is ready. The model passed a text inference test and is available in the model selector.',
+  'denar.local.setup_error': 'Local AI setup failed. Retry or select the smaller model.',
+  'denar.local.conflict': 'An existing provider uses the Denar Local AI ID. No provider settings were replaced.',
+  'denar.local.unsupported':
+    'Automatic installation is available on Windows x64. Other platforms can configure Ollama manually.',
+  'denar.local.stage.idle': 'Preparing setup',
+  'denar.local.stage.checking': 'Checking hardware and installation',
+  'denar.local.stage.download': 'Downloading the verified runtime archive',
+  'denar.local.stage.extract': 'Extracting the runtime',
+  'denar.local.stage.start': 'Connecting to the local server',
+  'denar.local.stage.model': 'Downloading model (current layer)',
+  'denar.local.stage.verify': 'Testing local inference',
+  'denar.local.stage.ready': 'Ready',
+  'denar.local.stage.cancelled': 'Cancelled',
+  'denar.local.stage.error': 'Setup failed',
   'denar.smart.local_only': 'Local-only AI inference (built-in runtime)',
   'denar.smart.local_only_hint':
     'Select a downloaded Ollama or LM Studio model on this PC. Blocks cloud models, remote endpoints and paid fallback in the built-in model runtime. The recorded chat token budget is ignored in this mode. Not an offline firewall: local servers, plugins, external agents and scripts can still access the network. Disable Ollama cloud features separately.',

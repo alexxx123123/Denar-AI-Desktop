@@ -80,6 +80,16 @@ describe('buildFallbackModels', () => {
     resolveLanguageModel.mockImplementation(async (_pid, _settings, modelId) => ({ modelId, _resolved: true }))
   })
 
+  it('never creates a fallback resolver for the Denar-managed local model', () => {
+    const resolvers = buildFallbackModels({
+      ...baseArgs,
+      primaryUniqueModelId: 'denar-local-ollama::qwen3.5:9b',
+      retryPolicy: policy(['openai::paid-model'])
+    })
+    expect(resolvers).toEqual([])
+    expect(getByProviderId).not.toHaveBeenCalled()
+  })
+
   it('skips an Astra video fallback because retry retains the primary tools', async () => {
     getByProviderId.mockReturnValue(makeProvider({ id: 'openai' }))
     getByKey.mockReturnValue(makeModel({ apiModelId: 'gpt-6.3-astra', capabilities: [VIDEO] }))
