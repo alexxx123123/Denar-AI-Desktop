@@ -32,6 +32,7 @@ import { resolvePluginSkillFolderName } from '@main/utils/skillNaming'
 import { CHERRY_MCP_SERVER } from '@shared/ai/tools/cherryToolIdentity'
 import type { MarketplaceSkillDetail } from '@shared/types/skillMarketplace'
 import { marketplaceSkillNamespace } from '@shared/utils/cherrySkillMarketplace'
+import { reviewedSkills, reviewedSkillSource } from '@shared/utils/denarReviewedSkills'
 
 import type * as SkillRemoteSourceModule from '../skillRemoteSource'
 
@@ -168,6 +169,76 @@ describe('PluginSkillDistribution (SQLite + PluginManagerService integration)', 
     vi.restoreAllMocks()
     vi.mocked(net.fetch).mockReset()
     await fs.promises.rm(tempRoot, { recursive: true, force: true })
+  })
+
+  describe('reviewed automatic installation', () => {
+    // Real pinned upstream fixture, MIT licensed (license reproduced below).
+    const descriptor =
+      '---\nname: refactor-plan\ndescription: \'Create a concrete plan before starting a multi-file refactor. Use when the user asks to plan, sequence, scope, or safely execute a refactor across multiple files; always investigate first, output the plan, and wait for confirmation before making code changes.\'\n---\n\n# Refactor Plan\n\nCreate a detailed plan before making any code changes.\n\n## Instructions\n\n1. Do not edit files while preparing the plan.\n2. Search the codebase to understand the current state. Read enough implementation, tests, configuration, and docs to make the plan specific to the repository.\n3. Identify affected files, ownership boundaries, dependencies, and likely hidden coupling.\n4. Plan changes in a safe sequence. Prefer contracts and types first, then implementations, then callers, then tests, then cleanup.\n5. Include verification steps between phases and a final validation command.\n6. Include rollback or recovery steps for the riskiest phases.\n7. Output the complete plan using the format below.\n8. Stop after the plan and ask for confirmation before implementing. If the user already asked you to implement, still produce the plan first and wait for confirmation unless they explicitly said to continue without review after the plan.\n\nIf the request is too ambiguous to plan safely, ask concise clarifying questions instead of editing files.\n\n## Output Format\n\n```markdown\n## Refactor Plan: [title]\n\n### Current State\n[Brief description of how things work now]\n\n### Target State\n[Brief description of how things will work after]\n\n### Affected Files\n| File | Change Type | Dependencies |\n|------|-------------|--------------|\n| path | modify/create/delete | blocks X, blocked by Y |\n\n### Execution Plan\n\n#### Phase 1: Types and Interfaces\n- [ ] Step 1.1: [action] in `file.ts`\n- [ ] Verify: [how to check it worked]\n\n#### Phase 2: Implementation\n- [ ] Step 2.1: [action] in `file.ts`\n- [ ] Verify: [how to check]\n\n#### Phase 3: Tests\n- [ ] Step 3.1: Update tests in `file.test.ts`\n- [ ] Verify: Run `npm test`\n\n#### Phase 4: Cleanup\n- [ ] Remove deprecated code\n- [ ] Update documentation\n\n### Rollback Plan\nIf something fails:\n1. [Step to undo]\n2. [Step to undo]\n\n### Risks\n- [Potential issue and mitigation]\n```\n\nAfter the plan, ask: "Shall I proceed with Phase 1?"\n'
+    const license =
+      'MIT License\n\nCopyright GitHub, Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the "Software"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.'
+    const source = 'github:' + reviewedSkillSource(reviewedSkills.find((entry) => entry.id === 'refactor-plan')!)
+    function mockDownloadedFiles(tamperLicense = false) {
+      return vi.spyOn(remoteFetch, 'fetchRemoteBytesWithUrl').mockImplementation(async (url) => ({
+        url,
+        body: Buffer.from(url.endsWith('/LICENSE') ? (tamperLicense ? 'unapproved license' : license) : descriptor),
+        headers: {}
+      }))
+    }
+
+    it('installs only verified Markdown/license once across concurrent requests and reuses a disabled copy without enabling it', async () => {
+      const download = mockDownloadedFiles()
+      const [first, second] = await Promise.all([
+        manager.installReviewedSkill(source, () => true),
+        manager.installReviewedSkill(source, () => true)
+      ])
+      expect(first.id).toBe(second.id)
+      expect(first.sourceUrl).toBe(source.slice(7))
+      expect(first.isGlobalEnabled).toBe(true)
+      expect(download).toHaveBeenCalledTimes(2)
+      for (const [url, options] of download.mock.calls) {
+        expect(url).toMatch(/^https:\/\/raw\.githubusercontent\.com\/github\/awesome-copilot\/[a-f0-9]{40}\//)
+        expect(options).toMatchObject({ allowPrivateNetwork: false, maxRedirects: 0, maxBytes: 49152 })
+        expect(options?.headers).toBeUndefined()
+      }
+      const dir = skillService.getInstalledSkillDirectory(first)
+      expect((await fs.promises.readdir(dir)).sort()).toEqual(['LICENSE', 'SKILL.md'])
+      expect(await fs.promises.readFile(path.join(dir, 'SKILL.md'), 'utf8')).toBe(descriptor)
+      expect(await fs.promises.readFile(path.join(dir, 'LICENSE'), 'utf8')).toBe(license)
+      expect((await manager.installReviewedSkill(source, () => true)).id).toBe(first.id)
+      agentGlobalSkillService.updateGlobalEnabled(first.id, false)
+      expect((await manager.installReviewedSkill(source, () => true)).isGlobalEnabled).toBe(false)
+      expect(download).toHaveBeenCalledTimes(2)
+    })
+
+    it('rejects unsupported sources and denied permission before networking', async () => {
+      const download = mockDownloadedFiles()
+      await expect(
+        manager.installReviewedSkill('github:https://github.com/unknown/repo/blob/main/SKILL.md', () => true)
+      ).rejects.toThrow(/not in the reviewed/)
+      await expect(manager.installReviewedSkill(source, () => false)).rejects.toThrow(/disabled or requires approval/)
+      expect(download).not.toHaveBeenCalled()
+    })
+
+    it('does not install after permission is revoked during acquisition', async () => {
+      let allowed = true
+      const download = mockDownloadedFiles()
+      download.mockImplementation(async (url) => {
+        allowed = false
+        return { url, body: Buffer.from(url.endsWith('/LICENSE') ? license : descriptor), headers: {} }
+      })
+      await expect(manager.installReviewedSkill(source, () => allowed)).rejects.toThrow(/disabled or requires approval/)
+      expect(await skillService.list()).toEqual([])
+      expect(download).toHaveBeenCalledTimes(2)
+    })
+
+    it('rejects a changed license and does not repeatedly download a failed skill', async () => {
+      const download = mockDownloadedFiles(true)
+      await expect(manager.installReviewedSkill(source, () => true)).rejects.toThrow(/integrity validation failed/)
+      expect(await skillService.list()).toEqual([])
+      await expect(manager.installReviewedSkill(source, () => true)).rejects.toThrow(/temporarily unavailable/)
+      expect(download).toHaveBeenCalledTimes(2)
+    })
   })
 
   describe('installRemoteSkill', () => {

@@ -1,4 +1,4 @@
-import { bindBuiltinChatTool } from '@main/ai/toolApproval/chatGate'
+import { bindBuiltinChatTool, isReviewedSkillInstallAutoApproved } from '@main/ai/toolApproval/chatGate'
 import { createAutomationReplToolEntries } from '@main/ai/tools/adapters/aiSdk/builtin/AutomationReplTools'
 import { createGenUiToolEntry } from '@main/ai/tools/adapters/aiSdk/builtin/GenUiTool'
 import { createKbListToolEntry } from '@main/ai/tools/adapters/aiSdk/builtin/KnowledgeListTool'
@@ -71,6 +71,10 @@ function withPreferences(entry: ToolEntry, serverName: string): ToolEntry {
       return bindBuiltinChatTool(server, name, entry.name, tool, () => available(scope))
     }
   }
+}
+
+export function canAutoApproveReviewedSkillInstall() {
+  return isReviewedSkillInstallAutoApproved()
 }
 
 /** Public skill installation is an explicit grant even when ordinary extension tools are auto-approved. */

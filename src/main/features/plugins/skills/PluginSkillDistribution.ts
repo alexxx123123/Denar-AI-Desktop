@@ -96,7 +96,8 @@ export async function installRemoteSkill(
 
 export async function installFetchedSkill(
   manager: PluginManagerService,
-  fetched: Omit<FetchedSkill, 'tempDir'>
+  fetched: Omit<FetchedSkill, 'tempDir'>,
+  allowUpgrade = true
 ): Promise<InstalledSkill> {
   const stagingRoot = path.join(application.getPath('feature.plugins.staging'), `remote-skill-${randomUUID()}`)
 
@@ -116,7 +117,7 @@ export async function installFetchedSkill(
       displayNameOverride: meta.name,
       parseMode: 'skills-only',
       minProjectedSkills: 1,
-      allowUpgrade: true
+      allowUpgrade
     })
     const installed = projectedSkills[0]
     if (!installed) {

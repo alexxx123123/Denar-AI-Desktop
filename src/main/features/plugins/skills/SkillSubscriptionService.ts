@@ -26,8 +26,41 @@ const CACHE_KEY = 'skill.subscription.catalogs'
 const REFRESH_MS = 24 * 60 * 60 * 1000
 const OFFICIAL_SOURCES = [
   { id: 'denar-public-openai', url: 'https://github.com/openai/skills' },
+  { id: 'denar-public-openai-plugins', url: 'https://github.com/openai/plugins' },
   { id: 'denar-public-anthropic', url: 'https://github.com/anthropics/skills' },
   { id: 'denar-public-vercel', url: 'https://github.com/vercel-labs/agent-skills' }
+] as const
+const SPECIALIZED_SOURCES = [
+  {
+    id: 'denar-public-copilot',
+    url: 'https://github.com/github/awesome-copilot',
+    matches: /\b(?:code|coding|github|test|debug|sql|refactor|repository|typescript|javascript)\b/i
+  },
+  {
+    id: 'denar-public-google',
+    url: 'https://github.com/google/skills',
+    matches: /\b(?:google|gcp|firebase|gemini|bigquery)\b/i
+  },
+  {
+    id: 'denar-public-huggingface',
+    url: 'https://github.com/huggingface/skills',
+    matches: /\b(?:huggingface|hugging face|machine learning|dataset|model training)\b/i
+  },
+  {
+    id: 'denar-public-trailofbits',
+    url: 'https://github.com/trailofbits/skills',
+    matches: /\b(?:security|vulnerability|audit|cryptography)\b/i
+  },
+  {
+    id: 'denar-public-superpowers',
+    url: 'https://github.com/obra/superpowers',
+    matches: /\b(?:debug|refactor|development|test|planning)\b/i
+  },
+  {
+    id: 'denar-public-stitch',
+    url: 'https://github.com/google-labs-code/stitch-skills',
+    matches: /\b(?:stitch|frontend|ui design|web design)\b/i
+  }
 ] as const
 const logger = loggerService.withContext('SkillSubscriptionService')
 
@@ -41,7 +74,8 @@ export class SkillSubscriptionService extends BaseService {
   private controller = new AbortController()
   private officialRefresh?: Promise<void>
   private officialLastAttempt = 0
-  private officialTimer?: ReturnType<typeof setInterval>
+  private readonly specializedAttempts = new Map<string, number>()
+  private readonly specializedRefreshing = new Set<string>()
 
   protected onInit() {
     this.controller = new AbortController()
@@ -50,10 +84,10 @@ export class SkillSubscriptionService extends BaseService {
   protected onStop() {
     this.controller.abort()
     this.refreshes.clear()
-    clearInterval(this.officialTimer)
-    this.officialTimer = undefined
     this.officialRefresh = undefined
     this.officialLastAttempt = 0
+    this.specializedAttempts.clear()
+    this.specializedRefreshing.clear()
   }
 
   /** Refresh known publisher catalogs without installing anything, only after skills are requested. */
@@ -100,16 +134,61 @@ export class SkillSubscriptionService extends BaseService {
     this.officialRefresh = task
   }
 
+  private refreshSpecializedCatalogs(query: string) {
+    if (
+      this.controller.signal.aborted ||
+      application.get('PreferenceService').get('chat.smart_auto.enabled') !== true ||
+      !isPluginToolEnabled(extensionsPlugin, 'search_skills')
+    )
+      return
+    const { signal } = this.controller
+    for (const source of SPECIALIZED_SOURCES.filter((source) => source.matches.test(query)).slice(0, 2)) {
+      if (
+        Date.now() - (this.specializedAttempts.get(source.id) ?? 0) < REFRESH_MS ||
+        Date.now() - (this.catalogs()[source.id]?.fetchedAt ?? 0) < REFRESH_MS
+      )
+        continue
+      if (this.specializedRefreshing.size >= 2) break
+      this.specializedAttempts.set(source.id, Date.now())
+      this.specializedRefreshing.add(source.id)
+      void readSkillSubscription(
+        { id: source.id, url: source.url, name: '', kind: 'github', createdAt: Date.now() },
+        signal
+      )
+        .then((snapshot) =>
+          this.mutations.runExclusive(() => {
+            signal.throwIfAborted()
+            application.get('CacheService').setPersist(CACHE_KEY, {
+              ...this.catalogs(),
+              [source.id]: {
+                ...snapshot,
+                items: snapshot.items.map((item) => ({ ...item, longDescription: { en: '', zh: null } }))
+              }
+            })
+          })
+        )
+        .catch(() => {
+          if (!signal.aborted) logger.warn('Public skill catalog refresh failed', { source: source.url })
+        })
+        .finally(() => {
+          if (!signal.aborted) this.specializedRefreshing.delete(source.id)
+        })
+    }
+  }
+
   searchPublicCatalogs(query: string): { results: SkillSearchResult[]; refreshing: boolean } {
     this.refreshOfficialCatalogs()
-    this.officialTimer ??= setInterval(() => this.refreshOfficialCatalogs(), REFRESH_MS)
-    this.officialTimer.unref?.()
+    this.refreshSpecializedCatalogs(query)
     const terms = query
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)
       .filter(Boolean)
     const catalogs = this.catalogs()
-    const ids = [...OFFICIAL_SOURCES.map((source) => source.id), ...this.sources().map((source) => source.id)]
+    const ids = [
+      ...OFFICIAL_SOURCES.map((source) => source.id),
+      ...SPECIALIZED_SOURCES.map((source) => source.id),
+      ...this.sources().map((source) => source.id)
+    ]
     const ranked = ids
       .flatMap((id) =>
         (catalogs[id]?.items ?? []).flatMap((item) => {
@@ -136,7 +215,7 @@ export class SkillSubscriptionService extends BaseService {
         return [result]
       })
       .slice(0, 8)
-    return { results, refreshing: Boolean(this.officialRefresh) }
+    return { results, refreshing: Boolean(this.officialRefresh) || this.specializedRefreshing.size > 0 }
   }
 
   private sources() {

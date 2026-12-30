@@ -296,11 +296,13 @@ it('reviews new and missing approval, dispatch and response edges together', () 
       'mcpAccess.sessionToolAccess mcpAccess.watchMcpRevocation registry.dispatch registry.register resolveMcpSourceSkillAccess toolDecision.authorizeTool',
     'src/main/ai/toolApproval/piToolGate.ts':
       'mcpAccess.liveExternalToolAccess mcpAccess.sessionToolAccess mcpAccess.watchMcpRevocation nativeDecision.authorizeNativeTool nativeInspection.inspectShellCommand pathContainment.isPathWithinAllowedRoots registry.register toolDecision.authorizeTool',
-    'src/main/ai/tools/adapters/aiSdk/builtin/builtinPluginTools.ts': 'chatGate.bindBuiltinChatTool',
+    'src/main/ai/tools/adapters/aiSdk/builtin/builtinPluginTools.ts':
+      'chatGate.bindBuiltinChatTool chatGate.isReviewedSkillInstallAutoApproved',
     'src/main/ai/tools/adapters/aiSdk/builtin/McpResourceReadTool.ts': 'chatGate.chatResource',
     'src/main/ai/tools/adapters/aiSdk/mcp/mcpTools.ts': 'chatGate.bindExternalChatTool chatGate.chatTool',
     'src/main/ai/tools/adapters/aiSdk/mcp/resolveAssistantMcpTools.ts': 'chatGate.chatResource chatGate.chatTool',
-    'src/main/data/services/McpServerService.ts': 'settings.hydrateTx settings.patchExternalTx settings.replaceTx',
+    'src/main/data/services/McpServerService.ts':
+      'settings.hydrateTx settings.patchExternalTx settings.replaceTx settings.resolveExternal',
     'src/main/data/services/McpToolService.ts': 'resolveMcpSourceToolSettings',
     'src/main/data/services/PluginService.ts': 'settings.patchTx settings.readTx',
     'src/main/features/apiGateway/McpSessionStore.ts': 'createMcpBridgeServer',

@@ -58,6 +58,7 @@ import {
 } from '@shared/data/types/assistant'
 import { createUniqueModelId, ENDPOINT_TYPE, type EndpointType, type Model } from '@shared/data/types/model'
 import type { Provider } from '@shared/data/types/provider'
+import { selectReviewedSkill } from '@shared/utils/denarReviewedSkills'
 import { getBaseModelName, isFunctionCallingModel } from '@shared/utils/model'
 import {
   finalizeWebToolRoutes,
@@ -748,6 +749,7 @@ async function resolveRequestToolSignals(
   standaloneArtifact?: boolean
   artifactEnabled?: boolean
   skillWorkflowEnabled?: boolean
+  reviewedSkillId?: string
 }> {
   let mcpIdList = request.mcpToolIds
   if (!mcpIdList) {
@@ -802,23 +804,25 @@ async function resolveRequestToolSignals(
     !mcpIdList?.length &&
     request.messages?.findLast((message) => message.role === 'user')?.parts.every((part) => part.type === 'text') &&
     isStandaloneNativeArtifact(artifactQuery)
+  const skillWorkflowEnabled = Boolean(
+    !standaloneArtifact &&
+    !directRepoLookup &&
+    assistant &&
+    request.conversation.topicId &&
+    !request.oneShot &&
+    !request.utilityTask &&
+    request.contextOwner !== 'caller' &&
+    !request.callOverrides?.tools &&
+    application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
+    wantsSkillWorkflow(mcpRoutingQuery(request.messages)) &&
+    skillWorkflowAvailable()
+  )
   return {
     artifactEnabled,
     standaloneArtifact: Boolean(standaloneArtifact),
     directRepoLookup: Boolean(directRepoLookup),
-    skillWorkflowEnabled: Boolean(
-      !standaloneArtifact &&
-      !directRepoLookup &&
-      assistant &&
-      request.conversation.topicId &&
-      !request.oneShot &&
-      !request.utilityTask &&
-      request.contextOwner !== 'caller' &&
-      !request.callOverrides?.tools &&
-      application.get('PreferenceService').get('chat.smart_auto.enabled') === true &&
-      wantsSkillWorkflow(mcpRoutingQuery(request.messages)) &&
-      skillWorkflowAvailable()
-    ),
+    skillWorkflowEnabled,
+    reviewedSkillId: skillWorkflowEnabled ? selectReviewedSkill(artifactQuery)?.id : undefined,
     mcpToolIds: new Set(mcpIdList ?? []),
     mcpResourceServerIds: new Set(
       directRepoLookup ? [] : resolveMcpResourceServers(assistant).map((server) => server.id)
@@ -893,6 +897,7 @@ export async function resolveTools(
     computerUseEnabled,
     genUiEnabled,
     skillWorkflowEnabled,
+    reviewedSkillId,
     artifactEnabled,
     directRepoLookup
   } = signals ?? (await resolveRequestToolSignals(request, assistant))
@@ -913,6 +918,7 @@ export async function resolveTools(
       computerUseEnabled,
       genUiEnabled,
       skillWorkflowEnabled,
+      reviewedSkillId,
       artifactEnabled,
       mcpToolIds,
       mcpResourceServerIds,

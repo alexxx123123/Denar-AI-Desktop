@@ -66,6 +66,7 @@ import {
   installSkillFromZip,
   installSubscriptionSkill
 } from './skills/PluginSkillDistribution'
+import { installReviewedSkill } from './skills/reviewedSkillInstall'
 import { SkillRepositoryCheckout } from './skills/SkillRepositoryCheckout'
 
 const logger = loggerService.withContext('PluginManagerService')
@@ -653,6 +654,10 @@ export class PluginManagerService extends BaseService {
     return this.skillRepositoryCheckout.install(installSources, async (skill) => {
       await installFetchedSkill(this, skill)
     })
+  }
+
+  installReviewedSkill(source: string, allowed: () => boolean, signal?: AbortSignal): Promise<InstalledSkill> {
+    return installReviewedSkill(this, source, allowed, signal)
   }
 
   async installRemoteSkill(options: SkillInstallOptions): Promise<InstalledSkill> {

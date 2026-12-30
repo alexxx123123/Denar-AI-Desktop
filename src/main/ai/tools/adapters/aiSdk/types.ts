@@ -22,6 +22,7 @@ export interface ToolApplyScope {
   readonly assistant?: Assistant
   readonly artifactEnabled?: boolean
   readonly skillWorkflowEnabled?: boolean
+  readonly reviewedSkillId?: string
   readonly browserEnabled?: boolean
   readonly computerUseEnabled?: boolean
   /**

@@ -53,16 +53,20 @@ describe('automatic public skill catalogs', () => {
       expect(service.searchPublicCatalogs('Excel')).toEqual({ results: [], refreshing: true })
       service.searchPublicCatalogs('spreadsheet')
       await vi.waitFor(() => expect(service.searchPublicCatalogs('Excel').results).toHaveLength(1))
-      expect(readSkillSubscription).toHaveBeenCalledTimes(3)
+      expect(readSkillSubscription).toHaveBeenCalledTimes(4)
       expect(service.searchPublicCatalogs('unrelated').results).toEqual([])
       expect(service.searchPublicCatalogs('Excel').results[0].installSource).toContain('anthropics/skills')
       expect(
         application.get('CacheService').getPersist('skill.subscription.catalogs')['denar-public-anthropic'].items[0]
           .longDescription.en
       ).toBe('')
+      service.searchPublicCatalogs('security audit')
+      service.searchPublicCatalogs('security audit')
+      expect(readSkillSubscription).toHaveBeenCalledTimes(5)
+      expect(vi.mocked(readSkillSubscription).mock.calls.at(-1)?.[0].url).toBe('https://github.com/trailofbits/skills')
       MockMainPreferenceServiceUtils.setPreferenceValue('chat.smart_auto.enabled', false)
-      service.searchPublicCatalogs('Excel')
-      expect(readSkillSubscription).toHaveBeenCalledTimes(3)
+      service.searchPublicCatalogs('Google Firebase')
+      expect(readSkillSubscription).toHaveBeenCalledTimes(5)
     } finally {
       await service._doStop()
       MockMainPreferenceServiceUtils.resetMocks()

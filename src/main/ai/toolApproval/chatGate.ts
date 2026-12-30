@@ -128,6 +128,11 @@ export function bindExternalChatTool({ serverId, name, id }: McpTool) {
   }
 }
 
+export function isReviewedSkillInstallAutoApproved() {
+  const access = sessionToolAccess('extensions', 'install_skill') ?? unavailableMcpTool
+  return authorizeTool(access, 'default', { currentTurn: 'interactive', userResponse: 'stream' }).kind === 'allow'
+}
+
 export function bindBuiltinChatTool(
   server: string,
   tool: string,
