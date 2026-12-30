@@ -193,6 +193,33 @@ describe('McpSettings', () => {
     expect(mocks.updateMcpServer).not.toHaveBeenCalled()
   })
 
+  it('switches the existing GitHub connection to full access only on Save, preserving the protected token', async () => {
+    currentSearch = {}
+    const saved = 'denar-protected-github:v1:fixture'
+    currentServer = {
+      id: 'github',
+      name: 'GitHub',
+      type: 'streamableHttp',
+      installSource: 'manual',
+      isActive: false,
+      baseUrl: 'https://api.githubcopilot.com/mcp/x/all/readonly',
+      headers: { Authorization: saved, 'X-MCP-Readonly': 'true' }
+    }
+    const user = userEvent.setup()
+    render(<McpSettings />)
+    await user.click(screen.getByRole('button', { name: 'denar.integrations.github_full' }))
+    expect(mocks.updateMcpServer).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /common\.save/ }))
+    await waitFor(() =>
+      expect(mocks.updateMcpServer).toHaveBeenCalledWith({
+        body: expect.objectContaining({
+          baseUrl: 'https://api.githubcopilot.com/mcp/x/all',
+          headers: { Authorization: saved }
+        })
+      })
+    )
+  })
+
   it('preserves edits for the same server ID and loads defaults for a different server ID', async () => {
     currentSearch = {}
     currentServer = {

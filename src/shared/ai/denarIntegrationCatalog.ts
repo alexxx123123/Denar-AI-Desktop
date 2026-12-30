@@ -15,10 +15,19 @@ export const DENAR_PROTECTED_GITHUB_PREFIX = 'denar-protected-github:v1:'
 
 export const DENAR_GITHUB_REPOSITORIES_TOOL = 'denar_list_my_repositories'
 
-export const DENAR_GITHUB_READONLY_ENDPOINT = 'https://api.githubcopilot.com/mcp/x/all/readonly'
+export const DENAR_GITHUB_FULL_ENDPOINT = 'https://api.githubcopilot.com/mcp/x/all'
+export const DENAR_GITHUB_READONLY_ENDPOINT = DENAR_GITHUB_FULL_ENDPOINT + '/readonly'
 
 export function isDenarGitHubReadOnlyEndpoint(url?: string): boolean {
   return url === DENAR_GITHUB_READONLY_ENDPOINT || url === DENAR_GITHUB_READONLY_ENDPOINT + '/'
+}
+
+export function isDenarGitHubFullEndpoint(url?: string): boolean {
+  return url === DENAR_GITHUB_FULL_ENDPOINT || url === DENAR_GITHUB_FULL_ENDPOINT + '/'
+}
+
+export function isDenarGitHubEndpoint(url?: string): boolean {
+  return isDenarGitHubReadOnlyEndpoint(url) || isDenarGitHubFullEndpoint(url)
 }
 
 /** Only provider-published endpoints. Google/Microsoft require separate OAuth client setup. */
@@ -60,7 +69,9 @@ export function findDenarIntegrationServer(integration: DenarIntegration, server
     (server) =>
       server.type === 'streamableHttp' &&
       server.baseUrl !== undefined &&
-      normalize(server.baseUrl) === normalize(integration.endpoint!)
+      (integration.id === 'github'
+        ? isDenarGitHubEndpoint(server.baseUrl)
+        : normalize(server.baseUrl) === normalize(integration.endpoint!))
   )
   // Prefer an enabled config, but never overwrite or create a duplicate.
   return matches.find((server) => server.isActive) ?? matches[0]

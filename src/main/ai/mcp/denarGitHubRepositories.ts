@@ -5,7 +5,7 @@ import { resolveGitHubHeaders } from '@main/utils/denarGitHubCredential'
 import {
   DENAR_GITHUB_REPOSITORIES_TOOL,
   DENAR_PROTECTED_GITHUB_PREFIX,
-  isDenarGitHubReadOnlyEndpoint
+  isDenarGitHubEndpoint
 } from '@shared/ai/denarIntegrationCatalog'
 import type { McpServer } from '@shared/data/types/mcpServer'
 
@@ -13,7 +13,7 @@ export function supportsDenarGitHubRepositories(server: McpServer): boolean {
   return (
     server.isActive &&
     server.type === 'streamableHttp' &&
-    isDenarGitHubReadOnlyEndpoint(server.baseUrl) &&
+    isDenarGitHubEndpoint(server.baseUrl) &&
     Object.entries(server.headers ?? {}).some(
       ([key, value]) => key.toLowerCase() === 'authorization' && value.startsWith(DENAR_PROTECTED_GITHUB_PREFIX)
     )

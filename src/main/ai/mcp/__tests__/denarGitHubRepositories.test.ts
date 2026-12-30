@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { DENAR_GITHUB_READONLY_ENDPOINT, DENAR_PROTECTED_GITHUB_PREFIX } from '@shared/ai/denarIntegrationCatalog'
+import {
+  DENAR_GITHUB_FULL_ENDPOINT,
+  DENAR_GITHUB_READONLY_ENDPOINT,
+  DENAR_PROTECTED_GITHUB_PREFIX
+} from '@shared/ai/denarIntegrationCatalog'
 import type { McpServer } from '@shared/data/types/mcpServer'
 
 import { listDenarGitHubRepositories, supportsDenarGitHubRepositories } from '../denarGitHubRepositories'
@@ -101,6 +105,7 @@ describe('Denar authenticated GitHub listing', () => {
       headers: { Authorization: DENAR_PROTECTED_GITHUB_PREFIX + 'fixture' }
     } as McpServer
     expect(supportsDenarGitHubRepositories(server)).toBe(true)
+    expect(supportsDenarGitHubRepositories({ ...server, baseUrl: DENAR_GITHUB_FULL_ENDPOINT })).toBe(true)
     expect(supportsDenarGitHubRepositories({ ...server, isActive: false })).toBe(false)
     expect(supportsDenarGitHubRepositories({ ...server, baseUrl: 'https://example.com/mcp' })).toBe(false)
     expect(supportsDenarGitHubRepositories({ ...server, headers: { Authorization: 'Bearer fake' } })).toBe(false)

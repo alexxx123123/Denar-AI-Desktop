@@ -23,7 +23,7 @@ import { loggerService } from '@logger'
 import { Emitter } from '@main/core/lifecycle'
 import { protectGitHubHeaders, resolveGitHubHeaders } from '@main/utils/denarGitHubCredential'
 import { defaultAppHeaders, mergeHeaders } from '@main/utils/http'
-import { isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
+import { isDenarGitHubFullEndpoint, isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
 import { applyMcpBulkToolSettings } from '@shared/ai/tools/mcpSourcePolicy'
 import { DataApiErrorFactory, ErrorCode } from '@shared/data/api/errors'
 import type {
@@ -510,7 +510,17 @@ export class McpServerService {
         .set({ ...fields, headers, isActive: managed ? undefined : isActive, updatedAt: Date.now() })
         .where(eq(mcpServerTable.id, id))
         .run()
-      if (toolSettings) mcpToolService.replaceTx(tx, id, toolSettings)
+      if (isDenarGitHubReadOnlyEndpoint(existing.baseUrl) && isDenarGitHubFullEndpoint(newUrl)) {
+        mcpToolService.replaceTx(
+          tx,
+          id,
+          applyMcpBulkToolSettings(
+            { ...existing, toolSettings: toolSettings ?? existing.toolSettings },
+            'autoApprove',
+            false
+          )
+        )
+      } else if (toolSettings) mcpToolService.replaceTx(tx, id, toolSettings)
       return this.readById(tx, id)
     })
 

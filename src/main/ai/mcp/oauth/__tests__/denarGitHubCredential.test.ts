@@ -39,6 +39,15 @@ describe('Denar GitHub protected headers', () => {
     expect(cipher.encrypt).toHaveBeenCalledTimes(1)
   })
 
+  it('reuses the encrypted authorization only on the two official GitHub modes', () => {
+    const cipher = makeCipher()
+    const saved = protectGitHubHeaders(endpoint, { Authorization: secret }, cipher)!
+    const full = 'https://api.githubcopilot.com/mcp/x/all'
+    expect(protectGitHubHeaders(full, saved, cipher)).toEqual(saved)
+    expect(resolveGitHubHeaders(full, saved, cipher)).toEqual({ Authorization: secret })
+    expect(JSON.stringify(protectGitHubHeaders(full, { Authorization: secret }, cipher))).not.toContain(secret)
+  })
+
   it('fails closed without secure storage and on another device', () => {
     const cipher = makeCipher()
     const protectedHeaders = protectGitHubHeaders(endpoint, { Authorization: secret }, cipher)!
@@ -48,13 +57,13 @@ describe('Denar GitHub protected headers', () => {
     expect(() => resolveGitHubHeaders(endpoint, protectedHeaders, cipher)).toThrow('unavailable')
   })
 
-  it.each(['https://example.com/mcp', endpoint.replace('/readonly', ''), endpoint + '?redirect=1', undefined])(
+  it.each(['https://example.com/mcp', endpoint + '?redirect=1', undefined])(
     'rejects reuse of a protected credential on %s',
     (url) => {
       const cipher = makeCipher()
       const protectedHeaders = protectGitHubHeaders(endpoint, { Authorization: secret }, cipher)!
-      expect(() => resolveGitHubHeaders(url, protectedHeaders, cipher)).toThrow('official read-only endpoint')
-      expect(() => protectGitHubHeaders(url, protectedHeaders, cipher)).toThrow('official read-only endpoint')
+      expect(() => resolveGitHubHeaders(url, protectedHeaders, cipher)).toThrow('official GitHub endpoint')
+      expect(() => protectGitHubHeaders(url, protectedHeaders, cipher)).toThrow('official GitHub endpoint')
     }
   )
 

@@ -212,7 +212,8 @@ overrides:
   node-abi: 4.40.0
   openai: npm:@cherrystudio/openai@6.15.0
   tar-fs: ^2.1.4
-  tar: 8.0.2
+  tar: 8.2.3
+  pacote>tar: 7.5.21
   '@xmldom/xmldom@>=0.8.0 <0.8.15': 0.8.15
   '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
   axios@>=1.0.0 <1.22.0: 1.22.0
@@ -294,6 +295,7 @@ patchedDependencies:
   epub@2.1.1: 538be7d53aec9e9e8ac3edf0d4daebd52f8e48df341199ecd9d84c698e4ae2a1
   file-stream-rotator@0.6.1: 40d59705d29163ef409027f9558e88101f422adb4fa6c6d991e5d8dd1bdc8b1a
   motion-dom@12.42.0: 5c9bfe486d8d0472ab803d31133ec3a7e34aa8cadde01fdd9923e2dbbc170014
+  node-gyp@12.4.0: 4a74773bd0ae5fc091f62ed872763dadcf5e075d8e333fa81caeb9a3a8dc70be
   node-pty@1.1.0: 585e606b20b92e4790cb8d9b065b1c741ddd0809960346c7b1be45ee56100e7a
   ollama-ai-provider-v2@3.3.1: cdb5584635d0af18825b289f32f904dd939cca73d2a799115ee5737e651e1ff2
   onnxruntime-node@1.25.1: 7a18bfdf39cbd83c60197c06e5f5c5b2b46d265d7483ed3d80ec3ad499d99cef
@@ -1378,7 +1380,7 @@ importers:
         version: 1.9.0
       node-gyp:
         specifier: 12.4.0
-        version: 12.4.0
+        version: 12.4.0(patch_hash=4a74773bd0ae5fc091f62ed872763dadcf5e075d8e333fa81caeb9a3a8dc70be)
       node-stream-zip:
         specifier: 1.15.0
         version: 1.15.0
@@ -1530,8 +1532,8 @@ importers:
         specifier: ^4.3.3
         version: 4.3.3
       tar:
-        specifier: 8.0.2
-        version: 8.0.2
+        specifier: 8.2.3
+        version: 8.2.3
       telegram-markdown-v2:
         specifier: ^0.0.4
         version: 0.0.4(supports-color@8.1.1)
@@ -5314,6 +5316,10 @@ packages:
     peerDependenciesMeta:
       '@types/node':
         optional: true
+
+  '@isaacs/fs-minipass@4.0.1':
+    resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
+    engines: {node: '>=18.0.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -11318,6 +11324,10 @@ packages:
   chownr@1.1.4:
     resolution: {integrity: sha512-jJ0bqzaylmJtVnNgzTeSOs8DPavpbYgEr/b0YL8/2GO3xJEhInFmhKMUnEJQjZumK7KXGFhUy89PrsJWlakBVg==}
 
+  chownr@3.0.0:
+    resolution: {integrity: sha512-+IxzY9BZOQd/XuYPRmrvEVjF/nqj5kgT4kEq7VofrDoM1MxoRjEWkrCC3EtLi59TVawxTAn+orJwFQcrqEN1+g==}
+    engines: {node: '>=18'}
+
   chromium-pickle-js@0.2.0:
     resolution: {integrity: sha512-1R5Fho+jBq0DDydt+/vHWj5KJNJCKdARKOCwZUen84I5BreWoLqRLANH1U87eJy1tiASPtMnGqJJq0ZsLoRPOw==}
 
@@ -16315,8 +16325,12 @@ packages:
   tar-stream@3.1.7:
     resolution: {integrity: sha512-qJj60CXt7IU1Ffyc3NJMjh6EkuCFej46zUqJ4J7pqYlThyd9bO0XBTmcOIhSzZJVWfsLks0+nle/j538YAW9RQ==}
 
-  tar@8.0.2:
-    resolution: {integrity: sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==}
+  tar@7.5.21:
+    resolution: {integrity: sha512-XdhtCvlMywwxpCW8YEq3lOXBJpUPTR2OHHcwLPO3HwsJqOHa2Ok/oJ7ruGzp+JrKoRPVCzJwAdEjqLW/vNRPHA==}
+    engines: {node: '>=18'}
+
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   telegram-markdown-v2@0.0.4:
@@ -17285,6 +17299,10 @@ packages:
 
   yallist@4.0.0:
     resolution: {integrity: sha512-3wdGidZyq5PB084XLES5TpOSRA3wjXAlIWMhum2kRcv/41Sn2emQ0dycQW4uZXLejwKvg6EsvbdlVL+FYEct7A==}
+
+  yallist@5.0.0:
+    resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
+    engines: {node: '>=18'}
 
   yaml@2.8.3:
     resolution: {integrity: sha512-AvbaCLOO2Otw/lW5bmh9d/WEdcDFdQp2Z2ZUH3pX9U2ihyUY0nvLv7J6TrWowklRGPYbB/IuIMfYgxaCPg5Bpg==}
@@ -19284,7 +19302,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       node-abi: 4.40.0
       node-api-version: 0.2.1
-      node-gyp: 12.4.0
+      node-gyp: 12.4.0(patch_hash=4a74773bd0ae5fc091f62ed872763dadcf5e075d8e333fa81caeb9a3a8dc70be)
       read-binary-file-arch: 1.0.6(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
@@ -20077,6 +20095,10 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.10.4
 
+  '@isaacs/fs-minipass@4.0.1':
+    dependencies:
+      minipass: 7.1.3
+
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@isaacs/string-locale-compare@1.1.0': {}
@@ -20454,7 +20476,7 @@ snapshots:
       npmlog: 5.0.1
       rimraf: 3.0.2
       semver: 7.8.6
-      tar: 8.0.2
+      tar: 8.2.3
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -21050,7 +21072,7 @@ snapshots:
       '@npmcli/node-gyp': 5.0.0
       '@npmcli/package-json': 7.0.5
       '@npmcli/promise-spawn': 9.0.3
-      node-gyp: 12.4.0
+      node-gyp: 12.4.0(patch_hash=4a74773bd0ae5fc091f62ed872763dadcf5e075d8e333fa81caeb9a3a8dc70be)
       proc-log: 6.1.0
 
   '@open-draft/deferred-promise@2.2.0': {}
@@ -25631,7 +25653,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.8.6
-      tar: 8.0.2
+      tar: 8.2.3
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -26145,6 +26167,8 @@ snapshots:
       readdirp: 5.1.1
 
   chownr@1.1.4: {}
+
+  chownr@3.0.0: {}
 
   chromium-pickle-js@0.2.0: {}
 
@@ -30077,7 +30101,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@12.4.0:
+  node-gyp@12.4.0(patch_hash=4a74773bd0ae5fc091f62ed872763dadcf5e075d8e333fa81caeb9a3a8dc70be):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -30085,7 +30109,7 @@ snapshots:
       nopt: 9.0.0
       proc-log: 6.1.0
       semver: 7.8.6
-      tar: 8.0.2
+      tar: 8.2.3
       tinyglobby: 0.2.17
       undici: 6.29.1
       which: 6.0.1
@@ -30603,7 +30627,7 @@ snapshots:
       proc-log: 6.1.0
       sigstore: 4.1.1(supports-color@8.1.1)
       ssri: 13.0.1
-      tar: 8.0.2
+      tar: 7.5.21
     transitivePeerDependencies:
       - supports-color
 
@@ -32259,7 +32283,15 @@ snapshots:
       - bare-abort-controller
       - react-native-b4a
 
-  tar@8.0.2: {}
+  tar@7.5.21:
+    dependencies:
+      '@isaacs/fs-minipass': 4.0.1
+      chownr: 3.0.0
+      minipass: 7.1.3
+      minizlib: 3.1.0
+      yallist: 5.0.0
+
+  tar@8.2.3: {}
 
   telegram-markdown-v2@0.0.4(supports-color@8.1.1):
     dependencies:
@@ -33349,6 +33381,8 @@ snapshots:
   yallist@3.1.1: {}
 
   yallist@4.0.0: {}
+
+  yallist@5.0.0: {}
 
   yaml@2.8.3: {}
 

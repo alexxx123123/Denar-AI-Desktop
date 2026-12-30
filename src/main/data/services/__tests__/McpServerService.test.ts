@@ -77,7 +77,7 @@ describe('McpServerService', () => {
     expect(created.headers).toEqual(row().headers)
     expect(mcpServerService.findByConfig(config)?.id).toBe(created.id)
     expect(() => mcpServerService.update(created.id, { baseUrl: 'https://example.com/mcp' })).toThrow(
-      'official read-only endpoint'
+      'official GitHub endpoint'
     )
     expect(row().baseUrl).toBe(DENAR_GITHUB_READONLY_ENDPOINT)
     const rotated = mcpServerService.update(created.id, { headers: { Authorization: 'Bearer replacement' } })
@@ -85,6 +85,39 @@ describe('McpServerService', () => {
     expect(rotated.headers).not.toEqual(created.headers)
     mcpServerService.update(created.id, { headers: {} })
     expect(row().headers).toEqual({})
+  })
+
+  it('upgrades the same GitHub connection without leaking the token or inheriting write approval', () => {
+    const server = mcpServerService.create({
+      name: 'GitHub',
+      type: 'streamableHttp',
+      baseUrl: DENAR_GITHUB_READONLY_ENDPOINT,
+      headers: { Authorization: 'Bearer fixture-upgrade-secret' },
+      toolSettings: { get_file_contents: { enabled: false } }
+    })
+    const approved = mcpServerService.updateToolAccess(server.id, {
+      kind: 'tool-bulk',
+      server: server.name,
+      field: 'autoApprove',
+      value: 'all'
+    })
+    expect(mcpToolService.resolveExternal(approved, { name: 'push_files' }).autoApprove).toBe(true)
+    const full = mcpServerService.update(server.id, { baseUrl: 'https://api.githubcopilot.com/mcp/x/all' })
+    expect(full.id).toBe(server.id)
+    expect(full.headers).toEqual(server.headers)
+    expect(JSON.stringify(full.headers)).not.toContain('fixture-upgrade-secret')
+    expect(mcpToolService.resolveExternal(full, { name: 'get_file_contents' }).enabled).toBe(false)
+    expect(mcpToolService.resolveExternal(full, { name: 'push_files' }).autoApprove).toBe(false)
+    const explicitlyApproved = mcpServerService.updateToolAccess(server.id, {
+      kind: 'tool-bulk',
+      server: server.name,
+      field: 'autoApprove',
+      value: 'all'
+    })
+    expect(mcpToolService.resolveExternal(explicitlyApproved, { name: 'push_files' }).autoApprove).toBe(true)
+    expect(() =>
+      mcpServerService.update(server.id, { baseUrl: 'https://api.githubcopilot.com.evil.test/mcp/x/all' })
+    ).toThrow()
   })
 
   it('patches one tool without replacing existing server choices or sibling rules', async () => {

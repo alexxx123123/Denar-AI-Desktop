@@ -39,7 +39,7 @@ import { BaseService, DependsOn, Emitter, type Event, Injectable, Phase, Service
 import { WindowType } from '@main/core/window/types'
 import { t } from '@main/i18n'
 import { clampImageForModel } from '@main/utils/image'
-import { DENAR_GITHUB_REPOSITORIES_TOOL, isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
+import { DENAR_GITHUB_REPOSITORIES_TOOL, isDenarGitHubEndpoint } from '@shared/ai/denarIntegrationCatalog'
 import type { SharedCacheKey } from '@shared/data/cache/cacheSchemas'
 import type { McpRuntimeStatus } from '@shared/data/cache/cacheValueTypes'
 import type { McpServer } from '@shared/data/types/mcpServer'
@@ -1186,7 +1186,7 @@ export class McpRuntimeService extends BaseService {
         }
 
         const checkDispatch = this.bindDispatch(server, name)
-        if (name === DENAR_GITHUB_REPOSITORIES_TOOL && isDenarGitHubReadOnlyEndpoint(server.baseUrl)) {
+        if (name === DENAR_GITHUB_REPOSITORIES_TOOL && isDenarGitHubEndpoint(server.baseUrl)) {
           if (!supportsDenarGitHubRepositories(server))
             throw new McpConfigurationError('Repository listing requires a configured GitHub token')
           if (audience === 'app') throw new McpConfigurationError('Repository listing is unavailable to MCP apps')

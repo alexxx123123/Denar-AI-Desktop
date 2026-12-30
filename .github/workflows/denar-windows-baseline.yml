@@ -101,6 +101,8 @@ jobs:
           name: denar-dependency-audit
           path: ${{ runner.temp }}/denar-dependency-audit-*.json
           if-no-files-found: warn
+      - name: Test native header extraction and checksums
+        run: node --test scripts/release/denar-native-header-extraction.test.cjs
       - name: Test packaging and license preservation
         run: pnpm test:scripts scripts/__tests__/computer-use-runtime-packaging.test.ts
       - name: Runtime package cache identity
@@ -187,7 +189,7 @@ jobs:
         run: |
           pnpm test:shared src/shared/ai/tools/__tests__/mcpSourcePolicy.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          pnpm test:renderer --maxWorkers=2 src/renderer/pages/extensions/mcp/__tests__/McpTool.test.tsx
+          pnpm test:renderer --maxWorkers=2 src/renderer/pages/extensions/mcp/__tests__/McpTool.test.tsx src/renderer/pages/extensions/mcp/__tests__/McpSettings.test.tsx
       - name: Test chart readability
         run: pnpm exec vitest run --project ui packages/ui/src/components/composites/chart/charts/__tests__/build-cartesian-option.test.ts
       - name: Test graceful update restart

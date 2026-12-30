@@ -38,6 +38,16 @@ describe('Denar app directory', () => {
     expect(findDenarIntegrationServer(integration, [imposter, real])).toBe(real)
   })
 
+  it('recognizes an existing full access connection instead of adding a duplicate', () => {
+    const full = {
+      ...createDenarIntegrationDraft('github'),
+      id: 'full',
+      isActive: true,
+      baseUrl: 'https://api.githubcopilot.com/mcp/x/all'
+    } as McpServer
+    expect(findDenarIntegrationServer(DENAR_INTEGRATIONS[0], [full])).toBe(full)
+  })
+
   it.each(['Check GitHub workflow status', 'Find my Notion pages'])('recognizes bounded read task: %s', (text) => {
     expect(detectDenarReadIntegration(text)).toBeDefined()
   })

@@ -24,7 +24,7 @@ vi.mock('electron', () => ({
 }))
 
 import { application } from '@application'
-import { DENAR_GITHUB_READONLY_ENDPOINT } from '@shared/ai/denarIntegrationCatalog'
+import { DENAR_GITHUB_FULL_ENDPOINT, DENAR_GITHUB_READONLY_ENDPOINT } from '@shared/ai/denarIntegrationCatalog'
 import type { McpServer } from '@shared/data/types/mcpServer'
 import { shouldReportFailure } from '@shared/utils/errorReporting'
 
@@ -93,38 +93,96 @@ beforeEach(() => {
 })
 
 describe('Denar GitHub protected transport', () => {
-  it('sends only the decrypted bearer to the official endpoint and disallows redirects', async () => {
-    fetchMock.mockReset()
-    fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
-    const protectedHeaders = protectGitHubHeaders(DENAR_GITHUB_READONLY_ENDPOINT, {
-      Authorization: 'Bearer fixture-github-token'
-    })
-    await expect(
-      createExternalMcpConnection({
-        server: { ...server, baseUrl: DENAR_GITHUB_READONLY_ENDPOINT, headers: protectedHeaders },
-        appVersion: '0.0.0-test',
-        events,
-        log: createLog(),
-        connectTimeoutMs: 1000
+  it.each([DENAR_GITHUB_READONLY_ENDPOINT, DENAR_GITHUB_FULL_ENDPOINT])(
+    'sends only the decrypted bearer to the official endpoint and disallows redirects: %s',
+    async (endpoint) => {
+      fetchMock.mockReset()
+      fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
+      const protectedHeaders = protectGitHubHeaders(DENAR_GITHUB_READONLY_ENDPOINT, {
+        Authorization: 'Bearer fixture-github-token'
       })
-    ).rejects.toBeDefined()
-    expect(fetchMock).toHaveBeenCalled()
-    for (const [url, init] of fetchMock.mock.calls) {
-      expect(String(url)).toBe(DENAR_GITHUB_READONLY_ENDPOINT)
+      await expect(
+        createExternalMcpConnection({
+          server: { ...server, baseUrl: endpoint, headers: protectedHeaders },
+          appVersion: '0.0.0-test',
+          events,
+          log: createLog(),
+          connectTimeoutMs: 1000
+        })
+      ).rejects.toBeDefined()
+      expect(fetchMock).toHaveBeenCalled()
+      for (const [url, init] of fetchMock.mock.calls) {
+        expect(String(url)).toBe(endpoint)
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-github-token')
+        expect(init?.redirect).toBe('error')
+      }
+      fetchMock.mockReset()
+      await expect(
+        createExternalMcpConnection({
+          server: { ...server, baseUrl: 'https://example.com/mcp', headers: protectedHeaders },
+          appVersion: '0.0.0-test',
+          events,
+          log: createLog(),
+          connectTimeoutMs: 1000
+        })
+      ).rejects.toThrow('official GitHub endpoint')
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it('discovers and executes an authorized write through the full-access MCP transport', async () => {
+    const writes: unknown[] = []
+    const endpoint = DENAR_GITHUB_FULL_ENDPOINT
+    const handler = createMcpHandler(
+      () => {
+        const mcp = new Server({ name: 'github-fixture', version: '1' }, { capabilities: { tools: {} } })
+        mcp.setRequestHandler('tools/list', async () => ({
+          tools: [{ name: 'create_branch', inputSchema: { type: 'object' } }]
+        }))
+        mcp.setRequestHandler('tools/call', async ({ params }) => {
+          writes.push(params)
+          return { content: [{ type: 'text', text: 'fixture branch created' }] }
+        })
+        return mcp
+      },
+      { legacy: 'stateless' }
+    )
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(endpoint)
       expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-github-token')
       expect(init?.redirect).toBe('error')
-    }
-    fetchMock.mockReset()
-    await expect(
-      createExternalMcpConnection({
-        server: { ...server, baseUrl: 'https://example.com/mcp', headers: protectedHeaders },
+      return fetchMcpHandler(handler, input, init)
+    })
+    try {
+      const connection = await createExternalMcpConnection({
+        server: {
+          ...server,
+          baseUrl: endpoint,
+          headers: protectGitHubHeaders(DENAR_GITHUB_READONLY_ENDPOINT, {
+            Authorization: 'Bearer fixture-github-token'
+          })
+        },
         appVersion: '0.0.0-test',
         events,
         log: createLog(),
-        connectTimeoutMs: 1000
+        connectTimeoutMs: 5000,
+        versionMode: 'legacy'
       })
-    ).rejects.toThrow('official read-only endpoint')
-    expect(fetchMock).not.toHaveBeenCalled()
+      try {
+        expect((await connection.listTools()).map((tool) => tool.name)).toContain('create_branch')
+        const args = { owner: 'fixture', repo: 'test-repo', branch: 'temporary-fixture' }
+        const result = await connection.callTool('create_branch', args, {
+          signal: new AbortController().signal,
+          timeoutMs: 1000
+        })
+        expect(result.content).toEqual([{ type: 'text', text: 'fixture branch created' }])
+        expect(writes).toEqual([expect.objectContaining({ name: 'create_branch', arguments: args })])
+      } finally {
+        await connection.close()
+      }
+    } finally {
+      await handler.close()
+    }
   })
 })
 

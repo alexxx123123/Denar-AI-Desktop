@@ -11,6 +11,7 @@ import { mcpServerService } from '@main/data/services/McpServerService'
 import {
   DENAR_INTEGRATIONS,
   DENAR_GITHUB_REPOSITORIES_TOOL,
+  isDenarGitHubEndpoint,
   isDenarGitHubReadOnlyEndpoint,
   type DenarIntegration,
   findDenarIntegrationServer
@@ -110,7 +111,7 @@ function smartServerMatches(query: string, servers: McpServer[]): McpServer[] {
   const positive = query.replace(/\b(?:do not|don't|never)\s+[^.!?]*/gi, '')
   const text = ' ' + words(positive) + ' '
   if (
-    !/\b(?:use|list|find|search|show|read|check|fetch|get|look up|send|create|update|edit|delete|open|book|schedule)\b/i.test(
+    !/\b(?:use|list|find|search|show|read|check|fetch|get|look up|send|create|update|edit|delete|open|book|schedule|push|commit|merge|review|close|reopen|rename|trigger|rerun|publish|upload|dispatch|fix)\b/i.test(
       positive
     )
   )
@@ -128,22 +129,105 @@ function smartServerMatches(query: string, servers: McpServer[]): McpServer[] {
       /\b(?:my|our)\b/i.test(positive) &&
       /\b(?:repo|repos|repository|repositories)\b/i.test(positive) &&
       !/\b(?:local|on disk|on my (?:computer|pc|machine)|working tree)\b/i.test(positive)
-    const server = explicit || repositories ? findDenarIntegrationServer(integration, servers) : undefined
+    const remoteWork =
+      integration.id === 'github' &&
+      /\b(?:create|open|merge|review|close|reopen|check|list)\b/i.test(positive) &&
+      /\b(?:pull requests?|prs?)\b/i.test(positive) &&
+      !/\b(?:how (?:do|can|to)|explain|what is|gitlab|bitbucket|local|on disk)\b/i.test(positive)
+    const server = explicit || repositories || remoteWork ? findDenarIntegrationServer(integration, servers) : undefined
     return server ? [server] : []
   })
   return [...new Map([...named, ...known].map((server) => [server.id, server])).values()]
 }
 
+// Use provider tool names, not model-generated schemas. Unrecognized multi-step tasks keep discovery.
+function selectGitHubTools<
+  T extends { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }
+>(query: string, positive: string, tools: T[], server: McpServer): T[] | undefined {
+  const readOnlyRequest =
+    /\bread[- ]only\b/i.test(query) ||
+    /\b(?:do not|don't|never)\s+(?:modify|change|write|edit|make changes)\b/i.test(query)
+  const writable =
+    /\b(?:create|update|edit|delete|write|modify|push|commit|merge|close|reopen|rename|trigger|rerun|publish|upload|dispatch|fix)\b/i.test(
+      positive
+    )
+  const readable = /\b(?:list|show|find|search|read|check|fetch|get|look up|inspect)\b/i.test(positive)
+  const nameOf = (tool: T) => tool.name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+  const onlyReads = readOnlyRequest || (readable && !writable)
+  const pool =
+    onlyReads && !isDenarGitHubReadOnlyEndpoint(server.baseUrl)
+      ? tools.filter(
+          (tool) =>
+            tool.annotations?.destructiveHint !== true &&
+            (tool.annotations?.readOnlyHint === true ||
+              (tool.annotations?.readOnlyHint === undefined &&
+                /^(?:get|list|search|read|check)_|_read$/.test(nameOf(tool))))
+        )
+      : tools
+  const direct = pool.filter((tool) => tool.name === DENAR_GITHUB_REPOSITORIES_TOOL)
+  if (
+    !writable &&
+    !/\b(?:and|then|also|compare)\b/i.test(positive) &&
+    /\b(?:list|show|find|search)\b/i.test(positive) &&
+    /\b(?:my|our)\b/i.test(positive) &&
+    /\b(?:repos?|repositor(?:y|ies))\b/i.test(positive) &&
+    !/\b(?:local|on disk|on my (?:computer|pc|machine)|working tree)\b/i.test(positive) &&
+    direct.length
+  )
+    return direct
+
+  if (!writable && !readOnlyRequest && !readable) return undefined
+  const families: RegExp[] = []
+  const repoQuery = /\b(?:repository|repositories|repos?)\b/i.test(positive)
+  if (
+    /\b(?:files?|code|commits?|push|patch|branches?|branch|source|contents?)\b/i.test(positive) ||
+    (repoQuery && /\b(?:fix|write|modify|edit|update|patch)\b/i.test(positive))
+  )
+    families.push(/(?:^|_)(?:file|files|commit|commits|branch|branches|code)(?:_|$)/)
+  if (repoQuery) families.push(/(?:^|_)(?:repository|repositories|repo)(?:_|$)/)
+  if (/\b(?:pull requests?|prs?|merge|review)\b/i.test(positive)) families.push(/pull_request|(?:^|_)review(?:_|$)/)
+  if (/\b(?:issues?|tickets?|labels?)\b/i.test(positive)) families.push(/(?:^|_)(?:issue|issues|label|labels)(?:_|$)/)
+  if (/\b(?:actions?|workflows?|builds?|ci|runs?|jobs?)\b/i.test(positive))
+    families.push(/(?:^|_)(?:actions?|workflow|workflows|job|jobs|run|runs)(?:_|$)/)
+  if (/\b(?:releases?|tags?)\b/i.test(positive)) families.push(/(?:^|_)(?:release|releases|tag|tags)(?:_|$)/)
+  if (onlyReads && !families.length && /\b(?:my account|my profile|signed.in|who am i)\b/i.test(positive)) {
+    const identities = pool.filter((tool) => /^(?:get_me|get_profile|get_user_login)$/.test(nameOf(tool)))
+    if (identities.length) return identities
+  }
+  if (families.length && (writable || onlyReads)) {
+    // Write tasks may need file/branch reads before making safe changes. Never invent an unavailable tool.
+    const selected = pool.filter((tool) => {
+      const name = nameOf(tool)
+      if (/^(?:delete|remove)_/.test(name) && !/\b(?:delete|remove)\b/i.test(positive)) return false
+      if (name.startsWith('merge_') && !/\bmerge\b/i.test(positive)) return false
+      return families.some((family) => family.test(name))
+    })
+    if (selected.length) {
+      const identities = repoQuery
+        ? pool.filter((tool) => /^(?:get_me|get_profile|get_user_login)$/.test(nameOf(tool)))
+        : []
+      return [...new Set([...identities, ...selected])]
+    }
+  }
+  return onlyReads ? pool : undefined
+}
+
 /** For simple discovery requests, prefer matching read tools; ambiguous requests keep the server catalog. */
-function selectSmartTools<T extends { name: string }>(query: string, tools: T[], server: McpServer): T[] {
+function selectSmartTools<
+  T extends { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }
+>(query: string, tools: T[], server: McpServer): T[] {
   const positive = query.replace(/\b(?:do not|don't|never)\s+[^.!?]*/gi, '')
+  if (isDenarGitHubEndpoint(server.baseUrl)) {
+    const selection = selectGitHubTools(query, positive, tools, server)
+    if (selection !== undefined) return selection
+  }
   if (
     !/\b(?:list|show|find|search)\b/i.test(positive) ||
     /\b(?:and|then|also|compare|create|update|delete|merge|write|modify|edit)\b/i.test(positive)
   )
     return tools
   if (
-    isDenarGitHubReadOnlyEndpoint(server.baseUrl) &&
+    isDenarGitHubEndpoint(server.baseUrl) &&
     /\b(?:my|our)\b/i.test(positive) &&
     /\b(?:repo|repos|repository|repositories)\b/i.test(positive) &&
     !/\b(?:local|on disk|on my (?:computer|pc|machine)|working tree)\b/i.test(positive)

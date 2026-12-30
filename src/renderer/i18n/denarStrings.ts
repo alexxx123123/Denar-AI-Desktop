@@ -109,7 +109,8 @@ export const denarStrings = {
   'denar.integrations.title': 'Connect your plugins',
   'denar.integrations.security':
     'Connections are added inactive. Sign in and review permissions before enabling. Your sync login is separate.',
-  'denar.integrations.github': 'Search repositories, issues and pull requests (read-only).',
+  'denar.integrations.github':
+    'Read and write repositories, files, branches, issues, pull requests and workflows when authorized.',
   'denar.integrations.notion': 'Search and work with your workspace pages.',
   'denar.integrations.google': 'Official Workspace MCP setup; separate Google authorization required.',
   'denar.integrations.microsoft': 'Microsoft Graph integration requires app registration and delegated permissions.',
@@ -120,9 +121,14 @@ export const denarStrings = {
   'denar.integrations.authorizing': 'Waiting for authorization',
   'denar.integrations.auth_required': 'Sign-in required',
   'denar.integrations.connection_error': 'Connection failed · open Manage',
-  'denar.integrations.github_auth_title': 'GitHub read-only connection',
+  'denar.integrations.github_auth_title': 'GitHub connection and permissions',
+  'denar.integrations.github_access': 'GitHub access mode',
+  'denar.integrations.github_full': 'Read & write',
+  'denar.integrations.github_read_only': 'Read only',
+  'denar.integrations.github_access_help':
+    'Choose Read & write and Save to discover all available GitHub tools. Your token and repository settings still limit access. Switching from read-only requires fresh tool approvals; configure Auto approve all tools in Tools only if you trust this connection.',
   'denar.integrations.github_auth_help':
-    'If browser sign-in reports unsupported client registration, create a fine-grained personal access token on GitHub with read-only access to your selected repositories. In Headers enter Authorization=Bearer followed by your token, save, then enable or reconnect. Denar encrypts this header on this device; replace the saved protected value to rotate it. Do not share the token in chat.',
+    'If browser sign-in reports unsupported client registration, create a fine-grained personal access token on GitHub for your selected repositories. For writes, grant the required read/write permissions (Contents, Pull requests, Issues, Actions and Workflows as needed). In Headers enter Authorization=Bearer followed by your token, save, then enable or reconnect. Denar encrypts this header on this device; replace the saved protected value to rotate it. Do not share the token in chat.',
   'denar.integrations.github_token_guide': 'GitHub token setup',
   'denar.integrations.disabled': 'Configured · disabled',
   'denar.integrations.guide_only': 'Setup guide · not connected',

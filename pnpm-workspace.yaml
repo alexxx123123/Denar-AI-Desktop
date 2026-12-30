@@ -81,7 +81,9 @@ overrides:
   node-abi: "4.40.0"
   openai: "npm:@cherrystudio/openai@6.15.0"
   tar-fs: "^2.1.4"
-  tar: "8.0.2"
+  tar: "8.2.3"
+  # Pacote still consumes tar 7 Node streams; keep this development-only dependency compatible.
+  "pacote>tar": "7.5.21"
   "@xmldom/xmldom@>=0.8.0 <0.8.15": "0.8.15"
   "@xmldom/xmldom@>=0.9.0 <0.9.12": "0.9.12"
   "axios@>=1.0.0 <1.22.0": "1.22.0"
@@ -132,6 +134,8 @@ overrides:
   "fetch-socks>undici": "7.30.5"
 
 patchedDependencies:
+  # Backport the MIT-licensed node-gyp 13.2 header-stream fix for tar 8.
+  node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
   # Preserve the parsed diagram background in the single-SVG TeaVM renderer (issue #25658).
   "@plantuml/mcp-js@0.2.4": patches/@plantuml__mcp-js@0.2.4.patch
   "@larksuiteoapi/node-sdk@1.73.0": patches/@larksuiteoapi__node-sdk@1.73.0.patch

@@ -152,6 +152,46 @@ describe('resolveAssistantMcpToolIds', () => {
     expect(await resolveAssistantMcpToolIds('a1', undefined, query)).toEqual(['profile', 'repos'])
   })
 
+  it('automatically selects relevant full-access GitHub write tools and excludes writes for read-only requests', async () => {
+    const github = {
+      id: 'github',
+      name: 'GitHub',
+      isActive: true,
+      type: 'streamableHttp',
+      baseUrl: 'https://api.githubcopilot.com/mcp/x/all'
+    }
+    listServersMock.mockReturnValue({ items: [SERVER, github] })
+    getByIdMock.mockReturnValue(assistant({ mcpServerIds: [] }))
+    listToolsMock.mockReturnValue([
+      { id: 'direct', name: 'denar_list_my_repositories', annotations: { readOnlyHint: true } },
+      { id: 'file', name: 'get_file_contents', annotations: { readOnlyHint: true } },
+      { id: 'branch', name: 'create_branch' },
+      { id: 'push', name: 'push_files' },
+      { id: 'pr', name: 'create_pull_request' },
+      { id: 'delete', name: 'delete_file' },
+      { id: 'issue', name: 'issue_write' },
+      { id: 'actions', name: 'actions_run_trigger' }
+    ])
+    expect(
+      await resolveAssistantMcpToolIds('a1', undefined, 'Push changes to GitHub, create a branch and pull request')
+    ).toEqual(expect.arrayContaining(['file', 'branch', 'push', 'pr']))
+    expect(
+      await resolveAssistantMcpToolIds('a1', undefined, 'Push changes to GitHub, create a branch and pull request')
+    ).not.toContain('issue')
+    expect(
+      await resolveAssistantMcpToolIds('a1', undefined, 'Use GitHub to list my repositories. Do not modify anything.')
+    ).toEqual(['direct'])
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'Read GitHub files. Do not modify anything.')).toEqual([
+      'file'
+    ])
+    const fixing = await resolveAssistantMcpToolIds('a1', undefined, 'Fix bugs in my GitHub repository')
+    expect(fixing).toEqual(expect.arrayContaining(['file', 'branch', 'push']))
+    expect(fixing).not.toContain('issue')
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'Create a pull request')).toEqual(['pr'])
+    expect(await resolveAssistantMcpToolIds('a1', undefined, 'How do I create a pull request?')).toEqual([])
+    expect(warmMock).not.toHaveBeenCalledWith(SERVER.id)
+  })
+
   it('discovers other connected MCP servers by name but keeps unrelated turns, manual overrides and disabled mode scoped', async () => {
     const custom = { id: 'custom', name: 'Calendar MCP', isActive: true }
     listServersMock.mockReturnValue({ items: [SERVER, custom] })

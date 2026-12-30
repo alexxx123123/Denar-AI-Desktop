@@ -34,7 +34,12 @@ import { toast } from '@renderer/services/toast'
 import { openExternalWebsite } from '@renderer/services/website'
 import { formatMcpError } from '@renderer/utils/error'
 import { cn } from '@renderer/utils/style'
-import { isDenarGitHubReadOnlyEndpoint } from '@shared/ai/denarIntegrationCatalog'
+import {
+  DENAR_GITHUB_FULL_ENDPOINT,
+  DENAR_GITHUB_READONLY_ENDPOINT,
+  isDenarGitHubEndpoint,
+  isDenarGitHubFullEndpoint
+} from '@shared/ai/denarIntegrationCatalog'
 import type { McpBulkToolChange, McpToolAccessChange } from '@shared/data/api/schemas/mcpServers'
 import type { UpdateMcpServerDto } from '@shared/data/api/schemas/mcpServers'
 import type { McpServer, McpServerType } from '@shared/data/types/mcpServer'
@@ -124,6 +129,7 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
 
   // Watch for serverType changes
   const watchedServerType = form.watch('serverType')
+  const watchedBaseUrl = form.watch('baseUrl')
   useEffect(() => {
     if (watchedServerType) {
       setServerType(watchedServerType)
@@ -350,7 +356,7 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
       if (server.isActive) {
         try {
           const saved = await updateMcpServer({ body: mcpServerDto })
-          if (isDenarGitHubReadOnlyEndpoint(saved?.baseUrl)) form.reset(toMcpFormDefaultValues(saved))
+          if (isDenarGitHubEndpoint(saved?.baseUrl)) form.reset(toMcpFormDefaultValues(saved))
           if (saved.isActive) await ipcApi.request('mcp.server.restart', { serverId: server.id })
           toast.success(t('settings.mcp.updateSuccess'))
           setIsFormChanged(false)
@@ -359,7 +365,7 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
         }
       } else {
         const saved = await updateMcpServer({ body: mcpServerDto })
-        if (isDenarGitHubReadOnlyEndpoint(saved?.baseUrl)) form.reset(toMcpFormDefaultValues(saved))
+        if (isDenarGitHubEndpoint(saved?.baseUrl)) form.reset(toMcpFormDefaultValues(saved))
         toast.success(t('settings.mcp.updateSuccess'))
         setIsFormChanged(false)
       }
@@ -571,22 +577,56 @@ const McpSettingsContent: React.FC<McpSettingsContentProps> = ({ server, updateM
               />
             )}
 
-            {isDenarGitHubReadOnlyEndpoint(server.baseUrl) && !isPluginManaged && (
-              <Alert
-                type="info"
-                showIcon
-                message={t('denar.integrations.github_auth_title')}
-                description={t('denar.integrations.github_auth_help')}
-                action={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openExternalWebsite('https://github.com/settings/personal-access-tokens')}>
-                    {t('denar.integrations.github_token_guide')}
-                  </Button>
-                }
-              />
+            {isDenarGitHubEndpoint(server.baseUrl) && !isPluginManaged && (
+              <>
+                <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                  <span className="font-medium">{t('denar.integrations.github_access')}</span>
+                  <div className="flex flex-wrap gap-2">
+                    {[false, true].map((full) => (
+                      <Button
+                        key={String(full)}
+                        type="button"
+                        size="sm"
+                        aria-pressed={isDenarGitHubFullEndpoint(watchedBaseUrl) === full}
+                        variant={isDenarGitHubFullEndpoint(watchedBaseUrl) === full ? 'default' : 'outline'}
+                        onClick={() => {
+                          form.setValue('baseUrl', full ? DENAR_GITHUB_FULL_ENDPOINT : DENAR_GITHUB_READONLY_ENDPOINT, {
+                            shouldDirty: true,
+                            shouldValidate: true
+                          })
+                          if (full)
+                            form.setValue(
+                              'headers',
+                              (form.getValues('headers') ?? '')
+                                .split('\n')
+                                .filter((line) => !/^\s*X-MCP-Readonly\s*=/i.test(line))
+                                .join('\n'),
+                              { shouldDirty: true }
+                            )
+                          setIsFormChanged(true)
+                        }}>
+                        {t(full ? 'denar.integrations.github_full' : 'denar.integrations.github_read_only')}
+                      </Button>
+                    ))}
+                  </div>
+                  <span className="text-muted-foreground text-xs">{t('denar.integrations.github_access_help')}</span>
+                </div>
+                <Alert
+                  type="info"
+                  showIcon
+                  message={t('denar.integrations.github_auth_title')}
+                  description={t('denar.integrations.github_auth_help')}
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openExternalWebsite('https://github.com/settings/personal-access-tokens')}>
+                      {t('denar.integrations.github_token_guide')}
+                    </Button>
+                  }
+                />
+              </>
             )}
             <fieldset disabled={isPluginManaged} className="contents">
               <McpFormSection>

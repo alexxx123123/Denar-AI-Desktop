@@ -38,7 +38,7 @@ import type { CompactionSink } from '@shared/ai/compaction'
 import {
   DENAR_GITHUB_REPOSITORIES_TOOL,
   detectDenarReadIntegration,
-  isDenarGitHubReadOnlyEndpoint
+  isDenarGitHubEndpoint
 } from '@shared/ai/denarIntegrationCatalog'
 import type { DenarMemoryMatchReason } from '@shared/ai/denarMemory'
 import {
@@ -776,7 +776,7 @@ async function resolveRequestToolSignals(
     mcpServerService.list({ isActive: true }).items.some(
       (server) =>
         server.isActive &&
-        isDenarGitHubReadOnlyEndpoint(server.baseUrl) &&
+        isDenarGitHubEndpoint(server.baseUrl) &&
         buildMcpToolWireId({
           serverId: server.id,
           serverName: server.name,

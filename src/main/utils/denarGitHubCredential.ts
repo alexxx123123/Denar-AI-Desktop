@@ -1,9 +1,6 @@
 import { safeStorage } from 'electron'
 
-import {
-  DENAR_PROTECTED_GITHUB_PREFIX as PREFIX,
-  isDenarGitHubReadOnlyEndpoint
-} from '@shared/ai/denarIntegrationCatalog'
+import { DENAR_PROTECTED_GITHUB_PREFIX as PREFIX, isDenarGitHubEndpoint } from '@shared/ai/denarIntegrationCatalog'
 
 import { McpConfigurationError } from './mcpConfigurationError'
 
@@ -26,10 +23,8 @@ export function hasProtectedGitHubHeader(headers?: Record<string, string>): bool
 }
 
 function validateBinding(url: string | undefined, key: string): void {
-  if (!isDenarGitHubReadOnlyEndpoint(url) || key.toLowerCase() !== 'authorization') {
-    throw new McpConfigurationError(
-      'Protected GitHub credentials can only be used with the official read-only endpoint.'
-    )
+  if (!isDenarGitHubEndpoint(url) || key.toLowerCase() !== 'authorization') {
+    throw new McpConfigurationError('Protected GitHub credentials can only be used with the official GitHub endpoint.')
   }
 }
 
@@ -52,7 +47,7 @@ function readProtected(value: string, cipher: GitHubCredentialCipher): string {
   }
 }
 
-/** Only the official Denar GitHub preset is affected. Existing generic MCP configs are unchanged. */
+/** Only the official Denar GitHub endpoints are affected. Existing generic MCP configs are unchanged. */
 export function protectGitHubHeaders(
   url: string | undefined,
   headers: Record<string, string> | undefined,
@@ -61,14 +56,14 @@ export function protectGitHubHeaders(
   if (!headers) return headers
   const result = { ...headers }
   const authKeys = Object.keys(headers).filter((key) => key.toLowerCase() === 'authorization')
-  if (isDenarGitHubReadOnlyEndpoint(url) && authKeys.length > 1) {
+  if (isDenarGitHubEndpoint(url) && authKeys.length > 1) {
     throw new McpConfigurationError('Use only one GitHub Authorization header.')
   }
   for (const [key, value] of Object.entries(headers)) {
     if (value.startsWith(PREFIX)) {
       validateBinding(url, key)
       readProtected(value, cipher)
-    } else if (isDenarGitHubReadOnlyEndpoint(url) && key.toLowerCase() === 'authorization') {
+    } else if (isDenarGitHubEndpoint(url) && key.toLowerCase() === 'authorization') {
       if (!/^Bearer [^\s]+$/i.test(value))
         throw new McpConfigurationError('Use Authorization=Bearer followed by your GitHub token.')
       if (!cipher.available())
