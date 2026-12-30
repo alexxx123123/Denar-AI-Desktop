@@ -244,6 +244,9 @@ export const denarStrings = {
   'denar.smart.doctor': 'Open Denar Doctor',
   'denar.smart.description':
     'One normal chat can use existing enabled tools for harder tasks. Local routing adjusts supported reasoning only when Smart Auto is selected; manual selections win. No AI request is made just to classify a prompt. For predictable text tasks, the optional interactive UI tool is omitted; explicitly requested visuals and other configured tools remain available. Agents remain available for dedicated agent sessions.',
+  'denar.smart.local_only': 'Local-only AI inference (built-in runtime)',
+  'denar.smart.local_only_hint':
+    'Select a downloaded Ollama or LM Studio model on this PC. Blocks cloud models, remote endpoints and paid fallback in the built-in model runtime. The recorded chat token budget is ignored in this mode. Not an offline firewall: local servers, plugins, external agents and scripts can still access the network. Disable Ollama cloud features separately.',
   'denar.smart.economy': 'Optional greeting model',
   'denar.smart.same_model': 'Keep selected model',
   'denar.smart.economy_hint':

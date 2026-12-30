@@ -458,12 +458,12 @@ describe('listModels — LM Studio', () => {
 })
 
 describe('listModels — Ollama capabilities', () => {
-  function makeOllamaProvider() {
+  function makeOllamaProvider(baseUrl = 'http://ollama.test:11434') {
     return makeProvider({
       id: 'ollama',
       defaultChatEndpoint: ENDPOINT_TYPE.OLLAMA_CHAT,
       endpointConfigs: {
-        [ENDPOINT_TYPE.OLLAMA_CHAT]: { baseUrl: 'http://ollama.test:11434' }
+        [ENDPOINT_TYPE.OLLAMA_CHAT]: { baseUrl }
       }
     })
   }
@@ -576,6 +576,35 @@ describe('listModels — Ollama capabilities', () => {
       url: 'http://ollama.test:11434/api/show',
       body: { model: 'qwen3:32b' }
     })
+  })
+
+  it('detects native tool, thinking and vision capabilities from /api/show and caps imported local context', async () => {
+    aiSdkGetFromApiMock.mockResolvedValueOnce({
+      value: { models: [{ name: 'qwen3.5:9b' }] }
+    })
+    aiSdkPostJsonToApiMock.mockResolvedValueOnce({
+      value: {
+        capabilities: ['completion', 'tools', 'thinking', 'vision'],
+        model_info: { 'general.architecture': 'qwen3.5', 'qwen3.5.context_length': 262144 }
+      }
+    })
+
+    const { models } = await listModels(makeOllamaProvider('http://127.0.0.1:11434'))
+    expect(models[0]).toMatchObject({
+      apiModelId: 'qwen3.5:9b',
+      capabilities: [MODEL_CAPABILITY.REASONING, MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      contextWindow: 16384
+    })
+  })
+
+  it('does not raise a smaller trained local context window', async () => {
+    aiSdkGetFromApiMock.mockResolvedValueOnce({ value: { models: [{ name: 'small' }] } })
+    aiSdkPostJsonToApiMock.mockResolvedValueOnce({
+      value: { model_info: { 'general.architecture': 'llama', 'llama.context_length': 4096 } }
+    })
+    const { models } = await listModels(makeOllamaProvider('http://localhost:11434'))
+    expect(models[0].contextWindow).toBe(4096)
   })
 
   it('still lists a model whose /api/show call fails', async () => {

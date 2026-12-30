@@ -1,6 +1,7 @@
 import { application } from '@application'
 import { aiUsageRecordService } from '@data/services/AiUsageRecordService'
 import { loggerService } from '@logger'
+import { localOnlyEnabled } from '@main/ai/provider/denarLocalPolicy'
 import { modelService } from '@main/data/services/ModelService'
 import { providerService } from '@main/data/services/ProviderService'
 import { type Model, parseUniqueModelId, type UniqueModelId } from '@shared/data/types/model'
@@ -27,7 +28,7 @@ export class SmartBudgetReachedError extends Error {}
 /** Recorded usage threshold, not a hard limit on in-flight or external API spending. */
 export function checkSmartBudget(): void {
   const prefs = application.get('PreferenceService')
-  if (!prefs.get('chat.smart_auto.enforce_daily_budget')) return
+  if (localOnlyEnabled() || !prefs.get('chat.smart_auto.enforce_daily_budget')) return
   const budget = prefs.get('app.notification.daily_budget.tokens')
   if (!Number.isSafeInteger(budget) || budget <= 0) return
   const now = new Date()

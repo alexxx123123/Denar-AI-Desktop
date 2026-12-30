@@ -110,6 +110,80 @@ async function expectFetchDelegatesToCustomFetch(fetchFn: unknown) {
   expect(net.fetch).toHaveBeenCalled()
 }
 
+describe('Denar local-only inference', () => {
+  const localProvider = (baseUrl = 'http://127.0.0.1:11434') =>
+    makeProvider({
+      id: 'ollama',
+      defaultChatEndpoint: ENDPOINT_TYPE.OLLAMA_CHAT,
+      endpointConfigs: { [ENDPOINT_TYPE.OLLAMA_CHAT]: { baseUrl } }
+    })
+  const localModel = (apiModelId = 'qwen3.5:9b') =>
+    makeModel({ providerId: 'ollama', apiModelId, endpointTypes: [ENDPOINT_TYPE.OLLAMA_CHAT] })
+
+  beforeEach(() => MockMainPreferenceServiceUtils.setPreferenceValue('chat.local_only.enabled', true))
+  afterEach(() => MockMainPreferenceServiceUtils.setPreferenceValue('chat.local_only.enabled', false))
+
+  it('blocks cloud models before resolving any API credential', async () => {
+    const provider = makeProvider({
+      id: 'openai',
+      endpointConfigs: { [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'https://api.openai.com/v1' } }
+    })
+    await expect(providerToAiSdkConfig(provider, makeModel())).rejects.toThrow('Local-only inference')
+    expect(resolveApiKeyMock).not.toHaveBeenCalled()
+    expect(net.fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['https://ollama.com', 'http://127.0.0.1.example.com:11434', 'http://192.168.1.2:11434'])(
+    'blocks non-loopback Ollama endpoint %s',
+    async (baseUrl) => {
+      await expect(providerToAiSdkConfig(localProvider(baseUrl), localModel())).rejects.toThrow('Local-only inference')
+      expect(resolveApiKeyMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['gpt-oss:120b-cloud', 'qwen3.5:cloud'])('blocks known Ollama cloud model %s', async (id) => {
+    await expect(providerToAiSdkConfig(localProvider(), localModel(id))).rejects.toThrow('Local-only inference')
+    expect(resolveApiKeyMock).not.toHaveBeenCalled()
+  })
+
+  it('allows a downloaded loopback Ollama model but rejects remote fetches and redirects', async () => {
+    const config = await providerToAiSdkConfig(localProvider(), localModel())
+    vi.mocked(net.fetch).mockResolvedValueOnce(new Response('{}'))
+    await config.providerSettings.fetch!('http://127.0.0.1:11434/api/chat', { method: 'POST', body: '{}' })
+    expect(net.fetch).toHaveBeenCalledWith(
+      'http://127.0.0.1:11434/api/chat',
+      expect.objectContaining({ redirect: 'error' })
+    )
+    await expect(config.providerSettings.fetch!('https://example.com/v1/chat')).rejects.toThrow('non-loopback')
+    expect(net.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows LM Studio on loopback', async () => {
+    const provider = makeProvider({
+      id: 'lmstudio',
+      endpointConfigs: { [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'http://localhost:1234/v1' } }
+    })
+    const config = await providerToAiSdkConfig(provider, makeModel({ providerId: provider.id }))
+    expect(config.providerSettings).toMatchObject({ baseURL: expect.stringContaining('localhost:1234') })
+  })
+
+  it('blocks a previously configured cloud transport when the setting is enabled before dispatch', async () => {
+    MockMainPreferenceServiceUtils.setPreferenceValue('chat.local_only.enabled', false)
+    const config = await providerToAiSdkConfig(
+      makeProvider({
+        id: 'openai',
+        endpointConfigs: { [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'https://api.openai.com/v1' } }
+      }),
+      makeModel()
+    )
+    MockMainPreferenceServiceUtils.setPreferenceValue('chat.local_only.enabled', true)
+    await expect(config.providerSettings.fetch!('https://api.openai.com/v1/chat/completions')).rejects.toThrow(
+      'Local-only inference'
+    )
+    expect(net.fetch).not.toHaveBeenCalled()
+  })
+})
+
 describe('SSE keepalive routing', () => {
   const chat = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS
   const responses = ENDPOINT_TYPE.OPENAI_RESPONSES

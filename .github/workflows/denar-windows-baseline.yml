@@ -159,6 +159,8 @@ jobs:
         run: pnpm test:renderer --maxWorkers=2 src/renderer/components/markdown/__tests__/AppMarkdown.test.tsx src/renderer/components/markdown/__tests__/MarkdownRenderers.test.tsx
       - name: Test native Office and PDF generation and tool permissions
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/tools/artifacts/__tests__/nativeArtifact.test.ts src/main/ai/tools/adapters/aiSdk/builtin/__tests__/NativeArtifactTool.test.ts src/main/ai/runtime/aiSdk/params/features/__tests__/contextBuild.test.ts
+      - name: Test local-only inference and local model discovery
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/provider/__tests__/config.test.ts src/main/ai/provider/__tests__/listModels.test.ts
       - name: Test API benchmark verification and provider isolation
         run: |
           pnpm test:shared src/shared/ai/__tests__/denarBenchmark.test.ts

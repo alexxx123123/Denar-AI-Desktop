@@ -59,6 +59,7 @@ import { buildCodexFetch } from './config'
 import { COPILOT_DEFAULT_HEADERS } from './constants'
 import { listWorkflows } from './custom/comfyui/comfyuiWorkflowDiscovery'
 import { partitionListableWorkflows } from './custom/comfyui/comfyuiWorkflows'
+import { defaultLocalContextWindow } from './denarLocalPolicy'
 import {
   createVertexModelListRequest,
   DEFAULT_VERTEX_MODEL_PUBLISHERS,
@@ -258,18 +259,13 @@ function readOllamaContextLength(modelInfo: Record<string, unknown> | undefined)
   return typeof contextLength === 'number' && contextLength > 0 ? contextLength : undefined
 }
 
-/**
- * `/api/tags` carries no context length, so without this the model has no `contextWindow` and
- * Ollama falls back to sizing by available VRAM — 4k below 24 GiB, where an agent's tool preamble
- * alone overruns the window and Ollama truncates the conversation away (#18643). Its own guidance
- * puts agent and coding workloads at 64k+, which only the model's real window can satisfy.
- */
-async function fetchOllamaContextWindow(
+/** Read real tool, vision and context metadata from Ollama's model inspection endpoint. */
+async function fetchOllamaModelDetails(
   baseUrl: string,
   provider: Provider,
   model: string,
   signal?: AbortSignal
-): Promise<number | undefined> {
+): Promise<{ contextWindow?: number; capabilities?: string[] }> {
   try {
     const { value } = await postJsonToApi({
       url: `${baseUrl}/api/show`,
@@ -283,11 +279,10 @@ async function fetchOllamaContextWindow(
       abortSignal: signal,
       fetch: modelListFetch
     })
-    return readOllamaContextLength(value.model_info)
+    return { contextWindow: readOllamaContextLength(value.model_info), capabilities: value.capabilities }
   } catch (error) {
-    // A model that cannot be inspected still belongs in the list; it falls back to the default window.
-    logger.warn('failed to read Ollama context length', { model, error })
-    return undefined
+    logger.warn('failed to inspect Ollama model', { model, error })
+    return {}
   }
 }
 
@@ -304,19 +299,21 @@ const ollamaFetcher: ModelFetcher = {
       abortSignal: signal
     })
     const models = dedup(response.models, (m) => m.name)
-    const contextWindows = await Promise.all(
-      models.map((m) => fetchOllamaContextWindow(baseUrl, provider, m.name, signal))
-    )
+    const details = await Promise.all(models.map((m) => fetchOllamaModelDetails(baseUrl, provider, m.name, signal)))
     return listing(
       models.map((m, index) => {
         const capabilities: Model['capabilities'] = []
-        if (m.capabilities?.includes('thinking')) capabilities.push(MODEL_CAPABILITY.REASONING)
-        if (m.capabilities?.includes('tools')) capabilities.push(MODEL_CAPABILITY.FUNCTION_CALL)
-        if (m.capabilities?.includes('embedding')) capabilities.push(MODEL_CAPABILITY.EMBEDDING)
+        const nativeCapabilities = details[index].capabilities ?? m.capabilities ?? []
+        if (nativeCapabilities.includes('thinking')) capabilities.push(MODEL_CAPABILITY.REASONING)
+        if (nativeCapabilities.includes('tools')) capabilities.push(MODEL_CAPABILITY.FUNCTION_CALL)
+        if (nativeCapabilities.includes('embedding')) capabilities.push(MODEL_CAPABILITY.EMBEDDING)
+        if (nativeCapabilities.includes('vision')) capabilities.push(MODEL_CAPABILITY.IMAGE_RECOGNITION)
+        const contextWindow = defaultLocalContextWindow(baseUrl, details[index].contextWindow)
         return toModel(m.name, provider, {
           ownedBy: 'ollama',
           capabilities,
-          ...(contextWindows[index] ? { contextWindow: contextWindows[index] } : {})
+          ...(nativeCapabilities.includes('vision') ? { inputModalities: [MODALITY.TEXT, MODALITY.IMAGE] } : {}),
+          ...(contextWindow ? { contextWindow } : {})
         })
       })
     )
@@ -1348,7 +1345,7 @@ const lmStudioFetcher: ModelFetcher = {
           ownedBy: m.publisher,
           ...(endpointTypes ? { endpointTypes } : {}),
           capabilities,
-          ...(m.max_context_length ? { contextWindow: m.max_context_length } : {})
+          ...(m.max_context_length ? { contextWindow: defaultLocalContextWindow(root, m.max_context_length) } : {})
         })
       })
     )

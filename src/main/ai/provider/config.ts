@@ -70,6 +70,7 @@ import { normalizeComfyuiBaseUrl } from './custom/comfyui/comfyuiHttp'
 import { normalizeDashScopeResponsesCallIds } from './custom/dashscope/dashscopeResponsesCallIds'
 import { appendDashScopeWebExtractor } from './custom/dashscope/dashscopeWebExtractor'
 import { dmxapiUsesCustomTransport } from './custom/dmxapi/dmxapiImageRouting'
+import { assertLocalInferenceAllowed, isLoopbackModelUrl, localOnlyEnabled } from './denarLocalPolicy'
 import { resolveAiSdkProviderId, type ResolvedEndpoint, resolveEffectiveEndpoint } from './endpoint'
 import { buildGrokCliRequestHeaders, rewriteGrokCliResponsesBody } from './grokCli'
 import { createLmStudioAnthropicFetch, transformLmStudioRequestBody } from './lmstudio'
@@ -243,6 +244,7 @@ export async function resolveProviderAiSdkConfig(
   options?: ProviderToAiSdkConfigOptions
 ): Promise<ResolvedProviderAiSdkConfig> {
   const { endpointType, baseUrl } = options?.resolvedEndpoint ?? resolveEffectiveEndpoint(provider, model)
+  if (!options?.routeOnly && localOnlyEnabled()) assertLocalInferenceAllowed(provider, model, baseUrl)
 
   const aiSdkProviderId = appProviderIds[resolveAiSdkProviderId(provider, endpointType)]
 
@@ -484,7 +486,14 @@ export async function resolveProviderAiSdkConfig(
   const isOpenAICompatibleChat =
     config.providerId === 'openai-compatible' &&
     (endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS || endpointType === undefined)
-  config.providerSettings.fetch = isOpenAICompatibleChat ? withSseKeepaliveFilter(baseFetch) : baseFetch
+  const transport = isOpenAICompatibleChat ? withSseKeepaliveFilter(baseFetch) : baseFetch
+  config.providerSettings.fetch = async (input, init) => {
+    if (!localOnlyEnabled()) return transport(input, init)
+    assertLocalInferenceAllowed(provider, model, baseUrl)
+    const target = input instanceof Request ? input.url : String(input)
+    if (!isLoopbackModelUrl(target)) throw new Error('Local-only inference blocked a non-loopback request.')
+    return transport(input, { ...init, redirect: 'error' })
+  }
 
   return {
     config,

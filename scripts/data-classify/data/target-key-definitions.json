@@ -27,6 +27,13 @@
       "description": "Optional same-provider economy model for new standalone greetings"
     },
     {
+      "targetKey": "chat.local_only.enabled",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Block cloud inference through Denar's built-in model runtime; require a local Ollama or LM Studio endpoint"
+    },
+    {
       "targetKey": "chat.smart_auto.enforce_daily_budget",
       "type": "boolean",
       "defaultValue": false,

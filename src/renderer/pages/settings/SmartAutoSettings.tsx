@@ -25,6 +25,7 @@ export function SmartAutoSettings() {
         classifySmartTask([{ type: 'image' }]) === 'complex'
     )
   const [enabled, setEnabled] = usePreference('chat.smart_auto.enabled')
+  const [localOnly, setLocalOnly] = usePreference('chat.local_only.enabled')
   const [economy, setEconomy] = usePreference('chat.smart_auto.economy_model_id')
   const [guard, setGuard] = usePreference('chat.smart_auto.enforce_daily_budget')
   const [budget] = usePreference('app.notification.daily_budget.tokens')
@@ -36,6 +37,11 @@ export function SmartAutoSettings() {
         <Switch checked={enabled} onCheckedChange={(value) => void setEnabled(value)} />
       </div>
       <p className="text-sm text-muted-foreground">{t('denar.smart.description')}</p>
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-sm">{t('denar.smart.local_only')}</span>
+        <Switch checked={localOnly} onCheckedChange={(value) => void setLocalOnly(value)} />
+      </div>
+      <p className="text-xs text-muted-foreground">{t('denar.smart.local_only_hint')}</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm">{t('denar.smart.economy')}</span>
         <ModelSelector
