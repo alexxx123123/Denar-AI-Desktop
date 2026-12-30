@@ -9,6 +9,7 @@ import { classifySmartTask } from '@shared/ai/denarSmartPolicy'
 import type { UniqueModelId } from '@shared/data/types/model'
 import { isNonChatModel } from '@shared/utils/model'
 
+import { DenarDiagnostics } from './DenarDiagnostics'
 import { DenarLocalSetup } from './DenarLocalSetup'
 
 export function SmartAutoSettings() {
@@ -45,6 +46,7 @@ export function SmartAutoSettings() {
       </div>
       <p className="text-xs text-muted-foreground">{t('denar.smart.local_only_hint')}</p>
       <DenarLocalSetup />
+      <DenarDiagnostics />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm">{t('denar.smart.economy')}</span>
         <ModelSelector

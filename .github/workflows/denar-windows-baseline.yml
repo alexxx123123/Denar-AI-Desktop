@@ -163,6 +163,11 @@ jobs:
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/services/denar/__tests__/localOllamaSetup.test.ts src/main/services/denar/__tests__/localOllamaWorkflow.test.ts src/main/ai/provider/__tests__/config.test.ts src/main/ai/provider/__tests__/listModels.test.ts src/main/ai/runtime/aiSdk/retry/__tests__/buildFallbackModels.test.ts
       - name: Test local AI setup approval and registration
         run: pnpm test:renderer --maxWorkers=2 src/renderer/pages/settings/__tests__/DenarLocalSetup.test.tsx
+      - name: Test Denar offline diagnostics and optional local probes
+        run: |
+          pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/services/denar/__tests__/systemDiagnostics.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test:renderer --maxWorkers=2 src/renderer/pages/settings/__tests__/DenarDiagnostics.test.tsx
       - name: Test API benchmark verification and provider isolation
         run: |
           pnpm test:shared src/shared/ai/__tests__/denarBenchmark.test.ts

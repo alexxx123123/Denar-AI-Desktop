@@ -1,6 +1,7 @@
 import type { ProgressInfo, UpdateInfo } from 'builder-util-runtime'
 import * as z from 'zod'
 
+import { diagnosticsModeSchema, diagnosticsReportSchema } from '../../ai/denarDiagnostics'
 import {
   localModelChoiceSchema,
   localSetupInspectionSchema,
@@ -139,6 +140,7 @@ export const appRequestSchemas = {
   'app.denar.google.backup': defineRoute({ input: z.void(), output: googleSnapshotSchema }),
   'app.denar.google.auto': defineRoute({ input: z.boolean(), output: z.void() }),
   'app.denar.google.restore': defineRoute({ input: z.string().regex(/^[A-Za-z0-9_-]+$/), output: z.void() }),
+  'app.denar.diagnostics.run': defineRoute({ input: diagnosticsModeSchema, output: diagnosticsReportSchema }),
   'app.denar.local.inspect': defineRoute({ input: z.void(), output: localSetupInspectionSchema }),
   'app.denar.local.setup': defineRoute({ input: localModelChoiceSchema, output: localSetupResultSchema }),
   'app.denar.local.progress': defineRoute({ input: z.void(), output: localSetupProgressSchema }),

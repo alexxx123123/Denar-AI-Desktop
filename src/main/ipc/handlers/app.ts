@@ -46,6 +46,8 @@ export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
   'app.denar.google.backup': async () => (await import('@main/services/denar/googleDrive')).googleBackup(),
   'app.denar.google.auto': async (enabled) => (await import('@main/services/denar/googleDrive')).googleSetAuto(enabled),
   'app.denar.google.restore': async (id) => (await import('@main/services/denar/googleDrive')).googleRestore(id),
+  'app.denar.diagnostics.run': async (mode) =>
+    (await import('@main/services/denar/systemDiagnostics')).runDenarDiagnostics(mode),
   'app.denar.local.inspect': async () => (await import('@main/services/denar/localOllamaSetup')).inspectLocalSetup(),
   'app.denar.local.setup': async (model) =>
     (await import('@main/services/denar/localOllamaSetup')).setupLocalOllama(model),
