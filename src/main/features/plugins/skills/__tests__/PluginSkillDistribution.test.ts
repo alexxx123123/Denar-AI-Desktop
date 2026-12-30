@@ -820,8 +820,17 @@ describe('PluginSkillDistribution (SQLite + PluginManagerService integration)', 
       // leaving both Claude and external export mirrors pointing to valid restored v1 files.
       expect(fs.readFileSync(claudeMirror, 'utf8')).toContain('# v1')
       expect(fs.readFileSync(externalMirror, 'utf8')).toContain('# v1')
-      expect(fs.realpathSync(path.dirname(claudeMirror))).toBe(fs.realpathSync(pkgDir))
-      expect(fs.realpathSync(path.dirname(externalMirror))).toBe(fs.realpathSync(pkgDir))
+      const claudeDir = path.dirname(claudeMirror)
+      const restoredFile = fs.readFileSync(path.join(pkgDir, 'SKILL.md'), 'utf8')
+      expect(fs.readFileSync(claudeMirror, 'utf8')).toBe(restoredFile)
+      expect(fs.readFileSync(externalMirror, 'utf8')).toBe(restoredFile)
+      if (process.platform === 'win32') {
+        expect(fs.lstatSync(claudeDir).isSymbolicLink()).toBe(false)
+        expect(fs.realpathSync(claudeDir)).not.toBe(fs.realpathSync(pkgDir))
+      } else {
+        expect(fs.realpathSync(claudeDir)).toBe(fs.realpathSync(pkgDir))
+      }
+      expect(fs.realpathSync(path.dirname(externalMirror))).toBe(fs.realpathSync(claudeDir))
       expect(fs.existsSync(path.join(tempRoot, 'claude-skills', 'relocate-tools--one'))).toBe(false)
     })
 

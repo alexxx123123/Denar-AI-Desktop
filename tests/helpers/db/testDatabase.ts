@@ -73,6 +73,8 @@ export function setupTestDatabase(options: TestDatabaseOptions = {}): TestDataba
   let sqlite: Database.Database | null = null
   let db: DbType | null = null
   let tempDir: string | null = null
+  // Windows file-backed migrations and truncation can exceed Vitest's default hook budget.
+  const hookTimeout = process.platform === 'win32' ? 60_000 : undefined
 
   beforeAll(async () => {
     if (activeHarnessCount > 0) {
@@ -119,14 +121,14 @@ export function setupTestDatabase(options: TestDatabaseOptions = {}): TestDataba
     // Route production services to this real DB.
     MockMainDbServiceUtils.setDb(db)
     MockMainDbServiceUtils.setIsReady(true)
-  })
+  }, hookTimeout)
 
   beforeEach(() => {
     if (!db || !sqlite) {
       throw new Error('Test database not initialised — setupTestDatabase() beforeAll did not run')
     }
     truncateAll(db, sqlite)
-  })
+  }, hookTimeout)
 
   afterAll(async () => {
     try {
@@ -144,7 +146,7 @@ export function setupTestDatabase(options: TestDatabaseOptions = {}): TestDataba
     sqlite = null
     MockMainDbServiceUtils.resetMocks()
     activeHarnessCount = Math.max(0, activeHarnessCount - 1)
-  })
+  }, hookTimeout)
 
   return {
     get db(): DbType {
