@@ -1,7 +1,12 @@
 name: E2E Regression Test
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('E2E Regression · {0} · {1}{2}', inputs.ref, inputs.task, inputs.op_id != '' && format(' [op:{0}]', inputs.op_id) || '') || format('E2E Regression (scheduled) {0}', github.sha) }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('E2E Regression · {0} · {1}{2}', inputs.ref, inputs.task, inputs.op_id != '' && format(' [op:{0}]', inputs.op_id) || '') || format('E2E Regression ({0}) {1}', github.event_name, github.sha) }}
 
 on:
+  # Validate changes to the regression workflow itself without running the full suite on every app push.
+  push:
+    branches: [denar-dev]
+    paths:
+      - .github/workflows/e2e-regression-test.yml
   schedule:
     - cron: "45 19 * * *" # 03:45 BJ Time — daily Windows regression
   workflow_dispatch:
@@ -40,7 +45,7 @@ concurrency:
 
 jobs:
   resolve:
-    if: (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch') || github.event_name == 'schedule'
+    if: (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch') || github.event_name == 'schedule' || github.event_name == 'push'
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.ref.outputs.mode }}
@@ -759,7 +764,7 @@ jobs:
             done
           fi
           node "$GITHUB_WORKSPACE/node_modules/@playwright/test/cli.js" test --config "$GITHUB_WORKSPACE/playwright.config.ts" \
-            --output "$RUN_DIR/evidence/smoke" --reporter=html,json --retries=0 "${filters[@]}"
+            --output "$RUN_DIR/evidence/smoke" --reporter=line,html,json --retries=0 "${filters[@]}"
 
       - name: Upload standalone smoke report and evidence
         if: always() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure')

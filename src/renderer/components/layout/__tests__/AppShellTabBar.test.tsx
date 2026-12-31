@@ -413,7 +413,7 @@ describe('AppShellTabBar', () => {
     expect(groupDivider).toHaveAttribute('data-visible', 'true')
   })
 
-  it('keeps tabs accessible across layouts and shows the Launchpad button only when the sidebar is hidden', async () => {
+  it('keeps tabs accessible across layouts and keeps Launchpad available in every sidebar layout', async () => {
     MockUseCacheUtils.setPersistCacheValue('ui.tab.pinned_tabs', [createTab('home', { isPinned: true })])
     MockUseCacheUtils.setPersistCacheValue('ui.tab.normal_tabs', [createTab('files')])
     MockUseCacheUtils.setPersistCacheValue('ui.tab.active_tab_id', 'home')
@@ -430,7 +430,7 @@ describe('AppShellTabBar', () => {
       )
     })
     const strip = within(screen.getByTestId('app-shell-tab-strip'))
-    expect(strip.queryByRole('button', { name: 'Launchpad' })).not.toBeInTheDocument()
+    expect(strip.getByRole('button', { name: 'Launchpad' })).toBeVisible()
     expect(strip.getByRole('button', { name: 'Files' })).toBeVisible()
 
     MockUseCacheUtils.setPersistCacheValue('ui.sidebar.width', 0)
@@ -454,7 +454,7 @@ describe('AppShellTabBar', () => {
     MockUseCacheUtils.setPersistCacheValue('ui.sidebar.width', 170)
     rerender()
 
-    expect(launchpad).not.toBeInTheDocument()
+    expect(launchpad).toBeVisible()
     expect(strip.getByRole('button', { name: 'Files' })).toBeVisible()
     expect(result.current.activeTabId).toBe(secondLaunchpadId)
     strip.getByRole('button', { name: 'Chat' }).focus()

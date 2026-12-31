@@ -79,7 +79,7 @@ test('a failed knowledge item shows its failure reason in the row without hoveri
     await page.evaluate(() => window.api.preference.set('app.onboarding.provider_setup.status', 'skipped'))
     const knowledgeNavButton = page.getByRole('button', { name: 'Knowledge Base', exact: true }).first()
     const launchpadButton = page
-      .locator('[data-ui~="app.sidebar"]')
+      .locator('[data-ui~=\"app.tab-bar\"]')
       .getByRole('button', { name: 'Launchpad', exact: true })
     await expect(knowledgeNavButton.or(launchpadButton).first()).toBeVisible({ timeout: 120_000 })
     if (await knowledgeNavButton.isVisible().catch(() => false)) {

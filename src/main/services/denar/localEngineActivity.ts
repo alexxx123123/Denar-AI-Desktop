@@ -1,4 +1,5 @@
 import { application } from '@application'
+import { localAiShutdownSignal } from '@main/core/application/ownedLocalAiShutdown'
 import type { LocalEngine } from '@shared/ai/denarLocalSetup'
 
 import { windowsGpuBusy } from './localGpuPressure'
@@ -28,6 +29,7 @@ export class LocalEngineActivity {
   private readonly timers = new Map<LocalEngine, ReturnType<typeof setTimeout>>()
   private readonly stopping = new Set<LocalEngine>()
   private readonly exclusive = new Set<LocalEngine>()
+  private closed = false
   private probe: Promise<boolean> | undefined
 
   constructor(
@@ -43,7 +45,7 @@ export class LocalEngineActivity {
   private schedule(engine: LocalEngine, delayFloor = 0) {
     this.clear(engine)
     const entry = this.owned.get(engine)
-    if (!entry || this.count[engine] || this.stopping.has(engine)) return
+    if (this.closed || !entry || this.count[engine] || this.stopping.has(engine)) return
     const { idleMinutes } = this.policy()
     const remaining = idleMinutes < 0 ? 15000 : idleMinutes * 60000 - (Date.now() - entry.idleSince)
     const timer = setTimeout(() => void this.checkIdle(engine, entry), Math.max(delayFloor, Math.min(15000, remaining)))
@@ -59,12 +61,12 @@ export class LocalEngineActivity {
   }
 
   private async checkIdle(engine: LocalEngine, entry: Owned) {
-    if (this.owned.get(engine) !== entry || this.count[engine] || this.stopping.has(engine)) return
+    if (this.closed || this.owned.get(engine) !== entry || this.count[engine] || this.stopping.has(engine)) return
     const policy = this.policy()
     const expired = policy.idleMinutes >= 0 && Date.now() - entry.idleSince >= policy.idleMinutes * 60000
     const busy = !expired && policy.gamingProtection && (await this.busy().catch(() => false))
     // A request may have acquired a lease while the GPU sample was running.
-    if (this.owned.get(engine) !== entry || this.count[engine] || this.stopping.has(engine)) return
+    if (this.closed || this.owned.get(engine) !== entry || this.count[engine] || this.stopping.has(engine)) return
     if (expired || busy) {
       this.stopping.add(engine)
       try {
@@ -94,7 +96,13 @@ export class LocalEngineActivity {
     }
   }
 
+  close(): void {
+    this.closed = true
+    for (const engine of this.timers.keys()) this.clear(engine)
+  }
+
   acquire(engine: LocalEngine, exclusive = false): () => void {
+    if (this.closed) throw new Error('Denar is shutting down.')
     const other = engine === 'ollama' ? 'strata' : 'ollama'
     if (this.count[other] > 0)
       throw new Error('Another local AI engine is in use. Wait for its response before switching.')
@@ -130,6 +138,7 @@ export class LocalEngineActivity {
     const release = this.acquire(engine)
     try {
       await this.assertGpuAvailable()
+      if (this.closed) throw new Error('Denar is shutting down.')
       return release
     } catch (error) {
       release()
@@ -139,6 +148,8 @@ export class LocalEngineActivity {
 }
 
 const activity = new LocalEngineActivity(readPolicy, windowsGpuBusy)
+if (localAiShutdownSignal.aborted) activity.close()
+else localAiShutdownSignal.addEventListener('abort', () => activity.close(), { once: true })
 export const acquireLocalEngine = (engine: LocalEngine, exclusive = false) => activity.acquire(engine, exclusive)
 export const assertManagedGpuAvailable = () => activity.assertGpuAvailable()
 export const acquireManagedLocalEngine = (engine: LocalEngine) => activity.acquireManaged(engine)

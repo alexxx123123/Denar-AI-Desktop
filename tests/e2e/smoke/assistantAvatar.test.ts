@@ -85,7 +85,7 @@ async function openChat(page: Page) {
   const chat = page
     .locator('[data-ui~="app.sidebar"]')
     .filter({ visible: true })
-    .getByRole('button', { name: 'Chat', exact: true })
+    .getByRole('button', { name: 'Chats', exact: true })
     .first()
   for (let attempt = 0; attempt < 5; attempt++) {
     try {

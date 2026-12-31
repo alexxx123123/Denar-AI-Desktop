@@ -1,6 +1,8 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
+const appLabel = (name: string) => (name === 'Chat' ? 'Chats' : name === 'Work' ? 'Agents' : name)
+
 const globalSidebar = (page: Page) => page.locator('#app-sidebar')
 
 export async function resizeGlobalSidebar(page: Page, width: number): Promise<number> {
@@ -146,7 +148,11 @@ export async function openLaunchpad(page: Page): Promise<void> {
 
 export async function openLaunchpadApp(page: Page, name: string): Promise<void> {
   await openLaunchpad(page)
-  await page.locator('[data-ui~="app.content"]').getByRole('button', { name, exact: true }).last().click()
+  await page
+    .locator('[data-ui~="app.content"]')
+    .getByRole('button', { name: appLabel(name), exact: true })
+    .last()
+    .click()
 }
 
 export async function openMarketplace(page: Page): Promise<Locator> {
@@ -234,7 +240,7 @@ export async function selectSidebarApp(page: Page, name: string): Promise<void> 
     }
   }
   const sidebarButton = globalSidebar(page)
-    .getByRole('button', { name, exact: true })
+    .getByRole('button', { name: appLabel(name), exact: true })
     .and(page.locator('button'))
     .first()
   if (!(await sidebarButton.isVisible())) await revealGlobalSidebar(page)

@@ -519,18 +519,20 @@ export async function resolveProviderAiSdkConfig(
       const origin = new URL(baseUrl).origin
       if (!isDenarLocalOrigin(target) || new URL(target).origin !== origin)
         throw new Error('Denar Local AI blocked a request outside its approved endpoint.')
+      const { localAiShutdownSignal } = await import('@main/core/application/ownedLocalAiShutdown')
+      const signal = AbortSignal.any([localAiShutdownSignal, ...(init?.signal ? [init.signal] : [])])
       const { ensureOllamaRunning, validateDenarLocalModel } = await import('@main/services/denar/localOllamaRuntime')
       const { acquireLocalEngine, acquireManagedLocalEngine, trackLocalResponse } =
         await import('@main/services/denar/localEngineActivity')
       const release =
         origin === DENAR_LOCAL_MANAGED_ORIGIN ? await acquireManagedLocalEngine('ollama') : acquireLocalEngine('ollama')
       try {
-        init?.signal?.throwIfAborted()
+        signal.throwIfAborted()
         const { stopIdleStrata } = await import('@main/services/denar/localStrataRuntime')
         await stopIdleStrata()
         await ensureOllamaRunning(origin)
-        await validateDenarLocalModel(origin, getRawModelId(model), init?.signal ?? undefined)
-        return trackLocalResponse(await transport(input, { ...init, redirect: 'error' }), release)
+        await validateDenarLocalModel(origin, getRawModelId(model), signal)
+        return trackLocalResponse(await transport(input, { ...init, signal, redirect: 'error' }), release)
       } catch (error) {
         release()
         throw error

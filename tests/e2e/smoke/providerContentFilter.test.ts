@@ -185,7 +185,7 @@ test('provider content rejection diagnoses content while generic HTTP 400 retain
     }
     const ensureChatView = async () => {
       const view = page.locator('[data-ui~="chat.view"]:visible')
-      const chat = page.getByRole('button', { name: 'Chat', exact: true }).first()
+      const chat = page.getByRole('button', { name: 'Chats', exact: true }).first()
       await expect(chat.or(privacy).filter({ visible: true }).first()).toBeVisible()
       if (await privacy.isVisible()) {
         await privacy.click()

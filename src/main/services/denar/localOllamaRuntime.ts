@@ -3,10 +3,8 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-import { app } from 'electron'
-
 import { application } from '@application'
-import { killProcessTree } from '@main/utils/processRunner'
+import { localAiShutdownSignal } from '@main/core/application/ownedLocalAiShutdown'
 import {
   DENAR_LOCAL_EXTERNAL_ORIGIN,
   DENAR_LOCAL_MANAGED_ORIGIN,
@@ -15,6 +13,7 @@ import {
 
 import { registerOwnedLocalEngine } from './localEngineActivity'
 import { defaultEngineRoot, engineRoot } from './localEngineStorage'
+import { registerOwnedLocalChild, stopOwnedLocalChild } from './localOwnedProcess'
 
 const VERSION = '0.40.14'
 export const OLLAMA_RELEASE = `v${VERSION}`
@@ -116,6 +115,7 @@ let startingOrigin: string | undefined
 
 /** Only called after explicit setup or a request to the configured Denar local provider. */
 export async function ensureOllamaRunning(origin: string, setup = false, requestedRoot?: string): Promise<void> {
+  localAiShutdownSignal.throwIfAborted()
   if (process.platform !== 'win32' || process.arch !== 'x64')
     throw new Error('Automatic Ollama setup requires Windows x64.')
   if (origin !== DENAR_LOCAL_MANAGED_ORIGIN && origin !== DENAR_LOCAL_EXTERNAL_ORIGIN)
@@ -142,7 +142,7 @@ export async function ensureOllamaRunning(origin: string, setup = false, request
 }
 
 async function start(origin: string, root: string): Promise<void> {
-  if (await ollamaResponding(origin)) {
+  if (await ollamaResponding(origin, localAiShutdownSignal)) {
     if (origin === DENAR_LOCAL_MANAGED_ORIGIN && (!owned || ownedOrigin !== origin))
       throw new Error(
         'Denar local port 11435 is already in use. Stop the other service or use the existing Ollama instance.'
@@ -154,6 +154,7 @@ async function start(origin: string, root: string): Promise<void> {
   const customRoot = root !== defaultEngineRoot('ollama')
   const executable = await existingOllamaExecutable(root, customRoot)
   if (!executable) throw new Error('Ollama is not installed. Open Smart Intelligence and run Local AI setup.')
+  localAiShutdownSignal.throwIfAborted()
   const child = spawn(executable, ['serve'], {
     env: {
       ...ollamaEnvironment(origin, process.env),
@@ -166,40 +167,37 @@ async function start(origin: string, root: string): Promise<void> {
   owned = child
   ownedOrigin = origin
   ownedRoot = root
+  const unregisterQuit = registerOwnedLocalChild(child, 'Denar Ollama')
   const unregister = registerOwnedLocalEngine('ollama', child.pid ?? 0, stopManagedOllama)
   let failure: Error | undefined
   const release = () => {
     unregister()
-    app.removeListener('will-quit', stop)
+    unregisterQuit()
     if (owned === child) {
       owned = undefined
       ownedOrigin = undefined
       ownedRoot = undefined
     }
   }
-  const stop = () => {
-    if (owned === child && child.exitCode === null) killProcessTree(child)
-  }
   child.once('error', (error) => {
     failure = error
     release()
   })
   child.once('exit', release)
-  // oxlint-disable-next-line lifecycle/no-direct-quit -- Observe final quit only to terminate this on-demand child, never initiate or veto quit.
-  app.once('will-quit', stop)
   try {
     for (let attempt = 0; attempt < 40; attempt++) {
+      localAiShutdownSignal.throwIfAborted()
       if (failure) throw failure
       if (child.exitCode !== null || owned !== child) throw new Error('Ollama exited before becoming ready.')
-      if (await ollamaResponding(origin)) {
+      if (await ollamaResponding(origin, localAiShutdownSignal)) {
         if (owned !== child || child.exitCode !== null) throw new Error('Ollama failed to bind its port.')
         return
       }
-      await delay(500)
+      await delay(500, undefined, { signal: localAiShutdownSignal })
     }
     throw new Error('Ollama did not become ready. Check the GPU driver and available memory.')
   } catch (error) {
-    stop()
+    await stopOwnedLocalChild(child, 'Denar Ollama').catch(() => undefined)
     throw error
   }
 }
@@ -209,7 +207,5 @@ export async function stopManagedOllama(): Promise<void> {
   if (starting) throw new Error('Ollama is starting. Wait for it before switching engines.')
   const child = owned
   if (!child || child.exitCode !== null) return
-  killProcessTree(child)
-  for (let i = 0; i < 40 && owned === child; i++) await delay(250)
-  if (owned === child) throw new Error('Ollama is still shutting down. Retry shortly.')
+  await stopOwnedLocalChild(child, 'Denar Ollama')
 }

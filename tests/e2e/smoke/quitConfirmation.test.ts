@@ -93,7 +93,7 @@ test('confirms quitting an active generation inside Main', async ({ electronApp,
     })
     const quit = () => electronApp.evaluate(({ app }) => app.quit())
     const surface = () => main.evaluate((win) => ({ visible: win.isVisible(), focused: win.isFocused() }))
-    const modal = page.getByRole('dialog', { name: 'Quit Cherry Studio?' })
+    const modal = page.getByRole('dialog', { name: 'Quit Denar AI?' })
     const cancel = modal.getByRole('button', { name: 'Keep running' })
     const interrupt = modal.getByRole('button', { name: 'Interrupt and quit' })
     await main.evaluate((win) => win.hide())

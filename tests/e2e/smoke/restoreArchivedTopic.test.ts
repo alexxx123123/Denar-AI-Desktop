@@ -103,7 +103,7 @@ test('restores an archived conversation and its messages without reloading', asy
   const assistant = page.getByRole('button', { name: ASSISTANT, exact: true }).first()
   const row = page.getByTestId('topic-list-row').filter({ hasText: TOPIC }).first()
   const chat = page.locator('[data-ui~="chat.view"]:visible')
-  await page.getByRole('button', { name: 'Chat', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Chats', exact: true }).first().click()
   await assistant.click()
   await page.keyboard.press('Escape')
   await row.click()
@@ -128,7 +128,7 @@ test('restores an archived conversation and its messages without reloading', asy
   await expect(archivedRow).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Back', exact: true }).first().click()
-  const chatButton = page.getByRole('button', { name: 'Chat', exact: true })
+  const chatButton = page.getByRole('button', { name: 'Chats', exact: true })
   await chatButton.first().click()
   await assistant.click()
   await page.keyboard.press('Escape')

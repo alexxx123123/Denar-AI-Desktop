@@ -266,7 +266,7 @@ test('normal Chat pads a thin image before provider dispatch', async ({ electron
       await page.getByRole('option', { name: 'English', exact: false }).click()
       await page.getByRole('button', { name: 'Set up later', exact: true }).click()
     }
-    await page.getByRole('button', { name: 'Chat', exact: true }).first().click()
+    await page.getByRole('button', { name: 'Chats', exact: true }).first().click()
     await expect(uiLocator(page, 'chat.composer').filter({ visible: true }).first()).toBeVisible()
     await page.evaluate(() => window.api.preference.set('topic.naming.enabled', false))
     const provider = await page.evaluate(

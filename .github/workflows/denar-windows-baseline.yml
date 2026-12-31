@@ -191,7 +191,7 @@ jobs:
       - name: Test Denar apps, tool selection and input diagnostics
         run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/ai/mcp/__tests__/denarGitHubRepositories.test.ts src/main/ai/mcp/__tests__/McpCatalogService.test.ts src/main/data/services/__tests__/AiUsageRecordService.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/denarIntegrationCatalog.test.ts src/main/ai/tools/adapters/aiSdk/mcp/__tests__/resolveAssistantMcpTools.test.ts src/main/ai/runtime/aiSdk/observers/__tests__/denarInputDiagnostics.test.ts src/main/ai/streamManager/listeners/__tests__/PersistenceListener.test.ts src/main/ai/mcp/oauth/__tests__/denarGitHubCredential.test.ts src/main/ai/mcp/oauth/__tests__/callback.test.ts src/main/ai/mcp/__tests__/failureFacts.test.ts src/main/ai/mcp/__tests__/McpRuntimeService.test.ts src/main/ai/mcp/connections/__tests__/ExternalMcpConnection.test.ts src/main/data/services/__tests__/McpServerService.test.ts
       - name: Test Denar app directory and recovery
-        run: pnpm test:renderer --maxWorkers=2 src/renderer/components/app/__tests__/DenarSidebar.test.tsx src/renderer/pages/marketplace/__tests__/DenarIntegrationDirectory.test.tsx src/renderer/pages/marketplace/__tests__/MarketplaceMcp.test.tsx src/renderer/components/chat/messages/blocks/__tests__/ErrorBlock.test.tsx
+        run: pnpm test:renderer --maxWorkers=2 src/renderer/components/app/__tests__/DenarSidebar.test.tsx src/renderer/components/layout/__tests__/AppShellTabBar.test.tsx src/renderer/pages/marketplace/__tests__/DenarIntegrationDirectory.test.tsx src/renderer/pages/marketplace/__tests__/MarketplaceMcp.test.tsx src/renderer/components/chat/messages/blocks/__tests__/ErrorBlock.test.tsx
       - name: Test Denar Google welcome screen
         run: pnpm test:renderer --maxWorkers=2 src/renderer/windows/main/onboarding/__tests__/OnboardingPage.test.tsx -t "Denar Google onboarding"
       - name: Test bulk MCP permissions and routing UI
@@ -202,7 +202,7 @@ jobs:
       - name: Test chart readability
         run: pnpm exec vitest run --project ui packages/ui/src/components/composites/chart/charts/__tests__/build-cartesian-option.test.ts
       - name: Test graceful update restart
-        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/core/application/__tests__/Application.quitGuards.test.ts src/main/core/application/__tests__/Application.shutdown.test.ts src/main/services/denar/__tests__/prebuiltUpdate.test.ts
+        run: pnpm test:main --maxWorkers=2 --hookTimeout=60000 src/main/core/application/__tests__/Application.quitGuards.test.ts src/main/core/application/__tests__/Application.shutdown.test.ts src/main/core/application/__tests__/ownedLocalAiShutdown.test.ts src/main/services/denar/__tests__/prebuiltUpdate.test.ts
       - name: Type check and compile changed application
         # The application and utility bundles still need to be rebuilt with current source.
         # Package outputs above are reused only for an exact source/dependency cache key.

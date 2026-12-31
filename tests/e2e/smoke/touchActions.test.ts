@@ -89,7 +89,7 @@ test('message and conversation actions remain usable without hover', async ({ ma
 
   try {
     await mainWindow.reload()
-    await mainWindow.getByRole('button', { name: 'Chat', exact: true }).first().click()
+    await mainWindow.getByRole('button', { name: 'Chats', exact: true }).first().click()
     const row = mainWindow.getByRole('option').filter({ hasText: topicName })
     if (!(await row.isVisible())) {
       await mainWindow.getByRole('listbox').getByRole('button', { name: topicName, exact: true }).click()

@@ -9,6 +9,7 @@ import type { ReadableStream } from 'node:stream/web'
 
 import { app } from 'electron'
 
+import { localAiShutdownSignal, trackLocalAiOperation } from '@main/core/application/ownedLocalAiShutdown'
 import { extractSafeZip } from '@main/utils/zipSafety'
 import {
   DENAR_LOCAL_EXTERNAL_ORIGIN,
@@ -215,8 +216,9 @@ export async function setupLocalOllama(input: LocalOllamaSetupInput): Promise<Lo
   const selected = LOCAL_MODEL_CHOICES.find((choice) => choice.id === model)
   if (!selected) throw new Error('Unsupported local model.')
   const release = acquireLocalEngine('ollama', true)
+  const finish = trackLocalAiOperation()
   controller = new AbortController()
-  const { signal } = controller
+  const signal = AbortSignal.any([controller.signal, localAiShutdownSignal])
   let result: LocalSetupResult
   try {
     stage('checking')
@@ -287,6 +289,7 @@ export async function setupLocalOllama(input: LocalOllamaSetupInput): Promise<Lo
   } finally {
     controller = undefined
     release()
+    finish()
   }
   return result
 }

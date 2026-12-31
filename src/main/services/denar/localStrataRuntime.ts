@@ -9,7 +9,7 @@ import { app } from 'electron'
 import * as z from 'zod'
 
 import { application } from '@application'
-import { killProcessTree } from '@main/utils/processRunner'
+import { localAiShutdownSignal, trackLocalAiOperation } from '@main/core/application/ownedLocalAiShutdown'
 import { extractSafeZip } from '@main/utils/zipSafety'
 import {
   DENAR_STRATA_ORIGIN,
@@ -28,6 +28,7 @@ import {
 } from './localEngineActivity'
 import { availableDiskGb, commitEngineRoot, engineRoot, resolveEngineFolder } from './localEngineStorage'
 import { stopManagedOllama } from './localOllamaRuntime'
+import { registerOwnedLocalChild, stopOwnedLocalChild } from './localOwnedProcess'
 
 const RELEASE = 'v0.2.47'
 const ASSET = 'strata-control-0.1.99-windows-x86_64.zip'
@@ -250,6 +251,7 @@ async function command(root: string, key: string, args: string[], signal: AbortS
     const child = spawnStrata(root, key, args, 'pipe')
     let stdout = ''
     let settled = false
+    let aborting = false
     child.stdin?.end()
     child.stdout?.on('data', (chunk: Buffer) => {
       stdout = (stdout + chunk.toString()).slice(-1024 * 1024)
@@ -263,12 +265,19 @@ async function command(root: string, key: string, args: string[], signal: AbortS
       else resolve(value)
     }
     const abort = () => {
-      killProcessTree(child)
-      done(new Error('Strata setup cancelled or timed out.'))
+      if (aborting) return
+      aborting = true
+      void stopOwnedLocalChild(child, 'Denar Strata setup').then(
+        () => done(new Error('Strata setup cancelled or timed out.')),
+        (error: Error) => done(error)
+      )
     }
     signal.addEventListener('abort', abort, { once: true })
-    child.once('error', () => done(new Error('Could not start the verified Strata Terminal.')))
+    child.once('error', () => {
+      if (!aborting) done(new Error('Could not start the verified Strata Terminal.'))
+    })
     child.once('close', (code) => {
+      if (aborting) return
       if (code !== 0) {
         done(new Error('Strata command failed. Check the GPU driver, memory and installation folder.'))
         return
@@ -283,6 +292,7 @@ async function command(root: string, key: string, args: string[], signal: AbortS
         }
       }
     })
+    if (signal.aborted) abort()
   })
 }
 
@@ -290,7 +300,7 @@ async function modelList(key: string): Promise<string[]> {
   const r = await fetch(`${DENAR_STRATA_ORIGIN}/v1/models`, {
     headers: { authorization: `Bearer ${key}` },
     redirect: 'error',
-    signal: AbortSignal.timeout(2500)
+    signal: AbortSignal.any([localAiShutdownSignal, AbortSignal.timeout(2500)])
   })
   if (!r.ok) throw new Error('Strata model inventory is unavailable.')
   const value = z.object({ data: z.array(z.object({ id: z.string() })) }).parse(await r.json())
@@ -348,9 +358,10 @@ export async function setupStrata(folder?: string): Promise<LocalStrataResult> {
   if (setupController || owned || active)
     throw new Error('Strata is busy. Wait for the current operation or restart Denar.')
   const release = acquireLocalEngine('strata', true)
+  const finish = trackLocalAiOperation()
   const controller = new AbortController()
   setupController = controller
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6 * 60 * 60 * 1000)])
+  const signal = AbortSignal.any([controller.signal, localAiShutdownSignal, AbortSignal.timeout(6 * 60 * 60 * 1000)])
   let root: string | undefined
   let key = ''
   let launched = false
@@ -461,7 +472,12 @@ export async function setupStrata(folder?: string): Promise<LocalStrataResult> {
     if (toolsPassed === 3) capabilities.push(MODEL_CAPABILITY.FUNCTION_CALL)
     if (visionPassed) capabilities.push(MODEL_CAPABILITY.IMAGE_RECOGNITION)
     signal.throwIfAborted()
-    await command(root, key, ['runtime', 'stop', '--profile', PROFILE, '--output', 'json'], AbortSignal.timeout(60000))
+    await command(
+      root,
+      key,
+      ['runtime', 'stop', '--profile', PROFILE, '--output', 'json'],
+      AbortSignal.any([signal, AbortSignal.timeout(60000)])
+    )
     launched = false
     const receipt: Approval = { root, key, model, result: { textMs, toolsPassed, visionPassed } }
     await fs.writeFile(`${approvalFile()}.tmp`, JSON.stringify(receipt), { mode: 0o600 })
@@ -469,29 +485,27 @@ export async function setupStrata(folder?: string): Promise<LocalStrataResult> {
     await commitEngineRoot('strata', root)
     return { model, context: CONTEXT, capabilities, textMs, toolsPassed, visionPassed }
   } finally {
+    let clean = true
     if (launched && root)
       await command(
         root,
         key,
         ['runtime', 'stop', '--profile', PROFILE, '--output', 'json'],
-        AbortSignal.timeout(60000)
-      ).catch(() => undefined)
+        AbortSignal.timeout(8000)
+      ).catch(() => {
+        clean = false
+      })
     setupController = undefined
     release()
+    finish(clean)
   }
-}
-
-function stopOwned() {
-  if (owned && owned.exitCode === null) killProcessTree(owned)
 }
 
 export async function stopIdleStrata(): Promise<void> {
   if (active || startPromise || setupController)
     throw new Error('Strata is processing a request. Wait before switching engines.')
   const child = owned
-  stopOwned()
-  for (let i = 0; child && owned === child && i < 40; i++) await delay(250)
-  if (child && owned === child) throw new Error('Strata is still shutting down. Retry shortly.')
+  if (child) await stopOwnedLocalChild(child, 'Denar Strata')
 }
 
 async function ensureRunning(model: string): Promise<Approval> {
@@ -511,13 +525,15 @@ async function ensureRunning(model: string): Promise<Approval> {
   }
   await stopManagedOllama()
   if (await portOccupied()) throw new Error('Denar Strata port 11436 is already occupied.')
+  localAiShutdownSignal.throwIfAborted()
   const child = spawnStrata(approval.root, approval.key, strataServeArgs(), 'ignore')
   owned = child
+  const unregisterQuit = registerOwnedLocalChild(child, 'Denar Strata')
   const unregister = registerOwnedLocalEngine('strata', child.pid ?? 0, stopIdleStrata)
   let failed = false
   const release = () => {
     unregister()
-    app.removeListener('will-quit', stopOwned)
+    unregisterQuit()
     if (owned === child) owned = undefined
   }
   child.once('error', () => {
@@ -525,17 +541,16 @@ async function ensureRunning(model: string): Promise<Approval> {
     release()
   })
   child.once('exit', release)
-  // oxlint-disable-next-line lifecycle/no-direct-quit -- Observe exit only to stop Denar's on-demand server.
-  app.once('will-quit', stopOwned)
   try {
     for (let i = 0; i < 180; i++) {
+      localAiShutdownSignal.throwIfAborted()
       if (failed || owned !== child || child.exitCode !== null) throw new Error('Strata exited before becoming ready.')
       if ((await modelList(approval.key).catch((): string[] => [])).includes(model)) return approval
-      await delay(1000)
+      await delay(1000, undefined, { signal: localAiShutdownSignal })
     }
     throw new Error('Strata startup timed out. Try Ollama or check available memory.')
   } catch (error) {
-    stopOwned()
+    await stopOwnedLocalChild(child, 'Denar Strata').catch(() => undefined)
     throw error
   }
 }
@@ -544,7 +559,8 @@ export async function strataFetch(model: string, input: RequestInfo | URL, init?
   const url = new URL(input instanceof Request ? input.url : String(input))
   if (url.href !== `${DENAR_STRATA_ORIGIN}/v1/chat/completions` || !isStrataModel(model))
     throw new Error('Strata request blocked outside the approved endpoint or model.')
-  init?.signal?.throwIfAborted()
+  const signal = AbortSignal.any([localAiShutdownSignal, ...(init?.signal ? [init.signal] : [])])
+  signal.throwIfAborted()
   const releaseEngine = await acquireManagedLocalEngine('strata')
   active++
   let released = false
@@ -556,18 +572,18 @@ export async function strataFetch(model: string, input: RequestInfo | URL, init?
     }
   }
   try {
-    init?.signal?.throwIfAborted()
+    signal.throwIfAborted()
     startPromise ??= ensureRunning(model).finally(() => {
       startPromise = undefined
     })
     const receipt = await startPromise
     if (receipt.model !== model) throw new Error('Strata model mismatch.')
-    init?.signal?.throwIfAborted()
+    signal.throwIfAborted()
     const headers = new Headers({ 'content-type': 'application/json' })
     const accept = new Headers(init?.headers).get('accept')
     if (accept) headers.set('accept', accept)
     headers.set('authorization', `Bearer ${receipt.key}`)
-    const response = await fetch(input, { ...init, headers, redirect: 'error' })
+    const response = await fetch(input, { ...init, signal, headers, redirect: 'error' })
     return trackLocalResponse(response, release)
   } catch (error) {
     release()

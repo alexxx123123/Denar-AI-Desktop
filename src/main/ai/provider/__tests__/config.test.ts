@@ -114,7 +114,9 @@ async function expectFetchDelegatesToCustomFetch(fetchFn: unknown) {
 
 const { ensureLocalRuntime, validateLocalModel } = vi.hoisted(() => ({
   ensureLocalRuntime: vi.fn(async () => undefined),
-  validateLocalModel: vi.fn(async () => undefined)
+  validateLocalModel: vi.fn<(origin: string, model: string, signal?: AbortSignal) => Promise<void>>(
+    async () => undefined
+  )
 }))
 vi.mock('@main/services/denar/localOllamaRuntime', () => ({
   ensureOllamaRunning: ensureLocalRuntime,
@@ -147,10 +149,19 @@ describe('Denar on-demand local provider', () => {
     const config = await providerToAiSdkConfig(provider, model)
     expect(ensureLocalRuntime).not.toHaveBeenCalled()
     vi.mocked(net.fetch).mockResolvedValueOnce(new Response('{}'))
-    await config.providerSettings.fetch!('http://127.0.0.1:11435/api/chat', { method: 'POST', body: '{}' })
+    const caller = new AbortController()
+    await config.providerSettings.fetch!('http://127.0.0.1:11435/api/chat', {
+      method: 'POST',
+      body: '{}',
+      signal: caller.signal
+    })
     expect(ensureLocalRuntime).toHaveBeenCalledOnce()
     expect(ensureLocalRuntime).toHaveBeenCalledWith('http://127.0.0.1:11435')
-    expect(validateLocalModel).toHaveBeenCalledWith('http://127.0.0.1:11435', 'qwen3.5:9b', undefined)
+    expect(validateLocalModel).toHaveBeenCalledWith('http://127.0.0.1:11435', 'qwen3.5:9b', expect.any(AbortSignal))
+    const signal = validateLocalModel.mock.calls[0][2] as AbortSignal
+    expect(signal.aborted).toBe(false)
+    caller.abort()
+    expect(signal.aborted).toBe(true)
   })
 
   it('blocks alternate loopback and cloud targets, even when the global guard is off', async () => {

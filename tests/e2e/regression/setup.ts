@@ -1,20 +1,22 @@
 import { expect, type Page } from '@playwright/test'
 
+import { LATEST_PRIVACY_POLICY_VERSION } from '../../../src/shared/utils/constants'
 import { dismissTransientDialogs, selectSidebarApp } from './helpers/navigation'
 
 export async function prepareScenario(page: Page): Promise<void> {
   await page.bringToFront()
   await dismissTransientDialogs(page)
-  await page.evaluate(async () => {
+  await page.evaluate(async (policyVersion) => {
     await window.api.preference.setMultiple({
       'app.language': 'en-US',
       'app.onboarding.provider_setup.status': 'skipped',
       'app.privacy.data_collection.enabled': false,
+      'app.privacy.policy_version': policyVersion,
       'topic.tab.show': true,
       'feature.quick_assistant.enabled': false,
       'feature.selection.enabled': false
     })
-  })
+  }, LATEST_PRIVACY_POLICY_VERSION)
   await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
   await selectSidebarApp(page, 'Chat')
   const chat = page.locator('[data-ui~="chat.view"]:visible').first()

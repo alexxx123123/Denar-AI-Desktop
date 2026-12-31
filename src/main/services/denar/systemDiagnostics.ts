@@ -6,6 +6,7 @@ import { PDFDocument } from 'pdf-lib'
 import { application } from '@application'
 import { isLoopbackModelUrl } from '@main/ai/provider/denarLocalPolicy'
 import { generateNativeArtifact } from '@main/ai/tools/artifacts/nativeArtifact'
+import { localAiShutdownSignal } from '@main/core/application/ownedLocalAiShutdown'
 import { agentGlobalSkillService } from '@main/data/services/AgentGlobalSkillService'
 import { mcpServerService } from '@main/data/services/McpServerService'
 import { modelService } from '@main/data/services/ModelService'
@@ -66,7 +67,7 @@ async function localChat(target: NonNullable<ReturnType<typeof localTarget>>, to
     method: 'POST',
     redirect: 'error',
     headers: { 'content-type': 'application/json' },
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.any([localAiShutdownSignal, AbortSignal.timeout(120_000)]),
     body: JSON.stringify({
       model: target.model,
       messages: [

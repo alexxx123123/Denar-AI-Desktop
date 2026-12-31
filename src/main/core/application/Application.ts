@@ -18,6 +18,7 @@ import { buildPathRegistry, type PathKey, type PathMap, shouldAutoEnsure } from 
 import { isDev, isLinux, isMac, isPortable, isWin } from '@main/core/platform'
 import { bootConfigService } from '@main/data/bootConfig'
 
+import { shutdownOwnedLocalAi } from './ownedLocalAiShutdown'
 import type { ServiceRegistry } from './serviceRegistry'
 
 const logger = loggerService.withContext('Lifecycle')
@@ -295,6 +296,10 @@ export class Application {
       logger.warn('bootConfig flush error:', e as Error)
     }
 
+    // Abort local inference and await only Denar-owned runtimes before dependent services stop.
+    const localAiClean = await shutdownOwnedLocalAi()
+    if (!localAiClean) logger.warn('Local AI shutdown incomplete; inspect running owned engines.')
+
     // Stop all lifecycle-managed services (reverse init order)
     const stopSummary = await this.lifecycleManager.stopAll()
 
@@ -305,7 +310,8 @@ export class Application {
     // is then skipped in destroy, so a flat list would carry its name twice with
     // no way to tell which pass each entry came from.
     const elapsed = `${(performance.now() - start).toFixed(3)}ms`
-    const unclean = [stopSummary, destroySummary].some((s) => s.timedOut.length > 0 || s.failed.length > 0)
+    const unclean =
+      !localAiClean || [stopSummary, destroySummary].some((s) => s.timedOut.length > 0 || s.failed.length > 0)
     if (unclean) {
       logger.warn(`Shutdown complete, but not cleanly (${elapsed})`, { stop: stopSummary, destroy: destroySummary })
     } else {

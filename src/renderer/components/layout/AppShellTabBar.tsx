@@ -1220,9 +1220,7 @@ export const AppShellTabBar = ({
               </TabRightClickMenu>
             )
           })}
-          {!isFocusedTab && isSidebarHidden && openTab && (
-            <TabBarLaunchpadButton openTab={openTab} ref={rightInsetRef} />
-          )}
+          {!isFocusedTab && openTab && <TabBarLaunchpadButton openTab={openTab} ref={rightInsetRef} />}
         </div>
 
         {isFocusedTab ? (
