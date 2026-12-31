@@ -393,4 +393,3 @@ jobs:
           }
           node scripts/release/denar-publish-release.mjs $archive @assets
           if ($LASTEXITCODE -ne 0) { throw 'Portable release verification failed.' }
-
