@@ -14,6 +14,7 @@ import { t } from '@main/i18n'
 import { copilotService } from '@main/services/CopilotService'
 import { mergeHeaders } from '@main/utils/http'
 import {
+  DENAR_LOCAL_MANAGED_ORIGIN,
   DENAR_LOCAL_PROVIDER_ID,
   DENAR_STRATA_PROVIDER_ID,
   isDenarLocalOrigin,
@@ -519,9 +520,12 @@ export async function resolveProviderAiSdkConfig(
       if (!isDenarLocalOrigin(target) || new URL(target).origin !== origin)
         throw new Error('Denar Local AI blocked a request outside its approved endpoint.')
       const { ensureOllamaRunning, validateDenarLocalModel } = await import('@main/services/denar/localOllamaRuntime')
-      const { acquireLocalEngine, trackLocalResponse } = await import('@main/services/denar/localEngineActivity')
-      const release = acquireLocalEngine('ollama')
+      const { acquireLocalEngine, acquireManagedLocalEngine, trackLocalResponse } =
+        await import('@main/services/denar/localEngineActivity')
+      const release =
+        origin === DENAR_LOCAL_MANAGED_ORIGIN ? await acquireManagedLocalEngine('ollama') : acquireLocalEngine('ollama')
       try {
+        init?.signal?.throwIfAborted()
         const { stopIdleStrata } = await import('@main/services/denar/localStrataRuntime')
         await stopIdleStrata()
         await ensureOllamaRunning(origin)

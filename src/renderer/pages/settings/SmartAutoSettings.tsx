@@ -30,6 +30,8 @@ export function SmartAutoSettings() {
     )
   const [enabled, setEnabled] = usePreference('chat.smart_auto.enabled')
   const [localOnly, setLocalOnly] = usePreference('chat.local_only.enabled')
+  const [idleMinutes, setIdleMinutes] = usePreference('chat.local_ai.idle_minutes')
+  const [gamingProtection, setGamingProtection] = usePreference('chat.local_ai.gaming_protection')
   const [economy, setEconomy] = usePreference('chat.smart_auto.economy_model_id')
   const [guard, setGuard] = usePreference('chat.smart_auto.enforce_daily_budget')
   const [budget] = usePreference('app.notification.daily_budget.tokens')
@@ -46,6 +48,30 @@ export function SmartAutoSettings() {
         <Switch checked={localOnly} onCheckedChange={(value) => void setLocalOnly(value)} />
       </div>
       <p className="text-xs text-muted-foreground">{t('denar.smart.local_only_hint')}</p>
+      <div className="space-y-2 rounded-md border border-border p-3">
+        <h3 className="font-medium">{t('denar.local.resources')}</h3>
+        <p className="text-xs text-muted-foreground">{t('denar.local.resources_hint')}</p>
+        <span className="text-sm">{t('denar.local.idle_timeout')}</span>
+        <div className="flex flex-wrap gap-2">
+          {[0, 2, 5, 10, 30, -1].map((minutes) => (
+            <Button
+              key={minutes}
+              variant={idleMinutes === minutes ? 'default' : 'outline'}
+              onClick={() => void setIdleMinutes(minutes)}>
+              {minutes === 0
+                ? t('denar.local.idle_now')
+                : minutes === -1
+                  ? t('denar.local.idle_keep')
+                  : t('denar.local.idle_minutes', { minutes })}
+            </Button>
+          ))}
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm">{t('denar.local.gaming_protection')}</span>
+          <Switch checked={gamingProtection} onCheckedChange={(value) => void setGamingProtection(value)} />
+        </div>
+        <p className="text-xs text-muted-foreground">{t('denar.local.gaming_hint')}</p>
+      </div>
       <DenarLocalSetup />
       <DenarStrataSetup />
       <DenarDiagnostics />

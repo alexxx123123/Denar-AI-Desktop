@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   approve: vi.fn(async () => undefined)
 }))
 
+vi.mock('../localGpuPressure', () => ({ windowsGpuBusy: async () => false }))
+
 vi.mock('electron', async (importOriginal) => {
   const original = await importOriginal<typeof Electron>()
   return { ...original, app: { ...original.app, getGPUInfo: mocks.gpuInfo } }

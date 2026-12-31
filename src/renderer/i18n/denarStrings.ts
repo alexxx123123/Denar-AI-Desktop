@@ -311,6 +311,16 @@ export const denarStrings = {
   'denar.smart.doctor': 'Open Denar Doctor',
   'denar.smart.description':
     'One normal chat can use existing enabled tools for harder tasks. Local routing adjusts supported reasoning only when Smart Auto is selected; manual selections win. No AI request is made just to classify a prompt. For predictable text tasks, the optional interactive UI tool is omitted; explicitly requested visuals and other configured tools remain available. Agents remain available for dedicated agent sessions.',
+  'denar.local.resources': 'Local AI resource management',
+  'denar.local.resources_hint':
+    'Managed Ollama and Strata start only when requested. Active inference is never unloaded by the idle timer. External servers are not stopped.',
+  'denar.local.idle_timeout': 'Unload after inactivity',
+  'denar.local.idle_minutes': '{{minutes}} minutes',
+  'denar.local.idle_now': 'Immediately',
+  'denar.local.idle_keep': 'Keep loaded',
+  'denar.local.gaming_protection': 'Gaming protection',
+  'denar.local.gaming_hint':
+    'On Windows, defer new managed inference and release idle engines when another application uses substantial 3D GPU resources. Detection is best effort and depends on driver counters.',
   'denar.local.title': 'On-demand Local AI',
   'denar.local.description':
     'Nothing is downloaded or started at Denar startup. Check this PC, choose a model and approve setup. Later, the Denar-managed runtime starts only when it receives a local inference request.',

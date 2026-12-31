@@ -23,7 +23,7 @@ import {
 } from '@shared/ai/denarLocalSetup'
 import { MODEL_CAPABILITY } from '@shared/data/types/model'
 
-import { acquireLocalEngine } from './localEngineActivity'
+import { acquireLocalEngine, assertManagedGpuAvailable } from './localEngineActivity'
 import { availableDiskGb, commitEngineRoot, engineRoot, resolveEngineFolder } from './localEngineStorage'
 import {
   approveOllamaOrigin,
@@ -214,7 +214,7 @@ export async function setupLocalOllama(input: LocalOllamaSetupInput): Promise<Lo
   if (controller) throw new Error('Local AI setup is already running.')
   const selected = LOCAL_MODEL_CHOICES.find((choice) => choice.id === model)
   if (!selected) throw new Error('Unsupported local model.')
-  const release = acquireLocalEngine('ollama')
+  const release = acquireLocalEngine('ollama', true)
   controller = new AbortController()
   const { signal } = controller
   let result: LocalSetupResult
@@ -227,6 +227,8 @@ export async function setupLocalOllama(input: LocalOllamaSetupInput): Promise<Lo
     if (!info.supported) throw new Error('Automatic local AI setup currently supports Windows x64.')
     signal.throwIfAborted()
     const origin = info.availableRuntime === 'external' ? DENAR_LOCAL_EXTERNAL_ORIGIN : DENAR_LOCAL_MANAGED_ORIGIN
+    if (origin === DENAR_LOCAL_MANAGED_ORIGIN) await assertManagedGpuAvailable()
+    signal.throwIfAborted()
     if (info.availableRuntime === 'download') {
       if (info.freeGb < selected.minimumFreeGb)
         throw new Error('Not enough free space for the runtime and selected model.')

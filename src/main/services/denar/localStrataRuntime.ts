@@ -19,7 +19,13 @@ import {
 } from '@shared/ai/denarLocalSetup'
 import { MODEL_CAPABILITY } from '@shared/data/types/model'
 
-import { acquireLocalEngine } from './localEngineActivity'
+import {
+  acquireLocalEngine,
+  acquireManagedLocalEngine,
+  assertManagedGpuAvailable,
+  registerOwnedLocalEngine,
+  trackLocalResponse
+} from './localEngineActivity'
 import { availableDiskGb, commitEngineRoot, engineRoot, resolveEngineFolder } from './localEngineStorage'
 import { stopManagedOllama } from './localOllamaRuntime'
 
@@ -45,7 +51,6 @@ let setupController: AbortController | undefined
 let owned: ChildProcess | undefined
 let startPromise: Promise<Approval> | undefined
 let active = 0
-let idle: ReturnType<typeof setTimeout> | undefined
 
 function requireWindows() {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Strata setup requires Windows x64.')
@@ -342,7 +347,7 @@ export async function setupStrata(folder?: string): Promise<LocalStrataResult> {
   requireWindows()
   if (setupController || owned || active)
     throw new Error('Strata is busy. Wait for the current operation or restart Denar.')
-  const release = acquireLocalEngine('strata')
+  const release = acquireLocalEngine('strata', true)
   const controller = new AbortController()
   setupController = controller
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6 * 60 * 60 * 1000)])
@@ -350,6 +355,8 @@ export async function setupStrata(folder?: string): Promise<LocalStrataResult> {
   let key = ''
   let launched = false
   try {
+    await assertManagedGpuAvailable()
+    signal.throwIfAborted()
     await stopManagedOllama()
     const info = await inspectStrata(folder)
     root = info.root
@@ -475,7 +482,6 @@ export async function setupStrata(folder?: string): Promise<LocalStrataResult> {
 }
 
 function stopOwned() {
-  clearTimeout(idle)
   if (owned && owned.exitCode === null) killProcessTree(owned)
 }
 
@@ -486,14 +492,6 @@ export async function stopIdleStrata(): Promise<void> {
   stopOwned()
   for (let i = 0; child && owned === child && i < 40; i++) await delay(250)
   if (child && owned === child) throw new Error('Strata is still shutting down. Retry shortly.')
-}
-
-function resetIdle() {
-  clearTimeout(idle)
-  if (!active) {
-    idle = setTimeout(stopOwned, 120000)
-    idle.unref()
-  }
 }
 
 async function ensureRunning(model: string): Promise<Approval> {
@@ -515,8 +513,10 @@ async function ensureRunning(model: string): Promise<Approval> {
   if (await portOccupied()) throw new Error('Denar Strata port 11436 is already occupied.')
   const child = spawnStrata(approval.root, approval.key, strataServeArgs(), 'ignore')
   owned = child
+  const unregister = registerOwnedLocalEngine('strata', child.pid ?? 0, stopIdleStrata)
   let failed = false
   const release = () => {
+    unregister()
     app.removeListener('will-quit', stopOwned)
     if (owned === child) owned = undefined
   }
@@ -545,8 +545,7 @@ export async function strataFetch(model: string, input: RequestInfo | URL, init?
   if (url.href !== `${DENAR_STRATA_ORIGIN}/v1/chat/completions` || !isStrataModel(model))
     throw new Error('Strata request blocked outside the approved endpoint or model.')
   init?.signal?.throwIfAborted()
-  const releaseEngine = acquireLocalEngine('strata')
-  clearTimeout(idle)
+  const releaseEngine = await acquireManagedLocalEngine('strata')
   active++
   let released = false
   const release = () => {
@@ -554,10 +553,10 @@ export async function strataFetch(model: string, input: RequestInfo | URL, init?
       released = true
       active--
       releaseEngine()
-      resetIdle()
     }
   }
   try {
+    init?.signal?.throwIfAborted()
     startPromise ??= ensureRunning(model).finally(() => {
       startPromise = undefined
     })
@@ -569,33 +568,7 @@ export async function strataFetch(model: string, input: RequestInfo | URL, init?
     if (accept) headers.set('accept', accept)
     headers.set('authorization', `Bearer ${receipt.key}`)
     const response = await fetch(input, { ...init, headers, redirect: 'error' })
-    if (!response.body) {
-      release()
-      return response
-    }
-    const reader = response.body.getReader()
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        try {
-          const result = await reader.read()
-          if (result.done) {
-            controller.close()
-            release()
-          } else controller.enqueue(result.value)
-        } catch (error) {
-          controller.error(error)
-          release()
-        }
-      },
-      async cancel(reason) {
-        try {
-          await reader.cancel(reason)
-        } finally {
-          release()
-        }
-      }
-    })
-    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
+    return trackLocalResponse(response, release)
   } catch (error) {
     release()
     throw error

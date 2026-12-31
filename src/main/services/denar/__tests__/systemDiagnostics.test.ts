@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   validate: vi.fn()
 }))
+vi.mock('../localGpuPressure', () => ({ windowsGpuBusy: async () => false }))
+
 vi.mock('@main/data/services/ProviderService', () => ({ providerService: { list: mocks.providers } }))
 vi.mock('@main/data/services/ModelService', () => ({ modelService: { list: mocks.models } }))
 vi.mock('@main/data/services/AgentGlobalSkillService', () => ({ agentGlobalSkillService: { list: mocks.skills } }))

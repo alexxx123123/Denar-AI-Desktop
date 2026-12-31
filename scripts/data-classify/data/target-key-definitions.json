@@ -27,6 +27,20 @@
       "description": "Optional same-provider economy model for new standalone greetings"
     },
     {
+      "targetKey": "chat.local_ai.gaming_protection",
+      "type": "boolean",
+      "defaultValue": true,
+      "status": "classified",
+      "description": "Defer managed local inference under competing Windows GPU load"
+    },
+    {
+      "targetKey": "chat.local_ai.idle_minutes",
+      "type": "number",
+      "defaultValue": 5,
+      "status": "classified",
+      "description": "Minutes before unloading a managed local engine; -1 keeps it loaded"
+    },
+    {
       "targetKey": "chat.local_only.enabled",
       "type": "boolean",
       "defaultValue": false,

@@ -54,6 +54,8 @@ const { buildCherryCloudProviderConfigMock, generateSignatureMock, getCopilotTok
   getCopilotTokenMock: vi.fn()
 }))
 
+vi.mock('@main/services/denar/localGpuPressure', () => ({ windowsGpuBusy: async () => false }))
+
 vi.mock('@main/data/services/ProviderService', () => ({
   providerService: {
     resolveApiKey: resolveApiKeyMock,

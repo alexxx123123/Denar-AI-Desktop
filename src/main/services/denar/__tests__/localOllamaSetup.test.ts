@@ -22,7 +22,7 @@ describe('Denar on-demand local AI', () => {
     expect(localSetupRecommendation('Unknown graphics adapter')).toBe('qwen3.5:4b')
   })
 
-  it('pins managed runtime to localhost, disables cloud, and releases idle model memory', () => {
+  it('pins managed runtime to localhost, disables cloud, and delegates idle release to Denar', () => {
     expect(
       ollamaEnvironment(DENAR_LOCAL_MANAGED_ORIGIN, {
         OLLAMA_HOST: '0.0.0.0:11434',
@@ -32,7 +32,7 @@ describe('Denar on-demand local AI', () => {
     ).toMatchObject({
       OLLAMA_HOST: '127.0.0.1:11435',
       OLLAMA_NO_CLOUD: '1',
-      OLLAMA_KEEP_ALIVE: '2m',
+      OLLAMA_KEEP_ALIVE: '-1',
       OLLAMA_NUM_PARALLEL: '1'
     })
   })

@@ -31,6 +31,7 @@ import { selectReviewedSkill } from '@shared/utils/denarReviewedSkills'
 import { getRawModelId } from '@shared/utils/model'
 
 import { openChat, sealChat } from './chatSync'
+import { acquireLocalEngine, acquireManagedLocalEngine } from './localEngineActivity'
 import { ensureOllamaRunning, existingOllamaExecutable, validateDenarLocalModel } from './localOllamaRuntime'
 
 type Outcome = Omit<DiagnosticsCheck, 'id' | 'elapsedMs'>
@@ -108,6 +109,7 @@ export async function runDenarDiagnostics(mode: DiagnosticsMode): Promise<Diagno
   const startedAt = new Date().toISOString()
   const started = performance.now()
   const checks: DiagnosticsCheck[] = []
+  let releaseLocal: (() => void) | undefined
   async function run(id: DiagnosticsCheck['id'], probe: () => Outcome | Promise<Outcome>) {
     const start = performance.now()
     let result: Outcome
@@ -258,6 +260,12 @@ export async function runDenarDiagnostics(mode: DiagnosticsMode): Promise<Diagno
       target = localTarget()
       if (!target) return skipped('no_local_model')
       // Existing approval marker is required by the runtime; no setup/download route is used.
+      releaseLocal =
+        target.origin === DENAR_LOCAL_MANAGED_ORIGIN
+          ? await acquireManagedLocalEngine('ollama')
+          : acquireLocalEngine('ollama')
+      const { stopIdleStrata } = await import('./localStrataRuntime')
+      await stopIdleStrata()
       await ensureOllamaRunning(target.origin)
       await validateDenarLocalModel(target.origin, target.model)
       const result = await localChat(target)
@@ -287,6 +295,7 @@ export async function runDenarDiagnostics(mode: DiagnosticsMode): Promise<Diagno
       ...(target ? { localModel: target.model } : {})
     }
   } finally {
+    releaseLocal?.()
     active = false
   }
 }

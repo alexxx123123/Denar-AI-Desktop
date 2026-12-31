@@ -13,6 +13,7 @@ import {
   localModelChoiceSchema
 } from '@shared/ai/denarLocalSetup'
 
+import { registerOwnedLocalEngine } from './localEngineActivity'
 import { defaultEngineRoot, engineRoot } from './localEngineStorage'
 
 const VERSION = '0.40.14'
@@ -99,7 +100,8 @@ export function ollamaEnvironment(origin: string, inherited: NodeJS.ProcessEnv):
     ...inherited,
     OLLAMA_HOST: new URL(origin).host,
     OLLAMA_NO_CLOUD: '1',
-    OLLAMA_KEEP_ALIVE: '2m',
+    // Denar's shared idle lease owns model lifetime; do not unload between active steps.
+    OLLAMA_KEEP_ALIVE: '-1',
     OLLAMA_NUM_PARALLEL: '1',
     OLLAMA_CONTEXT_LENGTH: '8192',
     OLLAMA_MAX_LOADED_MODELS: '1'
@@ -164,8 +166,10 @@ async function start(origin: string, root: string): Promise<void> {
   owned = child
   ownedOrigin = origin
   ownedRoot = root
+  const unregister = registerOwnedLocalEngine('ollama', child.pid ?? 0, stopManagedOllama)
   let failure: Error | undefined
   const release = () => {
+    unregister()
     app.removeListener('will-quit', stop)
     if (owned === child) {
       owned = undefined
