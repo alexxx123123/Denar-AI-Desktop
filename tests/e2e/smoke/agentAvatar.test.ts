@@ -118,7 +118,9 @@ async function readAgent(page: Page, id: string) {
 }
 
 async function catalog(page: Page, name: string) {
-  await page.evaluate(() => window.api.ipcApi.request('navigation.open_route_in_main', { path: '/app/marketplace/agents' }))
+  await page.evaluate(() =>
+    window.api.ipcApi.request('navigation.open_route_in_main', { path: '/app/marketplace/agents' })
+  )
   const card = page.getByRole('button', { name, exact: true }).filter({ visible: true })
   await expect(card).toBeVisible()
   return card

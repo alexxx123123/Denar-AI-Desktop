@@ -178,7 +178,9 @@ test('local skill import reports complete Chinese failures and installs valid ZI
     await expect(shell).toBeVisible({ timeout: 60_000 })
 
     const assistant = await builtinAssistantAgent(page)
-    await page.evaluate(() => window.api.ipcApi.request('navigation.open_route_in_main', { path: '/app/marketplace/agents' }))
+    await page.evaluate(() =>
+      window.api.ipcApi.request('navigation.open_route_in_main', { path: '/app/marketplace/agents' })
+    )
     await page
       .getByRole('button', { name: assistant.name, exact: true })
       .filter({ visible: true })
