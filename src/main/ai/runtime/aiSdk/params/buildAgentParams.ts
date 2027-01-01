@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import type { ProviderOptions } from '@ai-sdk/provider-utils'
 import { stepCountIs, type StopCondition, type ToolSet, type UIMessage } from 'ai'
 import { isPlainObject, omit } from 'es-toolkit'
@@ -59,7 +61,7 @@ import {
 import { createUniqueModelId, ENDPOINT_TYPE, type EndpointType, type Model } from '@shared/data/types/model'
 import type { Provider } from '@shared/data/types/provider'
 import { selectReviewedSkill } from '@shared/utils/denarReviewedSkills'
-import { getBaseModelName, isFunctionCallingModel } from '@shared/utils/model'
+import { getBaseModelName, getRawModelId, isFunctionCallingModel } from '@shared/utils/model'
 import {
   finalizeWebToolRoutes,
   isSupportFastMode,
@@ -1190,6 +1192,33 @@ function buildAgentOptions(
     effectiveProviderOptions = { ...effectiveProviderOptions, [namespace]: options }
     // Compatible adapters use different namespaces; Responses can drop tiers for non-OpenAI model IDs.
     bodyParams = { ...bodyParams, service_tier: provider.fastMode.serviceTier ?? 'priority' }
+  }
+  // Modelflare's documented cache guarantee requires a stable prompt_cache_key on eligible GPT requests.
+  const settings = sdkConfig.providerSettings
+  const url = 'baseURL' in settings ? settings.baseURL : 'url' in settings ? settings.url : undefined
+  const origin = typeof url === 'string' ? URL.parse(url)?.origin : undefined
+  const existingCacheKey = (params: Record<string, unknown>) =>
+    Object.hasOwn(params, 'prompt_cache_key') || Object.hasOwn(params, 'promptCacheKey')
+  if (
+    origin === 'https://modelflare.dev' &&
+    (endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS || endpointType === ENDPOINT_TYPE.OPENAI_RESPONSES) &&
+    /(?:^|\/)gpt-/i.test(getRawModelId(model)) &&
+    request.contextOwner !== 'caller' &&
+    !request.conversation.singleShot &&
+    request.conversation.topicId &&
+    !existingCacheKey(bodyParams) &&
+    !Object.values(effectiveProviderOptions).some((params) => params && existingCacheKey(params))
+  ) {
+    const identity = JSON.stringify([
+      provider.id,
+      model.id,
+      request.conversation.id,
+      request.conversation.clearContextMarkerId
+    ])
+    bodyParams = {
+      ...bodyParams,
+      prompt_cache_key: `denar-${createHash('sha256').update(identity).digest('hex').slice(0, 48)}`
+    }
   }
   const effectiveBudgetTokens = resolveEffectiveThinkingBudget(
     effectiveProviderOptions,

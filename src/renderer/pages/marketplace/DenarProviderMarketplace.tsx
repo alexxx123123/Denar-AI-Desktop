@@ -7,7 +7,12 @@ import { Button, Input } from '@cherrystudio/ui'
 import { useProviders } from '@renderer/hooks/useProvider'
 import { ipcApi } from '@renderer/ipc'
 import { openExternalWebsite } from '@renderer/services/website'
-import { benchmarkSummary, type BenchmarkRun } from '@shared/ai/denarBenchmark'
+import {
+  BENCHMARK_VERSION,
+  benchmarkRecommendable,
+  benchmarkSummary,
+  type BenchmarkRun
+} from '@shared/ai/denarBenchmark'
 import {
   emptyMarketSnapshot,
   estimateMarketplaceCost,
@@ -37,7 +42,7 @@ function readBenchmarks(): BenchmarkRun[] {
   try {
     const records = JSON.parse(localStorage.getItem('denar.api-benchmark.history.v1') ?? '[]')
     return Array.isArray(records)
-      ? records.filter((r) => r?.version === 1 && r.status === 'completed' && Array.isArray(r.results))
+      ? records.filter((r) => r?.version === BENCHMARK_VERSION && Array.isArray(r.results))
       : []
   } catch {
     return []
@@ -122,8 +127,8 @@ export default function DenarProviderMarketplace({ query }: { query: string }) {
     inputsValid && outputsValid ? estimateMarketplaceCost(row, Number(inputs), Number(outputs)) : null
   const benchmarkMap = useMemo(() => {
     const result = new Map<string, BenchmarkRun>()
-    for (const run of benchmarks) {
-      if (run.mode !== 'standard' || run.effort !== 'medium' || run.custom) continue
+    for (const run of [...benchmarks].sort((a, b) => b.date.localeCompare(a.date))) {
+      if (run.mode !== 'standard' || run.effort !== 'medium' || run.custom || run.cacheHint) continue
       const key = run.model
       if (!result.has(key)) result.set(key, run)
     }
@@ -135,7 +140,7 @@ export default function DenarProviderMarketplace({ query }: { query: string }) {
   }
   const score = (row: MarketOffer) => {
     const run = benchmark(row)
-    return run ? benchmarkSummary(run).score : null
+    return run?.status === 'completed' ? benchmarkSummary(run).score : null
   }
 
   const filtered = snapshot.offers.filter((row) => {
@@ -173,8 +178,7 @@ export default function DenarProviderMarketplace({ query }: { query: string }) {
           .filter((row) => {
             const run = benchmark(row)
             if (!run || row.route || snapshot.sources.find((s) => s.id === row.source)?.status !== 'ok') return false
-            const stats = benchmarkSummary(run)
-            return stats.score >= 90 && stats.reliability === 1 && cost(row) !== null
+            return benchmarkRecommendable(run) && cost(row) !== null
           })
           .sort((a, b) => cost(a)! - cost(b)!)[0]
       : undefined

@@ -5269,3 +5269,68 @@ describe('assistant automation tool selection', () => {
     expectDescription(automation?.function.description, false, true)
   })
 })
+
+describe('Modelflare cache eligibility', () => {
+  it('sends a stable opaque key on GPT chat requests to the documented origin only, respecting caller overrides', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const fetch: typeof globalThis.fetch = async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)))
+      return Response.json({
+        id: 'fixture',
+        model: 'gpt-6.2-sol',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 100, completion_tokens: 5, total_tokens: 105 }
+      })
+    }
+    const send = async (
+      conversation = CONVERSATION,
+      baseURL = 'https://modelflare.dev/v1',
+      caller = false,
+      custom = false
+    ) => {
+      const provider = makeProvider({
+        id: 'relay',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        endpointConfigs: { [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: baseURL } }
+      })
+      const model = makeModel({
+        id: 'relay::gpt-6.2-sol',
+        providerId: 'relay',
+        apiModelId: 'gpt-6.2-sol',
+        endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]
+      })
+      resolveProviderAiSdkConfigMock.mockResolvedValueOnce({
+        config: { providerId: 'openai-compatible', providerSettings: { name: 'relay', baseURL, fetch } },
+        credentialReceipt: { attribution: 'unknown' }
+      })
+      const built = await buildAgentParams({
+        request: {
+          conversation,
+          disableTools: true,
+          ...(caller ? { contextOwner: 'caller' as const } : {}),
+          ...(custom ? { callOverrides: { providerOptions: { relay: { prompt_cache_key: 'my-key' } } } } : {})
+        },
+        signal: undefined,
+        model,
+        provider
+      })
+      const sdk = createOpenAICompatible({ name: 'relay', baseURL, fetch: built.sdkConfig.providerSettings.fetch })
+      await generateText({
+        model: sdk.chatModel('gpt-6.2-sol'),
+        prompt: 'Hello',
+        providerOptions: built.options.providerOptions,
+        maxRetries: 0
+      })
+      return bodies.at(-1)
+    }
+    const first = await send()
+    expect(first?.prompt_cache_key).toMatch(/^denar-[a-f0-9]{48}$/)
+    expect((await send())?.prompt_cache_key).toBe(first?.prompt_cache_key)
+    expect((await send({ ...CONVERSATION, id: 'another-conversation' }))?.prompt_cache_key).not.toBe(
+      first?.prompt_cache_key
+    )
+    expect((await send(CONVERSATION, 'https://modelflare.dev.example/v1'))?.prompt_cache_key).toBeUndefined()
+    expect((await send(CONVERSATION, 'https://modelflare.dev/v1', true))?.prompt_cache_key).toBeUndefined()
+    expect((await send(CONVERSATION, 'https://modelflare.dev/v1', false, true))?.prompt_cache_key).toBe('my-key')
+  })
+})

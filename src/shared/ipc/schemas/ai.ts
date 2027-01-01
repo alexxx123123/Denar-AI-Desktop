@@ -478,6 +478,8 @@ export const aiRequestSchemas = {
       effort: benchmarkEffortSchema,
       mode: benchmarkModeSchema,
       caseId: z.string().max(80),
+      runId: z.uuid().optional(),
+      cacheHint: z.boolean().optional(),
       custom: benchmarkCustomSchema.optional()
     }),
     output: z.custom<BenchmarkObservation>()

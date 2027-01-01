@@ -49,6 +49,23 @@ describe('isolated benchmark probes', () => {
     ])
     expect(result.reasoningTokens).toBe(6)
   })
+  it('uses a fresh synthetic cache prefix, preserves it across repeat probes, and only requests a key with opt-in', async () => {
+    const api = service()
+    const runId = 'a2d04654-6f6d-4733-95b8-d0095a868cd5'
+    const request = { ...input, runId, cacheHint: true }
+    await runBenchmarkProbe(api, { ...request, caseId: 'cache-1', requestId: 'first' })
+    await runBenchmarkProbe(api, { ...request, caseId: 'cache-2', requestId: 'second' })
+    await runBenchmarkProbe(api, { ...request, caseId: 'cache-3', requestId: 'third', cacheHint: false })
+    await runBenchmarkProbe(api, { ...request, caseId: 'cache-1', runId: 'f2d04654-6f6d-4733-95b8-d0095a868cd5' })
+    const [first, second, third, fresh] = api.runTextRequest.mock.calls.map(([, req]) => req)
+    expect(first.prompt).toBe(second.prompt)
+    expect(first.prompt).toBe(third.prompt)
+    expect(first.prompt).not.toBe(fresh.prompt)
+    expect(first.conversation.id).toBe(second.conversation.id)
+    expect(first.callOverrides.providerOptions.openai.promptCacheKey).toBe(first.conversation.id)
+    expect(first.callOverrides.providerOptions.provider.prompt_cache_key).toBe(first.conversation.id)
+    expect(third.callOverrides.providerOptions).toBeUndefined()
+  })
   it('sends a real image part and disables tools for vision', async () => {
     const api = service()
     await runBenchmarkProbe(api, { ...input, caseId: 'vision-1' })

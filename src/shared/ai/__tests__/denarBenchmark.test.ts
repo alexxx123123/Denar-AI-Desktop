@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  BENCHMARK_VERSION,
   benchmarkCases,
   benchmarkCost,
+  benchmarkDiagnostics,
+  benchmarkRecommendable,
+  benchmarkValueRecommendation,
   benchmarkRegression,
   benchmarkSummary,
   gradeBenchmark,
@@ -77,6 +81,7 @@ describe('Denar API benchmark', () => {
   })
   it('does not invent billing on missing usage or bill reasoning twice', () => {
     expect(benchmarkCost(obs({ inputTokens: null }), rates)).toBeNull()
+    expect(benchmarkCost(obs({ inputTokens: 0 }), rates)).toBeNull()
     expect(benchmarkCost(obs({ cacheReadTokens: 400 }), rates)).toBeCloseTo((600 * 0.06 + 400 * 0.01 + 100 * 0.3) / 1e6)
     expect(benchmarkCost(obs({ cacheReadTokens: 400 }), { input: 0.06, output: 0.3 })).toBeCloseTo(0.00009)
   })
@@ -123,5 +128,82 @@ describe('Denar API benchmark', () => {
     expect(
       benchmarkSummary({ ...initial, results: initial.results.slice(0, 1), status: 'stopped' }).score
     ).toBeLessThan(100)
+  })
+})
+
+describe('Measured provider diagnostics', () => {
+  const now = Date.parse('2027-01-01T10:00:00Z')
+  const makeRun = (id: string, model = 'p::gpt-6.2-sol', cost = 0.001): BenchmarkRun => ({
+    version: BENCHMARK_VERSION,
+    id,
+    model,
+    provider: model.split('::')[0],
+    date: new Date(now - 1000).toISOString(),
+    effort: 'medium',
+    mode: 'standard',
+    rates: { ...rates, cacheWrite: 0.12 },
+    planned: 25,
+    status: 'completed',
+    results: benchmarkCases('standard').map((item) => ({
+      ...obs(),
+      id: item.id,
+      category: item.category,
+      points: item.points,
+      earned: item.kind === 'cache' ? 0 : item.points,
+      cost
+    }))
+  })
+
+  it('does not turn unknown cache counters into misses or count a warm-up as a repeat', () => {
+    const run = makeRun('run')
+    const warm = run.results.find((r) => r.id === 'cache-1')!
+    warm.cacheReadTokens = 1000
+    const first = run.results.find((r) => r.id === 'cache-2')!
+    first.cacheReadTokens = null
+    const second = run.results.find((r) => r.id === 'cache-3')!
+    second.cacheReadTokens = 400
+    second.cacheWriteTokens = 200
+    second.reportedModel = 'route-alias'
+    const result = benchmarkDiagnostics(run)
+    expect(result.accuracy).toBe(100)
+    expect(result.cache).toMatchObject({
+      hitRate: 0.4,
+      reportedRepeats: 1,
+      plannedRepeats: 2,
+      hits: 1,
+      writeTokens: 200
+    })
+    expect(result.cache.writeCost).toBeCloseTo((200 * 0.12) / 1e6)
+    expect(result.cache.estimatedSavings).toBeNull()
+    expect(result.reportedMatch).toBe('different')
+    second.cacheReadTokens = null
+    expect(benchmarkDiagnostics(run).cache.hitRate).toBeNull()
+    second.cacheReadTokens = 0
+    expect(benchmarkDiagnostics(run).cache.hitRate).toBe(0)
+  })
+
+  it('recommends lowest measured cost per passed task only after a fresh full suite with reliable core tools', () => {
+    const expensive = makeRun('expensive', 'a::gpt-6.2-sol', 0.02)
+    const cheap = makeRun('cheap', 'b::gpt-6.2-sol', 0.001)
+    expect(benchmarkValueRecommendation([expensive, cheap], expensive, now)?.id).toBe('cheap')
+    const newerFailed: BenchmarkRun = {
+      ...cheap,
+      id: 'failed',
+      date: new Date(now).toISOString(),
+      status: 'provider_error',
+      results: []
+    }
+    expect(benchmarkValueRecommendation([cheap, expensive, newerFailed], expensive, now)?.id).toBe('expensive')
+    cheap.results.find((r) => r.id === 'tool-2')!.earned = 0
+    expect(benchmarkRecommendable(cheap, now)).toBe(false)
+    expect(benchmarkRecommendable({ ...expensive, date: '2026-10-01' }, now)).toBe(false)
+    expect(benchmarkRecommendable({ ...expensive, version: 1 }, now)).toBe(false)
+    expect(benchmarkRecommendable({ ...expensive, status: 'usage_unknown' }, now)).toBe(false)
+  })
+
+  it('does not assume two different cache hint configurations are comparable', () => {
+    const a = makeRun('a')
+    const b = { ...makeRun('b', 'b::gpt-6.2-sol', 0), cacheHint: true }
+    expect(benchmarkValueRecommendation([a, b], a, now)?.id).toBe('a')
   })
 })

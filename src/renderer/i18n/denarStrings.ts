@@ -40,7 +40,7 @@ export const denarStrings = {
   'denar.market.create_draft': 'Create disabled provider',
   'denar.market.recommended': 'Comparable tested candidate',
   'denar.market.recommendation_note':
-    'Standard Medium, 90+ points, no request failures; not proof of model identity. Compare the same model and route.',
+    'Recent Standard Medium, 90+ task accuracy, core capabilities passed, no request failures; not proof of model identity. Compare the same model and route.',
   'denar.market.price_note':
     'USD per million tokens. Estimated workload excludes cache, route and context multipliers, tax and extra fees. Source quotes are not billing verification; missing prices are unknown, not free.',
   'denar.market.empty': 'No matching price rows. Refresh public sources or check provider links.',
@@ -56,7 +56,7 @@ export const denarStrings = {
   'denar.benchmark.open': 'Open benchmark',
   'denar.benchmark.hide': 'Hide',
   'denar.benchmark.safety':
-    'Standard service tier. Uses paid requests to the selected model only; no retries, real tools, chat history or memory. Custom prompts are sent to that provider and saved locally: use synthetic, non-sensitive data only. Model identity and reasoning effort cannot be independently proved.',
+    'Standard service tier. Uses paid requests only to the explicitly selected models; no retries, real tools, chat history or memory. Custom prompts are sent to that provider and saved locally: use synthetic, non-sensitive data only. Model identity and reasoning effort cannot be independently proved.',
   'denar.benchmark.model': 'Model',
   'denar.benchmark.mode': 'Test suite',
   'denar.benchmark.effort': 'Requested reasoning',
@@ -70,7 +70,8 @@ export const denarStrings = {
   'denar.benchmark.manual_label': 'Manual review',
   'denar.benchmark.rubric': 'Review rubric / expected criteria',
   'denar.benchmark.cache_write': 'Cache write USD / million (optional)',
-  'denar.benchmark.recommended': 'Recommended among comparable runs (90+ points, no request failures)',
+  'denar.benchmark.recommended':
+    'Best measured value (recent, comparable, 90+ task accuracy, core capabilities passed, no request failures)',
   'denar.benchmark.prompt': 'Synthetic task prompt',
   'denar.benchmark.expected': 'Expected exact answer',
   'denar.benchmark.requests': 'requests',
@@ -94,6 +95,32 @@ export const denarStrings = {
   'denar.benchmark.invoice': 'Actual billed USD for this run (enter from provider dashboard)',
   'denar.benchmark.save': 'Save',
   'denar.benchmark.billing_delta': 'Actual minus estimated',
+  'denar.benchmark.batch': 'Compare configured providers',
+  'denar.benchmark.batch_note':
+    'Choose up to three additional enabled providers with the same API model ID and USD prices. All selected runs share the budget; no requests run until approved.',
+  'denar.benchmark.cache_hint': 'Request a shared OpenAI-compatible cache key for repeated cache probes (if supported)',
+  'denar.benchmark.batch_stopped':
+    'Stopped the remaining paid tests because a request failed or billing usage was missing. Check the provider before authorizing another run.',
+  'denar.benchmark.accuracy': 'Task accuracy (excluding cache)',
+  'denar.benchmark.reasoning_accuracy': 'Math, logic and coding accuracy',
+  'denar.benchmark.reasoning_usage': 'Reported reasoning tokens',
+  'denar.benchmark.cache_hit': 'Repeat-probe cached input share',
+  'denar.benchmark.cache_observed': 'repeat probes with usage',
+  'denar.benchmark.cache_hits': 'cache hits',
+  'denar.benchmark.cache_write_usage': 'Reported cache-write tokens / estimated charge',
+  'denar.benchmark.no_cache_cost': 'Estimated cost without caching',
+  'denar.benchmark.cache_savings': 'Estimated net cache savings (complete usage and prices required)',
+  'denar.benchmark.cost_per_pass': 'Estimated cost per passed test',
+  'denar.benchmark.passed_task': 'passed test(s)',
+  'denar.benchmark.no_recommendation':
+    'No recent comparable provider meets the quality, core-capability, reliability and cost-evidence requirements. Run Standard or Deep to establish a baseline.',
+  'denar.benchmark.diagnostics': 'Measured provider diagnostics',
+  'denar.benchmark.identity_unreported': 'Model ID not reported',
+  'denar.benchmark.identity_matches': 'Reported ID matches requested ID',
+  'denar.benchmark.identity_different': 'Reported ID differs (may be a routing alias)',
+  'denar.benchmark.evidence_note':
+    'Synthetic tests measure behavior, not model identity or proof of reasoning effort. Cache and reasoning counters are provider-reported; missing data is unknown. Estimates are not invoices.',
+  'denar.benchmark.observed': 'attempted',
   'denar.benchmark.storage_error': 'Could not save local history. Export the visible results before closing this page.',
 
   'denar.draft.title': 'Writing draft',

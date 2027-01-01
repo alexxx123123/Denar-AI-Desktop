@@ -10,7 +10,7 @@ export const benchmarkCustomSchema = z.object({
 export type BenchmarkEffort = z.infer<typeof benchmarkEffortSchema>
 export type BenchmarkMode = z.infer<typeof benchmarkModeSchema>
 export type BenchmarkCustom = z.infer<typeof benchmarkCustomSchema>
-export const BENCHMARK_VERSION = 1
+export const BENCHMARK_VERSION = 2
 
 export interface BenchmarkCase {
   id: string
@@ -215,7 +215,10 @@ export interface BenchmarkRun {
   planned: number
   custom?: BenchmarkCustom
   results: BenchmarkResult[]
-  status: 'completed' | 'stopped' | 'budget' | 'usage_unknown'
+  status: 'completed' | 'stopped' | 'budget' | 'usage_unknown' | 'provider_error'
+  /** Requested cache hint, not evidence that the adapter or provider honored it. */
+  cacheHint?: boolean
+  requestedModel?: string
   billed?: number
   customReview?: 'pass' | 'fail'
 }
@@ -246,7 +249,7 @@ function equivalentJson(actual: unknown, expected: unknown): boolean {
 
 export function benchmarkCost(observation: BenchmarkObservation, rates: BenchmarkRates): number | null {
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = observation
-  if (inputTokens === null || outputTokens === null) return null
+  if (inputTokens === null || inputTokens <= 0 || outputTokens === null) return null
   const cached = Math.min(inputTokens, cacheReadTokens ?? 0)
   const written = Math.min(inputTokens - cached, cacheWriteTokens ?? 0)
   return (
@@ -333,22 +336,35 @@ export const benchmarkComparable = (a: BenchmarkRun, b: BenchmarkRun) =>
   a.version === b.version &&
   a.mode === b.mode &&
   a.effort === b.effort &&
+  Boolean(a.cacheHint) === Boolean(b.cacheHint) &&
   JSON.stringify(a.custom) === JSON.stringify(b.custom)
 
 export function benchmarkRegression(run: BenchmarkRun, history: BenchmarkRun[]): string[] {
   if (run.status !== 'completed') return []
   const previous = history.find(
-    (old) =>
-      old.id !== run.id &&
-      old.status === 'completed' &&
-      old.provider === run.provider &&
-      old.model === run.model &&
-      benchmarkComparable(old, run)
+    (old) => old.id !== run.id && old.status === 'completed' && old.model === run.model && benchmarkComparable(old, run)
   )
   if (!previous) return []
   const a = benchmarkSummary(previous)
   const b = benchmarkSummary(run)
+  const past = benchmarkDiagnostics(previous)
+  const current = benchmarkDiagnostics(run)
   return [
+    ...(past.cache.hitRate !== null &&
+    current.cache.hitRate !== null &&
+    past.cache.hitRate - current.cache.hitRate >= 0.2
+      ? ['Repeat-probe cache hit share dropped by 20+ percentage points']
+      : []),
+    ...(past.reasoningAccuracy !== null &&
+    current.reasoningAccuracy !== null &&
+    past.reasoningAccuracy - current.reasoningAccuracy >= 10
+      ? ['Math, logic and coding accuracy dropped by 10+ points']
+      : []),
+    ...(past.reportedModels.length > 0 &&
+    current.reportedModels.length > 0 &&
+    [...past.reportedModels].sort().join('|') !== [...current.reportedModels].sort().join('|')
+      ? ['Provider-reported model IDs changed (may be aliases)']
+      : []),
     ...(run.rates.input !== previous.rates.input ||
     run.rates.output !== previous.rates.output ||
     run.rates.cached !== previous.rates.cached ||
@@ -378,4 +394,153 @@ export function benchmarkEstimate(item: BenchmarkCase, effort: BenchmarkEffort, 
       benchmarkOutputLimit(effort) * rates.output) /
     1e6
   )
+}
+
+/** Separate measured answer quality from provider-reported cache and transport evidence. */
+export function benchmarkDiagnostics(run: BenchmarkRun) {
+  const cases = benchmarkCases(run.mode, run.custom)
+  const summary = benchmarkSummary(run)
+  const assessed = cases.filter((item) => item.points > 0 && item.kind !== 'cache')
+  const scoreFor = (items: BenchmarkCase[]) => {
+    const possible = items.reduce((sum, item) => sum + item.points, 0)
+    return possible
+      ? Math.round(
+          (100 * items.reduce((sum, item) => sum + (run.results.find((r) => r.id === item.id)?.earned ?? 0), 0)) /
+            possible
+        )
+      : null
+  }
+  const passed = assessed.filter((item) => run.results.some((r) => r.id === item.id && r.earned === item.points)).length
+  const categories = [...new Set(assessed.map((item) => item.category))].map((category) => {
+    const group = assessed.filter((item) => item.category === category)
+    return {
+      category,
+      passed: group.filter((item) => run.results.some((r) => r.id === item.id && r.earned === item.points)).length,
+      observed: group.filter((item) => run.results.some((r) => r.id === item.id)).length,
+      planned: group.length
+    }
+  })
+  // Only repeated cache probes measure reuse; the first request is a warm-up.
+  const repeats = run.results.filter((item) => /^cache-[23](?::\d+)?$/.test(item.id))
+  const measured = repeats.filter(
+    (r) =>
+      !r.error &&
+      r.inputTokens !== null &&
+      r.inputTokens > 0 &&
+      r.cacheReadTokens !== null &&
+      r.cacheReadTokens <= r.inputTokens
+  )
+  const read = measured.reduce((sum, r) => sum + r.cacheReadTokens!, 0)
+  const repeatInput = measured.reduce((sum, r) => sum + r.inputTokens!, 0)
+  const writeReported = run.results.filter((r) => r.cacheWriteTokens !== null)
+  const writeTokens = writeReported.reduce((sum, r) => sum + r.cacheWriteTokens!, 0)
+  const cacheWriteCost =
+    writeTokens > 0 && run.rates.cacheWrite === undefined ? null : (writeTokens * (run.rates.cacheWrite ?? 0)) / 1e6
+  const fullyReported =
+    run.results.length > 0 &&
+    run.results.every(
+      (r) =>
+        r.inputTokens !== null &&
+        r.cacheReadTokens !== null &&
+        r.cacheWriteTokens !== null &&
+        r.cacheReadTokens + r.cacheWriteTokens <= r.inputTokens
+    )
+  const noCacheCost =
+    run.results.length > 0 && run.results.every((r) => r.inputTokens !== null && r.outputTokens !== null)
+      ? (summary.input * run.rates.input + summary.output * run.rates.output) / 1e6
+      : null
+  const knownCacheRates =
+    (summary.cached === 0 || run.rates.cached !== undefined) &&
+    (writeTokens === 0 || run.rates.cacheWrite !== undefined)
+  const reportedModels = [...new Set(run.results.flatMap((r) => (r.reportedModel ? [r.reportedModel] : [])))]
+  const requested = run.requestedModel ?? run.model.split('::').slice(1).join('::')
+  const reportedMatch =
+    reportedModels.length === 0
+      ? 'unreported'
+      : reportedModels.every((id) => id.toLowerCase() === requested.toLowerCase())
+        ? 'matches'
+        : 'different'
+  const reasoning = run.results.filter((r) => r.reasoningTokens !== null)
+  return {
+    accuracy: scoreFor(assessed),
+    reasoningAccuracy: scoreFor(assessed.filter((item) => ['Mathematics', 'Logic', 'Coding'].includes(item.category))),
+    passed,
+    planned: assessed.length,
+    categories,
+    cache: {
+      reportedRepeats: measured.length,
+      attemptedRepeats: repeats.length,
+      plannedRepeats: cases.filter((item) => /^cache-[23](?::\d+)?$/.test(item.id)).length,
+      hitRate: repeatInput > 0 ? read / repeatInput : null,
+      hits: measured.filter((r) => r.cacheReadTokens! > 0).length,
+      writeTokens: writeReported.length ? writeTokens : null,
+      writeReported: writeReported.length,
+      writeCost: writeReported.length ? cacheWriteCost : null,
+      noCacheCost,
+      estimatedSavings:
+        fullyReported && knownCacheRates && noCacheCost !== null && summary.cost !== null
+          ? noCacheCost - summary.cost
+          : null
+    },
+    reportedModels,
+    reportedMatch,
+    reportedCount: run.results.filter((r) => !!r.reportedModel).length,
+    reasoningTokens: reasoning.length ? reasoning.reduce((sum, r) => sum + r.reasoningTokens!, 0) : null,
+    reasoningReported: reasoning.length,
+    costPerPass: passed > 0 && summary.cost !== null ? summary.cost / passed : null
+  }
+}
+
+export function benchmarkRecommendable(run: BenchmarkRun, now = Date.now()): boolean {
+  const age = now - Date.parse(run.date)
+  if (
+    run.version !== BENCHMARK_VERSION ||
+    run.mode === 'quick' ||
+    run.custom ||
+    run.status !== 'completed' ||
+    run.results.length !== run.planned ||
+    !Number.isFinite(age) ||
+    age < 0 ||
+    age > 30 * 86_400_000
+  )
+    return false
+  const summary = benchmarkSummary(run)
+  const diagnostics = benchmarkDiagnostics(run)
+  if (
+    run.results.some(
+      (r) =>
+        ((r.cacheReadTokens ?? 0) > 0 && run.rates.cached === undefined) ||
+        ((r.cacheWriteTokens ?? 0) > 0 && run.rates.cacheWrite === undefined)
+    )
+  )
+    return false
+  return (
+    summary.reliability === 1 &&
+    (diagnostics.accuracy ?? 0) >= 90 &&
+    diagnostics.costPerPass !== null &&
+    Number.isFinite(diagnostics.costPerPass) &&
+    diagnostics.categories.every(
+      (c) =>
+        !['Connection', 'Tools', 'Structured JSON', 'Streaming', 'Usage'].includes(c.category) || c.passed === c.planned
+    )
+  )
+}
+
+/** Latest like-for-like result wins, including failed runs, to avoid recommending stale healthy results. */
+export function benchmarkValueRecommendation(history: BenchmarkRun[], comparison: BenchmarkRun, now = Date.now()) {
+  const latest = [...history]
+    .filter((run) => benchmarkComparable(run, comparison))
+    .sort((a, b) => b.date.localeCompare(a.date))
+  const seen = new Set<string>()
+  return latest
+    .filter((run) => {
+      if (seen.has(run.model)) return false
+      seen.add(run.model)
+      return benchmarkRecommendable(run, now)
+    })
+    .sort(
+      (a, b) =>
+        benchmarkDiagnostics(a).costPerPass! - benchmarkDiagnostics(b).costPerPass! ||
+        (benchmarkDiagnostics(b).accuracy ?? 0) - (benchmarkDiagnostics(a).accuracy ?? 0)
+    )[0]
 }

@@ -3,6 +3,7 @@ import * as z from 'zod'
 
 import type { AiService, AiGenerateRequest, AsInProcessChat } from '@main/ai/AiService'
 import { benchmarkCases, benchmarkOutputLimit, type BenchmarkObservation } from '@shared/ai/denarBenchmark'
+import { parseUniqueModelId } from '@shared/data/types/model'
 import type { InputFor } from '@shared/ipc/types'
 
 const IMAGES = {
@@ -29,10 +30,14 @@ export async function runBenchmarkProbe(
   const start = performance.now()
   let ttftMs: number | null = null
   const timer = setTimeout(() => service.abortRequest(input.requestId), 60_000)
+  const cacheSession =
+    item.kind === 'cache' && input.runId ? `denar-benchmark-${input.runId}-${item.id.split(':')[1] ?? '1'}` : undefined
+  const { providerId } = parseUniqueModelId(input.modelId)
+  const prompt = cacheSession ? `Synthetic cache session: ${cacheSession}\n${item.prompt}` : item.prompt
   const request: AsInProcessChat<AiGenerateRequest> = {
     uniqueModelId: input.modelId,
     contextOwner: 'caller',
-    conversation: { id: `benchmark:${input.requestId}`, singleShot: true },
+    conversation: { id: cacheSession ?? `benchmark:${input.requestId}`, singleShot: true },
     reasoningEffort: input.effort,
     serviceTier: 'standard',
     requestOptions: { maxRetries: 0, timeout: 55_000 },
@@ -44,15 +49,24 @@ export async function runBenchmarkProbe(
             {
               role: 'user',
               content: [
-                { type: 'text', text: item.prompt },
+                { type: 'text', text: prompt },
                 { type: 'image', image: IMAGES[item.image], mediaType: 'image/png' }
               ]
             }
           ]
         }
-      : { prompt: item.prompt }),
+      : { prompt }),
     callOverrides: {
       maxOutputTokens: benchmarkOutputLimit(input.effort),
+      ...(cacheSession && input.cacheHint
+        ? {
+            providerOptions: {
+              openai: { promptCacheKey: cacheSession },
+              // Custom OpenAI-compatible Chat adapters pass raw options in the provider-id namespace.
+              ...(providerId !== 'openai' ? { [providerId]: { prompt_cache_key: cacheSession } } : {})
+            }
+          }
+        : {}),
       ...(item.kind === 'tools'
         ? {
             tools: {
