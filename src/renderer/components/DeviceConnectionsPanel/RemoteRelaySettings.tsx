@@ -122,7 +122,26 @@ export function RemoteRelaySettings({
             if (value === 'lan' || value === 'relay') onCustomPath(value)
           }}>
           {(['lan', 'relay'] as const).map((value) => (
-            <ControlRow key={value} control={<RadioGroupItem value={value} />}>
+            <ControlRow
+              key={value}
+              control={
+                <RadioGroupItem
+                  value={value}
+                  onKeyDownCapture={(event) => {
+                    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+                    // Radix normally selects on deferred focus while the arrow is held.
+                    // Fast key taps can release it first, leaving only focus (not selection) changed.
+                    // There are exactly two enabled choices, so either direction selects the other.
+                    event.preventDefault()
+                    const next = value === 'lan' ? 'relay' : 'lan'
+                    event.currentTarget
+                      .closest('[role="radiogroup"]')
+                      ?.querySelector<HTMLButtonElement>(`button[value="${next}"]`)
+                      ?.focus()
+                    onCustomPath(next)
+                  }}
+                />
+              }>
               {t(value === 'lan' ? 'deviceConnections.lan.title' : 'deviceConnections.setup.self_hosted')}
             </ControlRow>
           ))}

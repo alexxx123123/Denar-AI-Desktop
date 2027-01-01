@@ -85,7 +85,8 @@ test('Git project rejects a tag and reuses a real branch', async ({ mainWindow: 
   const entries = () => (existsSync(root) ? readdirSync(root) : [])
 
   const { server, url } = await serveRepository(profile)
-  const dialog = page.getByRole('dialog')
+  // Project creation may close while an independent onboarding popover opens.
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: 'Git', exact: true }) })
   const branch = dialog.getByLabel('Branch (optional)')
   const submit = dialog.getByRole('button', { name: 'Create', exact: true })
   const alert = dialog.getByRole('alert')

@@ -1,7 +1,7 @@
 import { MockUseCacheUtils } from '@test-mocks/renderer/useCache'
 import { mockUseQuery, MockUseDataApiUtils } from '@test-mocks/renderer/useDataApi'
 import { MockUsePreferenceUtils } from '@test-mocks/renderer/usePreference'
-import { act, render as renderReact, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as renderReact, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Activity, type PropsWithChildren, type ReactElement } from 'react'
 import { type Cache, SWRConfig } from 'swr'
@@ -182,6 +182,27 @@ describe('DeviceConnectionsPanel', () => {
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(false)
     expect(screen.getByRole('button', { name: enUS['deviceConnections.relay.connect'] })).toBeVisible()
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_origin')).toBe(origin)
+  })
+
+  it('selects and focuses the next connection path even after a rapid arrow key tap', async () => {
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_origin', '')
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_enabled', false)
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_mode', 'custom')
+    render(<DeviceConnectionsPanel />)
+    const methods = screen.getByRole('radiogroup', { name: enUS['deviceConnections.setup.path'] })
+    const lan = within(methods).getByRole('radio', { name: enUS['deviceConnections.lan.title'] })
+    const relay = within(methods).getByRole('radio', { name: enUS['deviceConnections.setup.self_hosted'] })
+    expect(lan).toBeChecked()
+    act(() => lan.focus())
+    fireEvent.keyDown(lan, { key: 'ArrowDown' })
+    fireEvent.keyUp(document.activeElement!, { key: 'ArrowDown' })
+    await waitFor(() => expect(relay).toHaveFocus())
+    expect(relay).toBeChecked()
+    expect(screen.getByRole('textbox', { name: enUS['deviceConnections.relay.address'] })).toBeVisible()
+    fireEvent.keyDown(relay, { key: 'ArrowUp' })
+    fireEvent.keyUp(document.activeElement!, { key: 'ArrowUp' })
+    await waitFor(() => expect(lan).toHaveFocus())
+    expect(lan).toBeChecked()
   })
 
   it('saves only its own self-hosted draft while another panel instance stays mounted', async () => {

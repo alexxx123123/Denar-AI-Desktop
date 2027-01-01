@@ -120,6 +120,12 @@ export async function agentRuntimeMessages(app: RegressionApp, page: Page, testI
       )
       const liveProcess = view.getByTestId('live-tool-group')
       await expect(liveProcess).toBeVisible({ timeout: 60_000 })
+      const trigger = liveProcess.getByTestId('live-tool-group-header')
+      // Live tools can be collapsed by the conversation's disclosure preferences.
+      if ((await trigger.isVisible()) && (await trigger.getAttribute('aria-expanded')) === 'false') {
+        await trigger.click()
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      }
       const command = liveProcess
         .getByTestId('live-tool-group-content')
         .getByRole('code')

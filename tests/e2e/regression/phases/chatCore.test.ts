@@ -585,7 +585,16 @@ test(...caseDefinition('MP-27'), async ({ app, mainWindow }, testInfo) => {
   const watchErrors = (target: Page) => {
     target.on('pageerror', (error) => errors.push(error.message))
     target.on('console', (message) => {
-      if (message.type() === 'error') errors.push(message.text())
+      if (message.type() !== 'error') return
+      // Report the failed resource's origin without exposing API paths, queries, or credentials.
+      const location = message.location().url
+      let origin = 'unknown'
+      try {
+        origin = new URL(location).origin
+      } catch {
+        // Native messages do not always include a URL.
+      }
+      errors.push(`${message.text()} [origin: ${origin}]`)
     })
   }
   watchErrors(page)
