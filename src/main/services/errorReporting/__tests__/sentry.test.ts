@@ -37,6 +37,11 @@ const {
 
 // Native instrumentation is stubbed; Dedupe stays real so regressions still
 // exercise SDK event processors before beforeSend.
+// Test the underlying consent state machine with simulated consent; Denar's real policy remains disabled.
+vi.mock('@main/utils/privacyConsent', () => ({
+  isDataCollectionConsented: (enabled: boolean, version: string) => enabled && version === LATEST_PRIVACY_POLICY_VERSION
+}))
+
 vi.mock('@sentry/electron/main', () => {
   const stub = (name: string) => () => ({ name })
   return {
@@ -561,7 +566,7 @@ describe('Sentry instrumentation surface', () => {
     const options = initOptions()
 
     expect(options.initialScope.tags).toMatchObject({ 'app.edition': 'cn', 'event.process': 'main' })
-    expect(options.release).toBe(`CherryStudio@${options.initialScope.tags['app.version']}`)
+    expect(options.release).toBe(`DenarAI@${options.initialScope.tags['app.version']}`)
   })
 
   it('opts out of the SDK defaults so an upgrade cannot add instrumentation silently', () => {

@@ -14,6 +14,12 @@ import { listModels } from '../../ai/provider/listModels'
 import { BaseService } from '../../core/lifecycle'
 import { CherryInModelSyncService } from '../CherryInModelSyncService'
 
+// Exercise the inherited service against its mocked dependencies, not Denar's disabled distribution policy.
+vi.mock('@main/utils/appEdition', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  allowsUpstreamDistribution: () => true
+}))
+
 vi.mock('@main/ai/provider/listModels', () => ({ listModels: vi.fn() }))
 
 const SIX_HOURS = 6 * 60 * 60 * 1000

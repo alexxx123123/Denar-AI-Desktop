@@ -564,12 +564,17 @@ describe('LaunchpadPage', () => {
     render(<LaunchpadPage />)
 
     const systemSortable = mocks.sortableCalls.find((call) => call.itemKey === 'id')
-    act(() => {
-      systemSortable.onDragStart({ activeId: 'knowledge' })
-    })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Knowledge' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      act(() => {
+        systemSortable.onDragStart({ activeId: 'knowledge' })
+        systemSortable.onDragEnd()
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Knowledge' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+    } finally {
+      clock.mockRestore()
+    }
 
     expect(mocks.navigate).toHaveBeenCalledTimes(1)
     expect(mocks.navigate).toHaveBeenCalledWith({ to: '/app/chat' })

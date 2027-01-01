@@ -4406,6 +4406,7 @@ describe('AiService tool approval', () => {
   // different rotated credential than the one being reported. The check probes
   // inline instead, resolving the config WITH the caller's key.
   it('probes transport image models inline with the caller API-key override', async () => {
+    mockApplicationGet.mockImplementation((name: keyof typeof defaultServiceInstances) => defaultServiceInstances[name])
     const service = createService()
     mockProviderGetByProviderId.mockReturnValueOnce(makeProvider({ id: 'ppio', name: 'PPIO' }))
     mockModelGetByKey.mockReturnValue({
@@ -4453,6 +4454,7 @@ describe('AiService tool approval', () => {
   })
 
   it('cancels the job an image probe queued', async () => {
+    mockApplicationGet.mockImplementation((name: keyof typeof defaultServiceInstances) => defaultServiceInstances[name])
     const service = createService()
     mockProviderGetByProviderId.mockReturnValueOnce(makeProvider({ id: 'ppio', name: 'PPIO' }))
     mockModelGetByKey.mockReturnValue({

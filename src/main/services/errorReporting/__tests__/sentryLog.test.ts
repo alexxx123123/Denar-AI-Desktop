@@ -53,6 +53,11 @@ const { captureExceptionMock, captureEventMock, preferences, tmpLogsDir } = vi.h
 vi.unmock('@logger')
 vi.unmock('winston')
 vi.unmock('winston-daily-rotate-file')
+// Test the underlying consent state machine with simulated consent; Denar's real policy remains disabled.
+vi.mock('@main/utils/privacyConsent', () => ({
+  isDataCollectionConsented: (enabled: boolean, version: string) => enabled && version === LATEST_PRIVACY_POLICY_VERSION
+}))
+
 vi.mock('@main/core/paths/constants', () => ({ LOGS_DIR: tmpLogsDir }))
 vi.mock('@main/ipc/handlers/ipcHandlers', async () => {
   const { agentHandlers } = await import('@main/ipc/handlers/agent')

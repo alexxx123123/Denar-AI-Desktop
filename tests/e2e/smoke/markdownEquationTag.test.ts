@@ -46,7 +46,7 @@ test('numbered display math leaves a readable gap from the equation', async ({ m
   }, topicName)
 
   await page.reload()
-  await selectSidebarApp(page, 'Chat')
+  await selectSidebarApp(page, 'Chat', 'time')
   await uiLocator(page, 'chat.topic-list')
     .filter({ visible: true })
     .getByTestId('topic-list-row')

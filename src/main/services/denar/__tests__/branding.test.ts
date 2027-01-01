@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import { denarBrandText } from '@shared/utils/constants'
+import { allowsUpstreamDistribution } from '@main/utils/appEdition'
+import { isDataCollectionConsented } from '@main/utils/privacyConsent'
+import { denarBrandText, LATEST_PRIVACY_POLICY_VERSION } from '@shared/utils/constants'
 
 describe('Denar visible branding', () => {
+  it('never permits upstream distribution or diagnostics even with consent', () => {
+    expect(allowsUpstreamDistribution()).toBe(false)
+    expect(isDataCollectionConsented(true, LATEST_PRIVACY_POLICY_VERSION)).toBe(false)
+    expect(isDataCollectionConsented(false, '')).toBe(false)
+  })
   it('renames built-in agent display strings and clarifies context gauge', () => {
     expect(denarBrandText('agent.builtin.cherry_assistant.description', 'Cherry Assistant in Cherry Studio')).toBe(
       'Denar Assistant in Denar AI'

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { usePersistCache } from '@data/hooks/useCache'
-import { usePreference } from '@data/hooks/usePreference'
 import { openRoute } from '@renderer/services/mainWindowNavigation'
 
 import { AppUpdateButton } from '../layout/ShellTabBarActions'
@@ -28,7 +27,6 @@ export default function Sidebar({
   const { t } = useTranslation()
   const { user, renderUserTrigger } = useAccountTrigger('sidebar')
   const navigation = useSidebarNavigationSnapshot()
-  const [, setTopicDisplayMode] = usePreference('topic.tab.display_mode')
   const [projectsActive, setProjectsActive] = useState(() => sessionStorage.getItem('denar.projects') === '1')
   useEffect(() => {
     const update = () => setProjectsActive(sessionStorage.getItem('denar.projects') === '1')
@@ -79,7 +77,6 @@ export default function Sidebar({
         renderIcon: ({ glyphSize }: SidebarIconPresentation) => <MessageCircle size={glyphSize} />,
         isActive: navigation.url?.includes('/app/chat') === true && !projectsActive,
         onOpen: () => {
-          void setTopicDisplayMode('time')
           sessionStorage.removeItem('denar.projects')
           openRoute('/app/chat')
           window.dispatchEvent(new Event('denar-projects-changed'))
@@ -91,7 +88,6 @@ export default function Sidebar({
         renderIcon: ({ glyphSize }: SidebarIconPresentation) => <FolderOpen size={glyphSize} />,
         isActive: navigation.url?.includes('/app/chat') === true && projectsActive,
         onOpen: () => {
-          void setTopicDisplayMode('time')
           sessionStorage.setItem('denar.projects', '1')
           openRoute('/app/chat')
           window.dispatchEvent(new Event('denar-projects-changed'))

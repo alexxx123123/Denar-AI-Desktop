@@ -1,5 +1,7 @@
 # Contributing to Denar AI
 
+English | [中文](CONTRIBUTING.zh.md)
+
 Thank you for helping improve Denar. Development takes place on `denar-dev`. Please base proposed changes on that branch, keep changes focused and preserve existing profiles, data, provider compatibility and verified updates.
 
 - Explain the problem and provide reproducible steps, current Denar version and expected behaviour.

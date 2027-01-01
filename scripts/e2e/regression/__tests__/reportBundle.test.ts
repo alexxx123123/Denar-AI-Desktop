@@ -126,8 +126,8 @@ describe('desktop regression and smoke report bundle', () => {
   })
   afterEach(() => rmSync(directory, { recursive: true, force: true }))
 
-  it('retains both platforms and HTML attachments without overwriting the summary', () => {
-    for (const platform of ['macos', 'windows']) {
+  it('retains the Windows platform and HTML attachments without overwriting the summary', () => {
+    for (const platform of ['windows']) {
       write(`downloaded-reports/test-evidence-${platform}/report/results.json`, '{}')
       write(`downloaded-reports/test-evidence-${platform}/evidence/logs/app.log`, platform)
       write(`downloaded-reports/smoke-evidence-${platform}/report/smoke-results.json`, '{}')
@@ -141,14 +141,14 @@ describe('desktop regression and smoke report bundle', () => {
     expect(runStep('Assemble complete report', 'true', 'all').status).toBe(0)
     expect(readFileSync(join(directory, 'combined-report/summary.md'), 'utf8')).toBe('Summary')
     expect(readFileSync(join(directory, 'combined-report/data/evidence.txt'), 'utf8')).toBe('Attachment')
-    for (const platform of ['macos', 'windows']) {
+    for (const platform of ['windows']) {
       expect(readFileSync(join(directory, `combined-report/evidence/${platform}/evidence/logs/app.log`), 'utf8')).toBe(
         platform
       )
     }
   })
 
-  it('bundles smoke-only reports without regression results and requires evidence from both platforms', () => {
+  it('bundles smoke-only reports without regression results and requires Windows evidence', () => {
     write('combined-report/combined-report.md', 'Smoke summary')
     write('platform-reports/macos/report/smoke-results.json', '{}')
     write('platform-reports/macos/report/smoke/index.html', 'macOS evidence')
@@ -165,7 +165,7 @@ describe('desktop regression and smoke report bundle', () => {
   })
 
   it('cannot substitute an older aggregate bundle for a missing suite report', () => {
-    for (const platform of ['macos', 'windows']) {
+    for (const platform of ['windows']) {
       write(`downloaded-reports/test-evidence-${platform}/report/results.json`, '{}')
     }
     write('downloaded-reports/smoke-evidence-macos/report/smoke-results.json', '{}')

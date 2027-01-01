@@ -165,6 +165,7 @@ function LaunchpadTile({
         <button
           ref={setButtonRef}
           type="button"
+          data-launchpad-resource-id={resourceId}
           data-dnd-row-control={draggable ? '' : undefined}
           onPointerEnter={remeasure}
           onPointerDown={() => {

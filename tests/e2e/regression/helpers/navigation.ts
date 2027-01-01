@@ -2,6 +2,16 @@ import type { Locator, Page } from '@playwright/test'
 import { expect } from '@playwright/test'
 
 const appLabel = (name: string) => (name === 'Chat' ? 'Chats' : name === 'Work' ? 'Agents' : name)
+const apps: Record<string, { id: string; route: string }> = {
+  Chat: { id: 'assistants', route: '/app/chat' },
+  Work: { id: 'agents', route: '/app/agents' },
+  Files: { id: 'files', route: '/app/files' },
+  Notes: { id: 'notes', route: '/app/notes' },
+  Translation: { id: 'translate', route: '/app/translate' },
+  'Knowledge Base': { id: 'knowledge', route: '/app/knowledge' },
+  Paintings: { id: 'paintings', route: '/app/paintings' }
+}
+const initializedChat = new WeakSet<Page>()
 
 const globalSidebar = (page: Page) => page.locator('#app-sidebar')
 
@@ -125,7 +135,7 @@ export async function dismissOnboarding(page: Page): Promise<void> {
 
 export async function openLaunchpad(page: Page): Promise<void> {
   await dismissOnboarding(page)
-  if (await page.getByRole('heading', { name: 'Apps', exact: true }).isVisible()) return
+  if (await page.getByRole('heading', { name: 'Apps', exact: true }).filter({ visible: true }).isVisible()) return
   await leaveSettings(page)
   const tabBar = page.locator('[data-ui~="app.tab-bar"]')
   const tabBarLaunchpad = tabBar.locator(
@@ -148,11 +158,18 @@ export async function openLaunchpad(page: Page): Promise<void> {
 
 export async function openLaunchpadApp(page: Page, name: string): Promise<void> {
   await openLaunchpad(page)
-  await page
-    .locator('[data-ui~="app.content"]')
-    .getByRole('button', { name: appLabel(name), exact: true })
-    .last()
-    .click()
+  const id = apps[name]?.id
+  const section = page
+    .locator('[data-ui~="app.content"] section:visible')
+    .filter({ has: page.getByRole('heading', { name: 'Apps', exact: true }) })
+  const tile = id
+    ? section.locator(`button[data-launchpad-resource-id="${id}"]:visible`)
+    : page
+        .locator('[data-ui~="app.content"]')
+        .getByRole('button', { name: appLabel(name), exact: true })
+        .filter({ visible: true })
+  await expect(tile).toHaveCount(1)
+  await tile.click()
 }
 
 export async function openMarketplace(page: Page): Promise<Locator> {
@@ -195,7 +212,11 @@ export async function openHelpMenu(page: Page): Promise<void> {
   await accountMenu.getByRole('menuitem', { name: /^(Help|帮助)/ }).click({ timeout: 5_000 })
 }
 
-export async function selectSidebarApp(page: Page, name: string): Promise<void> {
+export async function selectSidebarApp(
+  page: Page,
+  name: string,
+  chatMode: 'assistant' | 'time' = 'assistant'
+): Promise<void> {
   await dismissOnboarding(page)
   if (name === 'Settings') {
     const settings = page.locator('[data-ui~="settings.view"]:visible')
@@ -223,10 +244,29 @@ export async function selectSidebarApp(page: Page, name: string): Promise<void> 
   const targetView = {
     Chat: '[data-ui~="chat.view"]:visible',
     Files: '[data-ui~="files.view"]:visible',
+    Notes: '[data-ui~="notes.view"]:visible',
+    Translation: '[data-ui~="translate.view"]:visible',
+    'Knowledge Base': '[data-ui~="knowledge.view"]:visible',
     Settings: '[data-ui~="settings.view"]:visible',
     Work: '[data-ui~="agent.view"]:visible'
   }[name]
   await leaveSettings(page)
+  if (name === 'Chat' && !initializedChat.has(page)) {
+    await page.evaluate(async (mode) => {
+      await window.api.preference.set('topic.tab.display_mode', mode)
+    }, chatMode)
+    initializedChat.add(page)
+  }
+  // Reuse an already open workspace instead of accumulating inactive copies across scenarios.
+  const route = apps[name]?.route
+  if (route && name !== 'Chat') {
+    const existing = page.locator(`[data-ui~="app.tab-bar"] button[data-tab-route="${route}"]:visible`).first()
+    if (await existing.isVisible()) {
+      await existing.click()
+      if (targetView) await expect(page.locator(targetView).first()).toBeVisible({ timeout: 30_000 })
+      return
+    }
+  }
   if (name === 'Files') {
     const files = page.locator('[data-ui~="files.view"]:visible')
     const activeTab = page

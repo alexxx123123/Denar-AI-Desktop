@@ -78,6 +78,7 @@ async function openChat(page: Page) {
     await p.set('app.privacy.policy_version', policy)
     await p.set('app.onboarding.provider_setup.status', 'skipped')
     await p.set('app.language', 'en-US')
+    await p.set('topic.tab.display_mode', 'assistant')
   }, LATEST_PRIVACY_POLICY_VERSION)
   await page.reload()
   await expect(page.locator('[data-ui~="app.shell"]').first()).toBeVisible({ timeout: 90_000 })

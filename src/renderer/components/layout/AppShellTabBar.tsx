@@ -122,6 +122,7 @@ const PinnedTabButton = ({
           else if (ref) ref.current = el
         }}
         data-tab-id={tab.id}
+        data-tab-route={tab.type === 'route' ? tab.url.split(/[?#]/)[0] : undefined}
         data-active={isActive || undefined}
         type="button"
         onPointerDown={drag.onPointerDown}
@@ -175,6 +176,7 @@ const FocusedTabButton = ({ tab, onBack, drag, tabRef, ref, ...rest }: FocusedTa
       {...rest}
       ref={setRefs}
       data-tab-id={tab.id}
+      data-tab-route={tab.type === 'route' ? tab.url.split(/[?#]/)[0] : undefined}
       data-ui="app.focused-tab-button"
       type="button"
       aria-label={t('common.back')}
@@ -274,6 +276,7 @@ const NormalTabButton = ({
       {...rest}
       ref={setRefs}
       data-tab-id={tab.id}
+      data-tab-route={tab.type === 'route' ? tab.url.split(/[?#]/)[0] : undefined}
       data-active={(isClosing ? closingWasActive : isActive) || undefined}
       data-hovered={(isClosing && !closingWasActive) || undefined}
       type="button"

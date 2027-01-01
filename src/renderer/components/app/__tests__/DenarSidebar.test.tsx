@@ -5,10 +5,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import Sidebar from '../Sidebar'
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), setMode: vi.fn() }))
+const mocks = vi.hoisted(() => ({ open: vi.fn(), setTopicDisplayMode: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('@data/hooks/usePreference', () => ({ usePreference: () => ['assistant', mocks.setTopicDisplayMode] }))
 vi.mock('@data/hooks/useCache', () => ({ usePersistCache: () => [170, vi.fn()] }))
-vi.mock('@data/hooks/usePreference', () => ({ usePreference: () => ['time', mocks.setMode] }))
 vi.mock('@renderer/services/mainWindowNavigation', () => ({ openRoute: mocks.open }))
 vi.mock('../sidebarShortcuts', () => ({ useSidebarNavigationSnapshot: () => ({ url: '/app/chat' }) }))
 vi.mock('../../layout/ShellTabBarActions', () => ({ AppUpdateButton: () => null }))
@@ -52,6 +52,8 @@ it('keeps Chats, Projects, Plugins in order with no separate fixed chat entry', 
   expect(sessionStorage.getItem('denar.projects')).toBe('1')
   await userEvent.click(screen.getByRole('button', { name: 'denar.chats' }))
   expect(sessionStorage.getItem('denar.projects')).toBeNull()
+  expect(mocks.setTopicDisplayMode).not.toHaveBeenCalled()
+  expect(mocks.open).toHaveBeenLastCalledWith('/app/chat')
   await userEvent.click(screen.getByRole('button', { name: 'denar.integrations.nav' }))
   expect(mocks.open).toHaveBeenLastCalledWith('/app/marketplace', { mcpView: 'curated' })
 })

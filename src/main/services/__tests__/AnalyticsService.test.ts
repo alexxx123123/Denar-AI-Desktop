@@ -52,6 +52,11 @@ const {
   }
 })
 
+// Test the underlying consent state machine with simulated consent; Denar's real policy remains disabled.
+vi.mock('@main/utils/privacyConsent', () => ({
+  isDataCollectionConsented: (enabled: boolean, version: string) => enabled && version === LATEST_PRIVACY_POLICY_VERSION
+}))
+
 vi.mock('@cherrystudio/analytics-client', () => ({
   AnalyticsClient: MockAnalyticsClient
 }))

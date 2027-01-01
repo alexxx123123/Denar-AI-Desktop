@@ -13,6 +13,7 @@ export async function prepareScenario(page: Page): Promise<void> {
       'app.privacy.data_collection.enabled': false,
       'app.privacy.policy_version': policyVersion,
       'topic.tab.show': true,
+      'topic.tab.display_mode': 'assistant',
       'feature.quick_assistant.enabled': false,
       'feature.selection.enabled': false
     })

@@ -25,6 +25,12 @@ const recorded = () => publish.mock.calls.filter(([, options]) => options?.recor
 
 let startupCredentials: CherryAccountCredentials | null = null
 
+// Exercise the inherited service against its mocked dependencies, not Denar's disabled distribution policy.
+vi.mock('@main/utils/appEdition', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  allowsUpstreamDistribution: () => true
+}))
+
 vi.mock('@main/services/DesktopRegionService', () => ({
   desktopRegionService: {
     getEdition: () => edition.current,
@@ -163,7 +169,9 @@ describe('CherryCloudNotificationService', () => {
     await vi.waitFor(() => expect(refreshesAnnounced()).toBe(1))
     expect(refreshAccount).toHaveBeenCalledOnce()
     expect(storedCursor()).toBe('c-0')
-    await expect(getActive()).resolves.toBe(true)
+    expect(service.isActive()).toBe(true)
+    // Denar's renderer IPC must not expose the disabled upstream account service.
+    await expect(getActive()).resolves.toBe(false)
   })
 
   it('refreshes once per notification id and still advances the cursor for duplicates', async () => {

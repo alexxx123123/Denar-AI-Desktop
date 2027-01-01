@@ -11,6 +11,12 @@ import { WindowType } from '@main/core/window/types'
 
 import { AppUpdaterService } from '../AppUpdaterService'
 
+// Exercise the inherited service against its mocked dependencies, not Denar's disabled distribution policy.
+vi.mock('@main/utils/appEdition', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  allowsUpstreamDistribution: () => true
+}))
+
 vi.mock('@logger', () => ({
   loggerService: {
     withContext: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })

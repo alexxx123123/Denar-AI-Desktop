@@ -51,6 +51,12 @@ const mocks = vi.hoisted(() => ({
   windowLookup: vi.fn(() => ({ isDestroyed: (): boolean => false }))
 }))
 
+// Exercise the inherited service against its mocked dependencies, not Denar's disabled distribution policy.
+vi.mock('@main/utils/appEdition', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  allowsUpstreamDistribution: () => true
+}))
+
 vi.mock('@main/i18n', () => ({ t: (key: string) => key }))
 vi.mock('systeminformation', () => ({
   uuid: vi.fn(async () => ({ os: 'abcdef12123456789abc1234567890ab', hardware: '', macs: [] }))

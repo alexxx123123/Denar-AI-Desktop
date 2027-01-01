@@ -208,7 +208,7 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
 }
 
 async function enterChat(page: Page) {
-  const chatEntry = sidebarEntry(page, en['title.chat'])
+  const chatEntry = sidebarEntry(page, 'Chats')
   await expect(chatEntry).toHaveCount(1)
   await chatEntry.click()
   await expect(page.locator('[data-ui~="chat.view"]').filter({ visible: true })).toBeVisible()
@@ -301,13 +301,14 @@ for (const style of ['opaque', 'transparent'] as const) {
       expect(seeded[0].id).not.toBe(seeded[1].id)
       await page.reload()
       await expect(page.locator('[data-ui~="app.content"]').first()).toBeVisible({ timeout: 60_000 })
-      await sidebarEntry(page, en['title.launchpad']).click()
+      await page.locator('[data-ui~="app.tab-bar"] button[aria-label="Launchpad"]:not([data-tab-id])').click()
       await expect(page.getByRole('heading', { name: en['launchpad.apps'], exact: true })).toBeVisible()
       await expectJoinedTabSurface(page)
       await page.getByRole('button', { name: en['title.notes'], exact: true }).and(page.locator('button')).click()
       await expect(page.locator('[data-ui~="notes.view"]')).toBeVisible()
       await expectJoinedTabSurface(page)
-      await sidebarEntry(page, en['translate.title']).click()
+      await page.locator('[data-ui~="app.tab-bar"] button[aria-label="Launchpad"]:not([data-tab-id])').click()
+      await page.locator('button[data-launchpad-resource-id="translate"]:visible').click()
       await expect(page.locator('[data-ui~="translate.view"]')).toBeVisible()
       await expectJoinedTabSurface(page)
       await enterChat(page)
