@@ -4,12 +4,12 @@ import { join } from 'node:path'
 
 import type { Page } from '@playwright/test'
 import JSZip from 'jszip'
-import { parse } from 'yaml'
 
 import { AssistantSchema } from '@shared/data/types/assistant'
 import { createUniqueModelId } from '@shared/data/types/model'
 import { TopicSchema } from '@shared/data/types/topic'
 import type { IpcResult } from '@shared/ipc/errors/IpcError'
+import { DENAR_RELEASE } from '@shared/utils/constants'
 import { formatShortcutDisplay } from '@shared/utils/shortcut'
 
 import { caseDefinition } from '../../../../scripts/e2e/regression/cases'
@@ -19,12 +19,11 @@ import { captureMaskedScreenshot } from '../../../../scripts/e2e/regression/scre
 import { saveNativeFile } from '../../../../scripts/e2e/regression/systemAutomation'
 import en from '../../../../src/renderer/i18n/locales/en-us.json'
 import { startMockChatServer } from '../../../helpers/http/mockChatServer'
-import { startMockUpdateServer } from '../../../helpers/http/mockUpdateServer'
 import { expect, test } from '../fixture'
 import { sendChatMarker } from '../helpers/chat'
 import { selectVisibleModel } from '../helpers/models'
-import { selectSidebarApp, dismissOnboarding, openHelpMenu } from '../helpers/navigation'
-import { closeSettings, openSettingsSection } from '../helpers/settings'
+import { selectSidebarApp, dismissOnboarding } from '../helpers/navigation'
+import { openSettingsSection } from '../helpers/settings'
 import { revealVirtualized } from '../helpers/virtualList'
 import { ctrlWheelZoom } from '../scenarios/ctrlWheelZoom'
 import { feishuChannelSettings } from '../scenarios/feishuChannelSettings'
@@ -1191,7 +1190,7 @@ test(...caseDefinition('MP-114'), async ({ app, mainWindow: page }, testInfo) =>
   }
   await openSettingsSection(page, 'About & Feedback')
   const content = page.locator('[data-ui~="settings.content"]')
-  await test.step('About displays the running package version', async () => {
+  await test.step('About displays the Denar release and verifies the running package version separately', async () => {
     const result = (await page.evaluate(() => window.api.ipcApi.request('app.get_info'))) as {
       ok: boolean
       data: { version: string }
@@ -1200,78 +1199,43 @@ test(...caseDefinition('MP-114'), async ({ app, mainWindow: page }, testInfo) =>
     const info = result.data
     const packageInfo = JSON.parse(await readFile(join(app.record.targetRoot, 'package.json'), 'utf8'))
     expect(info.version).toBe(packageInfo.version)
-    const versionBadge = content
-      .getByRole('button', { name: /^Release Notes(?: · v.+)?$/ })
-      .filter({ hasText: /^v\d+\./ })
-    await expect(versionBadge).toHaveText(`v${info.version}`)
+    await expect(content.getByText(`v${DENAR_RELEASE}`, { exact: true })).toBeVisible()
     await screenshot('MP-114 about version')
   })
-  await test.step('Checking updates returns a current or available version', async () => {
-    let feed: Awaited<ReturnType<typeof startMockUpdateServer>> | undefined
+  await test.step('Denar updater protects development builds and reports verified release status', async () => {
+    const updateButton = content.getByRole('button', { name: 'Check for updates', exact: true })
+    await updateButton.click()
     if (app.record.mode === 'branch') {
-      const config = parse(await readFile(join(app.record.targetRoot, 'dev-app-update.yml'), 'utf8')) as {
-        provider: string
-        url: string
-      }
-      expect(config.provider).toBe('generic')
-      const result = (await page.evaluate(() => window.api.ipcApi.request('app.get_info'))) as IpcResult<{
-        version: string
-      }>
-      expect(result.ok).toBe(true)
-      if (!result.ok) throw new Error('Cannot read the running version for the development update feed')
-      feed = await startMockUpdateServer(config.url, result.data.version)
-      testInfo.annotations.push({ type: 'update-feed', description: 'Loopback fixture serving the running version.' })
+      // The portable updater must reject unpackaged builds; the old generic feed is not used by Denar.
+      await expect(
+        content
+          .getByRole('status')
+          .filter({ hasText: 'The update could not be completed. Your current build is unchanged.' })
+      ).toBeVisible()
+      await expect(updateButton).toBeEnabled()
+      testInfo.annotations.push({
+        type: 'update-guard',
+        description:
+          'Unpackaged branch build must not install an update; packaged release is validated by the Windows updater gate.'
+      })
+    } else {
+      const updateStatus = content.getByRole('status').filter({
+        hasText:
+          /You already have the newest verified build|Update downloaded\. Restart was postponed|Verified update ready\. Restarting Denar/
+      })
+      await expect(updateStatus).toBeVisible({ timeout: 60_000 })
     }
-    try {
-      await content.getByRole('button', { name: 'Check Update', exact: true }).click()
-      const updateError = page.getByRole('dialog', { name: 'Update error', exact: true })
-      const availableVersion = content
-        .getByRole('heading', { name: 'Release Notes', exact: true, level: 3 })
-        .locator('..')
-        .getByText(/^v\d+\./)
-        .first()
-      const updateSuccess = page
-        .getByText('You are using the latest version', { exact: true })
-        .or(page.getByText(/^Found new version \d+\./))
-        .or(page.getByText(/^New version \d+\..+ is ready,/))
-        .or(availableVersion)
-      await expect(updateSuccess.or(updateError).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
-      await expect
-        .soft(
-          updateSuccess.filter({ visible: true }).first(),
-          'A real update check must report the latest status or an available version'
-        )
-        .toBeVisible({ timeout: 1_000 })
-      await screenshot('MP-114 update result')
-      if (await updateError.isVisible()) await updateError.getByRole('button', { name: 'Confirm', exact: true }).click()
-      if (feed) {
-        expect(
-          feed.requests.some((path) => path.endsWith('.yml')),
-          'The real updater must fetch feed metadata'
-        ).toBe(true)
-        await testInfo.attach('MP-114 development update feed requests', {
-          body: JSON.stringify(feed.requests),
-          contentType: 'application/json'
-        })
-      }
-    } finally {
-      await feed?.close()
-    }
+    await screenshot('MP-114 update result')
   })
-  await test.step('Feedback offers the support channels', async () => {
-    await content.getByRole('button', { name: 'Feedback', exact: true }).click()
-    const feedback = page.getByRole('dialog', { name: 'Choose a feedback channel', exact: true })
-    await expect(feedback).toBeVisible()
-    await screenshot('MP-114 feedback channels')
-    await expect(feedback.getByRole('button', { name: /Feedback assistant/ })).toBeVisible({ timeout: 2_000 })
-    await expect(feedback.getByRole('button', { name: /GitHub Issue/ })).toBeVisible({ timeout: 2_000 })
-    await page.keyboard.press('Escape')
-    await expect(feedback).toBeHidden()
+  await test.step('About exposes the Denar repository and open-source license', async () => {
+    await expect(
+      content.getByRole('button', { name: en['settings.about.repository.title'], exact: true })
+    ).toBeVisible()
+    await expect(content.getByRole('button', { name: 'AGPL-3.0 · Cherry Studio', exact: true })).toBeVisible()
+    await screenshot('MP-114 support links')
   })
   await test.step('System diagnostics exports the last 24 hours', async () => {
-    await closeSettings(page)
-    await openHelpMenu(page)
-    await page.getByText('System diagnostics', { exact: true }).click()
+    await content.getByRole('button', { name: en['settings.doctor.entry.title'], exact: true }).click()
     const doctor = page.getByRole('dialog', { name: 'System diagnostics', exact: true })
     await doctor.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Export diagnostic bundle', exact: true }).click()

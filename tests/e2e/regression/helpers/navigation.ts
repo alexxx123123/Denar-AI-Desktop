@@ -215,7 +215,7 @@ export async function openHelpMenu(page: Page): Promise<void> {
 export async function selectSidebarApp(
   page: Page,
   name: string,
-  chatMode: 'assistant' | 'time' = 'assistant'
+  chatMode: 'assistant' | 'time' | 'preserve' = 'assistant'
 ): Promise<void> {
   await dismissOnboarding(page)
   if (name === 'Settings') {
@@ -252,9 +252,11 @@ export async function selectSidebarApp(
   }[name]
   await leaveSettings(page)
   if (name === 'Chat' && !initializedChat.has(page)) {
-    await page.evaluate(async (mode) => {
-      await window.api.preference.set('topic.tab.display_mode', mode)
-    }, chatMode)
+    if (chatMode !== 'preserve') {
+      await page.evaluate(async (mode) => {
+        await window.api.preference.set('topic.tab.display_mode', mode)
+      }, chatMode)
+    }
     initializedChat.add(page)
   }
   // Reuse an already open workspace instead of accumulating inactive copies across scenarios.

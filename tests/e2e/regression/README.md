@@ -34,11 +34,13 @@ executes `get-sum` in that process, verifies the actual tool response and persis
 input/output, and reconnects after a restart. External model behavior is outside
 this case; provider-backed chat cases retain their separate coverage.
 
-Development update checks in `MP-114` start the [loopback update feed](../../helpers/http/README.md#mock-development-update-feed)
-from `dev-app-update.yml`, serving the running version without an installer.
-The real updater performs the HTTP request and version comparison; installer
-runs keep their packaged feed. Diagnostic export uses Help → System diagnostics → More.
-The separate assertion about the feedback dialog's Report a problem entrance remains in place.
+`MP-114` distinguishes the Denar release version shown in About from the
+underlying Electron package version. Branch runs verify that Denar's portable
+updater refuses to install into an unpackaged development build; packaged runs
+expect a verified update result. The Windows release gate separately tests
+manifest verification, incremental updates and rollback. About provides the
+repository, license and System diagnostics entry; diagnostic export uses
+System diagnostics → More.
 
 The `knowledge-smoke` task is one end-to-end case (`K-01`): create and index a knowledge
 base, verify recall, restart the application, then query the persisted base and

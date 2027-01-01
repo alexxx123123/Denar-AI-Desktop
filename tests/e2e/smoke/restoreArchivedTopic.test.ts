@@ -99,6 +99,9 @@ test('restores an archived conversation and its messages without reloading', asy
   await page.reload()
   await expect(page.locator('[data-ui~="app.content"]').first()).toBeVisible({ timeout: 60_000 })
   await seed(page)
+  await page.evaluate(() =>
+    window.api.preference.setMultiple({ 'topic.tab.display_mode': 'assistant', 'topic.tab.show': true })
+  )
 
   const assistant = page.getByRole('button', { name: ASSISTANT, exact: true }).first()
   const row = page.getByTestId('topic-list-row').filter({ hasText: TOPIC }).first()

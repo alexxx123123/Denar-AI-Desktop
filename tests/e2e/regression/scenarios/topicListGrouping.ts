@@ -148,8 +148,8 @@ export async function topicListGrouping(app: RegressionApp, page: Page, testInfo
       body: JSON.stringify({ headings: groups.headings, rows: Object.fromEntries(groups.rows) }, null, 2),
       contentType: 'application/json'
     })
-  const openTopics = async () => {
-    await selectSidebarApp(page, 'Chat')
+  const openTopics = async (preserveGrouping = false) => {
+    await selectSidebarApp(page, 'Chat', preserveGrouping ? 'preserve' : 'assistant')
     await showConversationSidebar(chat())
   }
   // Entity headers select the open conversation before they fold the group, so the chevron is
@@ -455,7 +455,9 @@ export async function topicListGrouping(app: RegressionApp, page: Page, testInfo
       }
       throw error
     }
-    await openTopics()
+    // Check persisted state before navigation can influence the preference.
+    expect(await displayMode()).toBe('time')
+    await openTopics(true)
     expect(await displayMode()).toBe('time')
     await assertGroupBySelection('Time')
     const restoredGroups = await readTopicGroups(page, scroller())

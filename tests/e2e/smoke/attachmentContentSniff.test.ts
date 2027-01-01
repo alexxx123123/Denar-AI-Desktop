@@ -130,6 +130,9 @@ test('normal Chat content-sniffs unknown text attachments and rejects unknown bi
     await page.reload()
     const chatView = page.locator('[data-ui~="chat.view"]:visible')
     await expect(chatView).toBeVisible()
+    await page.evaluate(() =>
+      window.api.preference.setMultiple({ 'topic.tab.display_mode': 'assistant', 'topic.tab.show': true })
+    )
     const assistantRow = chatView.locator('[data-ui~="chat.group-header"]').filter({ hasText: assistantName }).first()
     await assistantRow.hover()
     await assistantRow.getByRole('button', { name: 'New Chat', exact: true }).click()
@@ -325,6 +328,9 @@ test('normal Chat pads a thin image before provider dispatch', async ({ electron
     await page.reload()
     const chatView = page.locator('[data-ui~="chat.view"]:visible')
     await expect(chatView).toBeVisible()
+    await page.evaluate(() =>
+      window.api.preference.setMultiple({ 'topic.tab.display_mode': 'assistant', 'topic.tab.show': true })
+    )
     const assistantRow = chatView.locator('[data-ui~="chat.group-header"]').filter({ hasText: assistantName }).first()
     await assistantRow.hover()
     await assistantRow.getByRole('button', { name: 'New Chat', exact: true }).click()

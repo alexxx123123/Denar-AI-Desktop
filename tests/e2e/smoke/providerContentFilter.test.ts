@@ -243,6 +243,10 @@ test('provider content rejection diagnoses content while generic HTTP 400 retain
     expect(created.status).toBe(201)
     await page.reload()
     const view = await ensureChatView()
+    // This case creates a conversation from an assistant group, not the default time view.
+    await page.evaluate(() =>
+      window.api.preference.setMultiple({ 'topic.tab.display_mode': 'assistant', 'topic.tab.show': true })
+    )
     const row = view.locator('[data-ui~="chat.group-header"]:visible').filter({ hasText: name }).first()
     await expect(row).toBeVisible()
     for (const [marker, artifact, expectedHeader, expectedSettings, expectedCategory] of [
