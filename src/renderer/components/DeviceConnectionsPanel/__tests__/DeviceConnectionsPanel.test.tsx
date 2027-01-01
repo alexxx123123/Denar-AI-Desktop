@@ -11,6 +11,7 @@ import type * as SettingsPrimitives from '@renderer/components/SettingsPrimitive
 import enUS from '@renderer/i18n/locales/en-us.json'
 import { toast } from '@renderer/services/toast'
 import type { OutputFor } from '@shared/ipc/types'
+import { DENAR_ANDROID_BUILDS_URL } from '@shared/utils/constants'
 
 const {
   androidDownloadMock,
@@ -58,8 +59,7 @@ vi.mock('react-i18next', () => {
 
 import { DeviceConnectionsPanel } from '../DeviceConnectionsPanel'
 
-const androidDownloadUrl =
-  'https://github.com/CherryHQ/cherry-studio-app/releases/download/v0.1.2/cherry-studio-0.1.2-android.apk'
+const androidDownloadUrl = DENAR_ANDROID_BUILDS_URL
 
 function render(ui: ReactElement, cache?: Cache) {
   const provider = () => cache ?? new Map()
@@ -125,11 +125,6 @@ async function openCustomSettings(user: ReturnType<typeof userEvent.setup>) {
     screen.queryByRole('button', { name: enUS['common.close'] })
   if (back) await user.click(back)
   if (screen.queryByRole('region', { name: enUS['deviceConnections.lan.title'] })) return
-  const method = await screen.findByRole('combobox', { name: enUS['deviceConnections.relay.method'] })
-  if (method.textContent !== enUS['deviceConnections.relay.customize']) {
-    await user.click(method)
-    await user.click(screen.getByRole('option', { name: enUS['deviceConnections.relay.customize'] }))
-  }
   await user.click(await screen.findByRole('radio', { name: enUS['deviceConnections.lan.title'] }))
   await screen.findByRole('region', { name: enUS['deviceConnections.lan.title'] })
 }
@@ -169,18 +164,14 @@ describe('DeviceConnectionsPanel', () => {
     )
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_origin')).toBe(origin)
 
-    await user.click(await screen.findByRole('combobox', { name: enUS['deviceConnections.relay.method'] }))
-    await user.click(screen.getByRole('option', { name: enUS['deviceConnections.relay.title'] }))
+    await user.click(screen.getByRole('button', { name: enUS['deviceConnections.relay.disconnect'] }))
     await waitFor(() =>
-      expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_mode')).toBe('official')
+      expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(false)
     )
-    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_origin')).toBe(origin)
-
-    await waitFor(() =>
-      expect(screen.queryByRole('textbox', { name: enUS['deviceConnections.relay.address'] })).not.toBeInTheDocument()
-    )
-    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(false)
-    expect(screen.getByRole('button', { name: enUS['deviceConnections.relay.connect'] })).toBeVisible()
+    await user.click(screen.getByRole('radio', { name: enUS['deviceConnections.lan.title'] }))
+    expect(screen.queryByRole('textbox', { name: enUS['deviceConnections.relay.address'] })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: enUS['deviceConnections.setup.self_hosted'] }))
+    expect(screen.getByRole('textbox', { name: enUS['deviceConnections.relay.address'] })).toHaveValue(origin)
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_origin')).toBe(origin)
   })
 
@@ -230,74 +221,49 @@ describe('DeviceConnectionsPanel', () => {
     )
   })
 
-  it('exposes the full selected connection method on hover when the label is truncated', async () => {
-    const user = userEvent.setup()
-    const official = enUS['deviceConnections.relay.title']
-    const custom = enUS['deviceConnections.relay.customize']
+  it('only offers LAN and self-hosted pairing even with an old official relay preference', () => {
     MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_mode', 'official')
     render(<DeviceConnectionsPanel />)
-    const method = () => screen.getByRole('combobox', { name: enUS['deviceConnections.relay.method'] })
-
-    expect.soft(method()).toHaveAttribute('title', official)
-    expect.soft(within(method()).getByText(official)).toHaveClass('truncate', 'min-w-0')
-    await user.click(method())
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([official, custom])
-    await user.click(screen.getByRole('option', { name: custom }))
-    await waitFor(() => expect(method()).toHaveTextContent(custom))
-    expect.soft(method()).toHaveAttribute('title', custom)
-    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_mode')).toBe('custom')
-
-    await user.click(method())
-    await user.click(screen.getByRole('option', { name: official }))
-    await waitFor(() => expect(method()).toHaveTextContent(official))
-    expect.soft(method()).toHaveAttribute('title', official)
-    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_mode')).toBe('official')
+    const methods = screen.getByRole('radiogroup', { name: enUS['deviceConnections.setup.path'] })
+    expect(within(methods).getAllByRole('radio')).toHaveLength(2)
+    expect(within(methods).getByRole('radio', { name: enUS['deviceConnections.lan.title'] })).toBeChecked()
+    expect(within(methods).getByRole('radio', { name: enUS['deviceConnections.setup.self_hosted'] })).toBeVisible()
+    expect(screen.queryByRole('button', { name: enUS['deviceConnections.setup.login'] })).not.toBeInTheDocument()
+    expect(requestMock).not.toHaveBeenCalledWith('cherry_cloud.login.start')
   })
 
-  it('keeps the active Relay when the menu is dismissed and stops it when choosing an unconfigured service', async () => {
+  it('does not change an active custom relay merely by switching the displayed onboarding path', async () => {
     const user = userEvent.setup()
-    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_mode', 'official')
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_mode', 'custom')
     MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_enabled', true)
-    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_origin', '')
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_origin', 'https://relay.example.com')
     render(<DeviceConnectionsPanel />)
-    const method = await screen.findByRole('combobox', { name: enUS['deviceConnections.relay.method'] })
-
-    await user.click(method)
-    expect(screen.getAllByRole('option')).toHaveLength(2)
-    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('radio', { name: enUS['deviceConnections.lan.title'] }))
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(true)
-    await user.click(method)
-    await user.click(screen.getByRole('option', { name: enUS['deviceConnections.relay.customize'] }))
-    expect(await screen.findByRole('radio', { name: enUS['deviceConnections.lan.title'] })).toBeChecked()
-    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(false)
+    await user.click(screen.getByRole('radio', { name: enUS['deviceConnections.setup.self_hosted'] }))
+    expect(screen.getByRole('textbox', { name: enUS['deviceConnections.relay.address'] })).toHaveValue(
+      'https://relay.example.com'
+    )
+    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(true)
   })
 
-  it('keeps customization out of the install step and discards an unconfirmed address', async () => {
+  it('keeps relay settings out of the install step and does not persist unsaved drafts', async () => {
     MockUseCacheUtils.setPersistCacheValue('settings.device_connections.step', 'download')
-    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_mode', 'auto')
     MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_origin', '')
     const user = userEvent.setup()
-    const { rerender } = render(<DeviceConnectionsPanel />)
-    expect(screen.queryByRole('combobox', { name: enUS['deviceConnections.relay.method'] })).not.toBeInTheDocument()
+    const view = render(<DeviceConnectionsPanel />)
+    expect(screen.queryByRole('textbox', { name: enUS['deviceConnections.relay.address'] })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: enUS['deviceConnections.guide.continue'] }))
-    rerender(<DeviceConnectionsPanel />)
-
-    await openCustomSettings(user)
+    view.rerender(<DeviceConnectionsPanel />)
     await user.click(screen.getByRole('radio', { name: enUS['deviceConnections.setup.self_hosted'] }))
     await user.type(
       screen.getByRole('textbox', { name: enUS['deviceConnections.relay.address'] }),
       'https://relay.example.com'
     )
-    await user.click(screen.getByRole('combobox', { name: enUS['deviceConnections.relay.method'] }))
-    await user.click(screen.getByRole('option', { name: enUS['deviceConnections.relay.title'] }))
-    await vi.waitFor(() =>
-      expect(screen.getByRole('combobox', { name: enUS['deviceConnections.relay.method'] })).toHaveTextContent(
-        enUS['deviceConnections.relay.title']
-      )
-    )
+    await user.click(screen.getByRole('radio', { name: enUS['deviceConnections.lan.title'] }))
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_origin')).toBe('')
-
-    await openCustomSettings(user)
+    view.unmount()
+    render(<DeviceConnectionsPanel />)
     await user.click(screen.getByRole('radio', { name: enUS['deviceConnections.setup.self_hosted'] }))
     expect(screen.getByRole('textbox', { name: enUS['deviceConnections.relay.address'] })).toHaveValue('')
   })
@@ -352,64 +318,45 @@ describe('DeviceConnectionsPanel', () => {
     expect(JSON.stringify(payload)).not.toContain('192.168.1.8')
   })
 
-  it('exits onboarding after signing in and connecting Cherry Relay', async () => {
-    const officialRelay = { origin: 'https://cherry-studio-relay.cherryai.com', targetId: 'b'.repeat(64) }
+  it('exits onboarding after connecting a self-hosted relay without an upstream account', async () => {
+    const relay = { origin: 'https://relay.example.com', targetId: 'b'.repeat(64) }
     accountMock.mockReturnValue({ receipt: { status: { phase: 'signed-out' } }, reload: vi.fn() })
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_mode', 'custom')
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_origin', relay.origin)
+    MockUsePreferenceUtils.setPreferenceValue('feature.remote_access.relay_enabled', true)
     invitationMock.mockResolvedValue({
-      ...createInvitation('official-relay'),
-      relay: officialRelay,
+      ...createInvitation('custom-relay'),
+      relay,
       endpoints: [],
       addresses: [],
       addressOptions: []
     })
     const user = userEvent.setup()
     const view = render(<DeviceConnectionsPanel />)
-
-    expect(screen.getByRole('list', { name: enUS['deviceConnections.pairing.title'] })).toBeVisible()
-    expect(screen.getByRole('region', { name: enUS['deviceConnections.showcase.title'] })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: enUS['deviceConnections.setup.login'] }))
-    await waitFor(() => expect(requestMock).toHaveBeenCalledWith('cherry_cloud.login.start'))
-
-    accountMock.mockReturnValue({ receipt: { status: { phase: 'signed-in' } }, reload: vi.fn() })
+    expect(screen.queryByRole('button', { name: enUS['deviceConnections.setup.login'] })).not.toBeInTheDocument()
     MockUseCacheUtils.setSharedCacheValue('feature.remote_access.relay_status', {
       status: 'connected',
-      endpoint: officialRelay
+      endpoint: relay
     })
     view.rerender(<DeviceConnectionsPanel />)
-
-    expect(screen.queryByRole('list', { name: enUS['deviceConnections.pairing.title'] })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: enUS['deviceConnections.showcase.title'] })).not.toBeInTheDocument()
-    expect(screen.getByText(enUS['deviceConnections.relay.status.connected'])).toBeVisible()
-    expect(screen.getByRole('heading', { name: enUS['deviceConnections.devices.title'] })).toBeVisible()
-    expect(screen.getByText(enUS['deviceConnections.devices.empty'])).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: enUS['deviceConnections.pairing.title'] }))
+    await user.click(screen.getByRole('button', { name: enUS['deviceConnections.setup.scan_action'] }))
     const qr = await screen.findByRole('img', { name: enUS['deviceConnections.pairing.title'] })
-    expect(JSON.parse(qr.getAttribute('data-value')!)).toMatchObject({ v: 4, relay: officialRelay })
-
-    await user.click(screen.getByRole('button', { name: enUS['common.close'] }))
+    expect(JSON.parse(qr.getAttribute('data-value')!)).toMatchObject({ v: 4, relay })
+    expect(requestMock).not.toHaveBeenCalledWith('cherry_cloud.login.start')
+    await user.click(screen.getByRole('button', { name: enUS['deviceConnections.setup.back'] }))
+    MockUseDataApiUtils.mockQueryData('/api-gateway/paired-devices', [device])
+    view.rerender(<DeviceConnectionsPanel />)
     expect(screen.queryByRole('img', { name: enUS['deviceConnections.pairing.title'] })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: enUS['deviceConnections.pairing.title'] })).toBeVisible()
-
     await user.click(await screen.findByRole('combobox', { name: enUS['deviceConnections.relay.section'] }))
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      enUS['deviceConnections.relay.off'],
+      enUS['deviceConnections.setup.self_hosted']
+    ])
     await user.click(screen.getByRole('option', { name: enUS['deviceConnections.relay.off'] }))
     await waitFor(() =>
       expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(false)
     )
-    MockUseCacheUtils.setSharedCacheValue('feature.remote_access.relay_status', { status: 'disabled' })
-    view.rerender(<DeviceConnectionsPanel />)
-
-    expect(screen.queryByRole('list', { name: enUS['deviceConnections.pairing.title'] })).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: enUS['deviceConnections.showcase.title'] })).not.toBeInTheDocument()
-    expect(screen.getByText(enUS['deviceConnections.relay.status.off'])).toBeVisible()
-
-    await user.click(screen.getByRole('combobox', { name: enUS['deviceConnections.relay.section'] }))
-    await user.click(screen.getByRole('option', { name: enUS['deviceConnections.relay.title'] }))
-    await waitFor(() =>
-      expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(true)
-    )
-    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_mode')).toBe('official')
+    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_origin')).toBe(relay.origin)
   })
 
   it('keeps Relay and LAN independent in management view without unexpected disconnects', async () => {
@@ -536,35 +483,25 @@ describe('DeviceConnectionsPanel', () => {
     expect(screen.getByRole('button', { name: enUS['deviceConnections.pairing.title'] })).toBeVisible()
   })
 
-  it('lets a signed-out user start pairing with a single sign-in action', async () => {
+  it('lets a signed-out user start LAN pairing without sign-in', async () => {
     accountMock.mockReturnValue({ receipt: { status: { phase: 'signed-out' } }, reload: vi.fn() })
     const user = userEvent.setup()
     render(<DeviceConnectionsPanel />)
-    await user.click(screen.getByRole('button', { name: enUS['deviceConnections.setup.login'] }))
-    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledWith('cherry_cloud.login.start'))
-    expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(true)
+    expect(screen.queryByRole('button', { name: enUS['deviceConnections.setup.login'] })).not.toBeInTheDocument()
+    await scanLan(user)
+    expect(await screen.findByRole('img', { name: enUS['deviceConnections.pairing.title'] })).toBeVisible()
+    expect(requestMock).not.toHaveBeenCalledWith('cherry_cloud.login.start')
   })
 
-  it('lets users enable Relay and see account actions while direct pairing is available', async () => {
-    const user = userEvent.setup()
+  it('does not expose upstream account and plan actions even with legacy relay status', () => {
     const view = render(<DeviceConnectionsPanel />)
-    const pairingQr = { name: enUS['deviceConnections.pairing.title'] }
-    expect(screen.queryByRole('img', pairingQr)).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: enUS['deviceConnections.relay.connect'] }))
-    await vi.waitFor(() =>
-      expect(MockUsePreferenceUtils.getPreferenceValue('feature.remote_access.relay_enabled')).toBe(true)
-    )
-
-    MockUseCacheUtils.setSharedCacheValue('feature.remote_access.relay_status', { status: 'sign_in_required' })
-    view.rerender(<DeviceConnectionsPanel />)
-    expect(screen.getByRole('button', { name: enUS['deviceConnections.setup.login'] })).toBeVisible()
-    expect(screen.queryByRole('img', pairingQr)).not.toBeInTheDocument()
-
-    MockUseCacheUtils.setSharedCacheValue('feature.remote_access.relay_status', { status: 'entitlement_required' })
-    view.rerender(<DeviceConnectionsPanel />)
-    expect(screen.getByRole('button', { name: enUS['deviceConnections.relay.view_plans'] })).toBeVisible()
-    expect(screen.queryByRole('img', pairingQr)).not.toBeInTheDocument()
+    for (const status of ['sign_in_required', 'entitlement_required'] as const) {
+      MockUseCacheUtils.setSharedCacheValue('feature.remote_access.relay_status', { status })
+      view.rerender(<DeviceConnectionsPanel />)
+      expect(screen.queryByRole('button', { name: enUS['deviceConnections.setup.login'] })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: enUS['deviceConnections.relay.view_plans'] })).not.toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: enUS['deviceConnections.pairing.title'] })).not.toBeInTheDocument()
+    }
   })
 
   afterEach(() => {
@@ -752,69 +689,24 @@ describe('DeviceConnectionsPanel', () => {
     expect(requestMock).toHaveBeenCalledWith('api_gateway.remote.recover_identity', { action: 'retry' })
   })
 
-  it.each(
-    ['cn', 'global'].flatMap((edition) =>
-      ['gitcode.com', 'github.com'].map((host) => ({
-        edition,
-        host,
-        androidDownloadUrl: `https://${host}/CherryHQ/cherry-studio-app/releases/download/v0.1.2/cherry-studio-0.1.2-android.apk`
-      }))
-    )
-  )(
-    'uses the resolved $host APK in $edition edition and preserves onboarding progress',
-    async ({ edition, androidDownloadUrl }) => {
-      androidDownloadMock.mockResolvedValue(androidDownloadUrl)
+  it.each(['cn', 'global'])(
+    'uses the Denar Android build page in %s edition and preserves onboarding progress',
+    async (edition) => {
       vi.stubGlobal('__APP_EDITION__', edition)
       MockUseCacheUtils.resetMocks()
       MockUseCacheUtils.setSharedCacheValue('feature.api_gateway.lan_running', true)
       const user = userEvent.setup()
       const first = render(<DeviceConnectionsPanel />)
-      expect(screen.getByRole('button', { name: enUS['deviceConnections.download.openAppStore'] })).toBeVisible()
-      expect(screen.getByRole('button', { name: enUS['deviceConnections.download.copyLink'] })).toBeVisible()
-      expect(screen.queryByText(enUS['deviceConnections.pairing.title'])).not.toBeInTheDocument()
-
-      await user.click(screen.getByRole('button', { name: enUS['deviceConnections.download.openAppStore'] }))
-      expect(requestMock).toHaveBeenCalledWith(
-        'system.shell.open_external_website',
-        'https://apps.apple.com/app/id6809783714'
-      )
-      expect(screen.getByRole('img', { name: enUS['deviceConnections.download.ios'] })).toHaveAttribute(
-        'data-value',
-        'https://apps.apple.com/app/id6809783714'
-      )
-      expect(screen.queryByRole('img', { name: enUS['deviceConnections.download.android'] })).not.toBeInTheDocument()
-      expect(requestMock).not.toHaveBeenCalledWith('app.mobile.get_android_download_url')
-      await user.click(screen.getByRole('tab', { name: 'Android' }))
-      expect(screen.getByRole('tab', { name: 'Android' })).toHaveAttribute('aria-selected', 'true')
-      expect(screen.queryByRole('img', { name: enUS['deviceConnections.download.ios'] })).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: enUS['deviceConnections.download.openAppStore'] })
-      ).not.toBeInTheDocument()
-      if (edition === 'global') {
-        const googlePlay = screen.getByRole('button', { name: enUS['deviceConnections.download.googlePlay'] })
-        expect(googlePlay).toBeVisible()
-        await user.click(googlePlay)
-        expect(requestMock).toHaveBeenLastCalledWith(
-          'system.shell.open_external_website',
-          'https://play.google.com/store/apps/details?id=com.cherryai.cherrystudio_app'
-        )
-      } else {
-        expect(
-          screen.queryByRole('button', { name: enUS['deviceConnections.download.googlePlay'] })
-        ).not.toBeInTheDocument()
-      }
-      expect(await screen.findByRole('img', { name: enUS['deviceConnections.download.android'] })).toHaveAttribute(
+      expect(screen.getByRole('img', { name: enUS['deviceConnections.download.android'] })).toHaveAttribute(
         'data-value',
         androidDownloadUrl
       )
-      await user.click(screen.getByRole('button', { name: enUS['deviceConnections.download.downloadApk'] }))
-      expect(requestMock).toHaveBeenLastCalledWith('system.shell.open_external_website', androidDownloadUrl)
-      await user.click(screen.getByRole('tab', { name: 'iOS' }))
-      expect(screen.queryByRole('img', { name: enUS['deviceConnections.download.android'] })).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: enUS['deviceConnections.download.googlePlay'] })
+        screen.queryByRole('button', { name: enUS['deviceConnections.download.openAppStore'] })
       ).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: enUS['deviceConnections.download.openAppStore'] })).toBeVisible()
+      await user.click(screen.getByRole('button', { name: 'Android download (GitHub)' }))
+      expect(requestMock).toHaveBeenCalledWith('system.shell.open_external_website', androidDownloadUrl)
+      expect(androidDownloadMock).not.toHaveBeenCalled()
       expect(requestMock).not.toHaveBeenCalledWith('api_gateway.remote.create_invitation')
       await user.click(screen.getByRole('button', { name: enUS['deviceConnections.guide.continue'] }))
       first.rerender(<DeviceConnectionsPanel />)
@@ -824,61 +716,17 @@ describe('DeviceConnectionsPanel', () => {
         expect.stringContaining('"invitationId":"default"')
       )
       first.unmount()
-
       const second = render(<DeviceConnectionsPanel />)
       expect(screen.queryByRole('button', { name: enUS['deviceConnections.guide.continue'] })).not.toBeInTheDocument()
       expect(screen.getByText(enUS['deviceConnections.pairing.title'])).toBeVisible()
       await user.click(screen.getByRole('button', { name: enUS['deviceConnections.downloadMobile'] }))
       second.unmount()
-
       render(<DeviceConnectionsPanel />)
-      expect(screen.getByRole('button', { name: enUS['deviceConnections.download.openAppStore'] })).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Android download (GitHub)' })).toBeVisible()
       expect(screen.queryByText(enUS['deviceConnections.pairing.title'])).not.toBeInTheDocument()
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     }
   )
-
-  it('shows loading until the latest Android QR code is available', async () => {
-    MockUseCacheUtils.setPersistCacheValue('settings.device_connections.step', 'download')
-    let resolveDownload!: (url: string) => void
-    androidDownloadMock.mockReturnValue(
-      new Promise<string>((resolve) => {
-        resolveDownload = resolve
-      })
-    )
-    const user = userEvent.setup()
-    render(<DeviceConnectionsPanel />)
-
-    await user.click(screen.getByRole('tab', { name: 'Android' }))
-    expect(screen.getByRole('status')).toHaveTextContent(enUS['common.loading'])
-    expect(screen.queryByRole('img', { name: enUS['deviceConnections.download.android'] })).not.toBeInTheDocument()
-
-    await act(async () => resolveDownload(androidDownloadUrl))
-    expect(await screen.findByRole('img', { name: enUS['deviceConnections.download.android'] })).toHaveAttribute(
-      'data-value',
-      androidDownloadUrl
-    )
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  })
-
-  it('recovers a failed Android lookup through retry without displaying a bogus QR code', async () => {
-    MockUseCacheUtils.setPersistCacheValue('settings.device_connections.step', 'download')
-    androidDownloadMock
-      .mockRejectedValueOnce(new Error('Network unavailable'))
-      .mockResolvedValueOnce(androidDownloadUrl)
-    const user = userEvent.setup()
-    render(<DeviceConnectionsPanel />)
-
-    await user.click(screen.getByRole('tab', { name: 'Android' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(enUS['deviceConnections.download.loadFailed'])
-    expect(screen.queryByRole('img', { name: enUS['deviceConnections.download.android'] })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: enUS['common.retry'] }))
-    expect(await screen.findByRole('img', { name: enUS['deviceConnections.download.android'] })).toHaveAttribute(
-      'data-value',
-      androidDownloadUrl
-    )
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
 
   it('keeps the active pairing invitation while downloading the mobile app in a dialog', async () => {
     MockUseCacheUtils.setPersistCacheValue('settings.device_connections.step', 'complete')
@@ -892,26 +740,15 @@ describe('DeviceConnectionsPanel', () => {
     const download = screen.getByRole('button', { name: enUS['deviceConnections.downloadMobile'] })
     await user.click(download)
     const dialog = within(screen.getByRole('dialog', { name: enUS['deviceConnections.downloadMobile'] }))
-    expect(dialog.getByRole('img', { name: enUS['deviceConnections.download.ios'] })).toHaveAttribute(
-      'data-value',
-      'https://apps.apple.com/app/id6809783714'
-    )
-    await user.click(dialog.getByRole('button', { name: enUS['deviceConnections.download.testFlight'] }))
-    expect(requestMock).toHaveBeenLastCalledWith(
-      'system.shell.open_external_website',
-      'https://testflight.apple.com/join/2ryzjB66'
-    )
-    await user.click(dialog.getByRole('tab', { name: 'Android' }))
-    expect(await dialog.findByRole('img', { name: enUS['deviceConnections.download.android'] })).toHaveAttribute(
+    expect(dialog.getByRole('img', { name: enUS['deviceConnections.download.android'] })).toHaveAttribute(
       'data-value',
       androidDownloadUrl
     )
-    expect(dialog.queryByRole('button', { name: enUS['deviceConnections.download.android'] })).not.toBeInTheDocument()
-    await user.click(dialog.getByRole('button', { name: enUS['deviceConnections.download.googlePlay'] }))
-    expect(requestMock).toHaveBeenLastCalledWith(
-      'system.shell.open_external_website',
-      'https://play.google.com/store/apps/details?id=com.cherryai.cherrystudio_app'
-    )
+    expect(
+      dialog.queryByRole('button', { name: enUS['deviceConnections.download.testFlight'] })
+    ).not.toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'Android download (GitHub)' }))
+    expect(requestMock).toHaveBeenLastCalledWith('system.shell.open_external_website', androidDownloadUrl)
     await user.click(dialog.getByRole('button', { name: enUS['common.close'] }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

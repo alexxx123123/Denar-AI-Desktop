@@ -4,6 +4,7 @@ import * as z from 'zod'
 import { application } from '@application'
 import { loggerService } from '@logger'
 import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
+import { allowsUpstreamDistribution } from '@main/utils/appEdition'
 import { getClientId } from '@main/utils/systemInfo'
 import { announcementPlainText } from '@shared/utils/announcementMarkdown'
 
@@ -69,7 +70,12 @@ export class OfficialAnnouncementService extends BaseService {
 
   private configure(delayMs = 5000): void {
     this.cancel()
-    if (!this.ready || !application.get('PreferenceService').get('app.notification.center.official.enabled')) return
+    if (
+      !allowsUpstreamDistribution() ||
+      !this.ready ||
+      !application.get('PreferenceService').get('app.notification.center.official.enabled')
+    )
+      return
     this.hasChecked = false
     this.controller = new AbortController()
     this.observeFocus(this.controller)

@@ -7,7 +7,7 @@ import { expect, test } from './fixtures/electron.fixture'
 import { openSettings } from './utils/navigation'
 import { uiLocator } from './utils/uiLocator'
 
-test('Phone Remote fits the entire iOS download code in a short detached window', async ({
+test('Phone Remote fits the entire Android download code in a short detached window', async ({
   mainWindow,
   electronApp
 }, info) => {
@@ -58,7 +58,7 @@ test('Phone Remote fits the entire iOS download code in a short detached window'
   }
 
   async function checkQr(root: Locator, name: string, dialog = false) {
-    const svg = root.locator('svg').filter({ has: root.page().locator('title', { hasText: 'iOS · App Store' }) })
+    const svg = root.locator('svg').filter({ has: root.page().locator('title', { hasText: 'Android download' }) })
     await expect(svg).toBeVisible()
     if (dialog) await root.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
     await svg.evaluate((el) => el.scrollIntoView({ block: 'center' }))
@@ -115,9 +115,7 @@ test('Phone Remote fits the entire iOS download code in a short detached window'
     await expect(description).toBeInViewport()
   }
   for (const control of [
-    panel.getByRole('tab', { name: 'iOS' }),
-    panel.getByRole('tab', { name: 'Android' }),
-    panel.getByRole('button', { name: 'Open App Store' }),
+    panel.getByRole('button', { name: 'Android download (GitHub)' }),
     panel.getByRole('button', { name: 'Copy install link' }),
     next
   ]) {

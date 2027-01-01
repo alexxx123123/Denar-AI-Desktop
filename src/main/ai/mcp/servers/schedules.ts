@@ -312,7 +312,7 @@ function assertCronMutationAuthorized(ctx: ScheduleContext): void {
     interaction.autoApproveHeadlessTools === true
   if (!interactive && !authorizedHeadless) {
     throw new Error(
-      'External channel or unauthorized headless turns cannot create, update, pause, resume, or remove scheduled tasks. Ask the user to manage scheduled tasks in Cherry Studio.'
+      'External channel or unauthorized headless turns cannot create, update, pause, resume, or remove scheduled tasks. Ask the user to manage scheduled tasks in Denar AI.'
     )
   }
 }

@@ -1537,7 +1537,7 @@ export class McpTaskService extends BaseService {
 
       const rawNotice =
         `[MCP Task Input Required] ${row.serverName} / ${row.toolName} (digest: ${digest}). ` +
-        `Please open Cherry Studio to confirm or cancel.`
+        `Please open Denar AI to confirm or cancel.`
       const message = sanitizeChannelOutput(rawNotice).text
       await Promise.allSettled(adapter.notifyChatIds.map((chatId) => adapter.sendMessage(chatId, message)))
     } catch (error) {

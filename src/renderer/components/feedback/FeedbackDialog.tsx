@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, FileArchive, Github, Mail } from 'lucide-react'
+import { Bot, ChevronRight, FileArchive, Github } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -22,8 +22,7 @@ import { openRoute } from '@renderer/services/mainWindowNavigation'
 import { toast } from '@renderer/services/toast'
 import { openExternalWebsite } from '@renderer/services/website'
 
-export const FEEDBACK_GITHUB_URL = 'https://github.com/CherryHQ/cherry-studio/issues/new/choose'
-const FEEDBACK_EMAIL = 'support@cherry-ai.com'
+export const FEEDBACK_GITHUB_URL = 'https://github.com/alexxx123123/Denar-AI-Desktop/issues/new/choose'
 
 const logger = loggerService.withContext('FeedbackDialog')
 
@@ -82,7 +81,7 @@ export function FeedbackDialog({ open, onOpenChange, settingsLayout }: FeedbackD
       const { sessionId } = await ipcApi.request('ai.agent.support_session.create')
       openRoute(getFeedbackAgentRoute(sessionId))
     } catch (error) {
-      logger.error('Failed to create Cherry Support feedback session', error as Error)
+      logger.error('Failed to create Denar Support feedback session', error as Error)
       toast.error(t('settings.about.feedback.agent_error'))
     }
   }
@@ -94,13 +93,6 @@ export function FeedbackDialog({ open, onOpenChange, settingsLayout }: FeedbackD
       logger.error('Failed to open GitHub issue chooser', error as Error)
       toast.error(t('settings.about.feedback.github.error'))
     }
-  }
-
-  const openEmailFeedback = async () => {
-    const { version } = await ipcApi.request('app.get_info')
-    const platform = window.electron.process.platform
-    const url = `mailto:${FEEDBACK_EMAIL}?subject=Cherry Studio Feedback&body=%0A%0AVersion: ${version} | Platform: ${platform}`
-    await openExternalWebsite(url)
   }
 
   return (
@@ -135,12 +127,6 @@ export function FeedbackDialog({ open, onOpenChange, settingsLayout }: FeedbackD
             title={t('settings.about.feedback.github.title')}
             description={t('settings.about.feedback.github.description')}
             onSelect={() => selectOption(openGitHubIssue)}
-          />
-          <FeedbackOption
-            icon={<Mail className="size-5" />}
-            title={t('settings.about.contact.title')}
-            description={FEEDBACK_EMAIL}
-            onSelect={() => selectOption(openEmailFeedback)}
           />
         </ItemGroup>
       </DialogContent>

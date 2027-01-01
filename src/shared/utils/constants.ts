@@ -4,7 +4,11 @@ export const GB = 1024 * MB
 
 export const APP_NAME = 'Denar AI'
 // Keep the upstream compatibility version for backup and database checks.
-export const DENAR_RELEASE = '0.3.37'
+export const DENAR_RELEASE = '0.3.38'
+export const DENAR_DESKTOP_REPOSITORY = 'https://github.com/alexxx123123/Denar-AI-Desktop'
+export const DENAR_MOBILE_REPOSITORY = 'https://github.com/alexxx123123/Denar-AI-Mobile'
+export const DENAR_ANDROID_BUILDS_URL = DENAR_MOBILE_REPOSITORY + '/actions/workflows/denar-android-preview.yml'
+export const DENAR_PRIVACY_URL = DENAR_DESKTOP_REPOSITORY + '/blob/denar-dev/PRIVACY.md'
 
 /** Rebrand app text while preserving explicit upstream references and third-party product names. */
 export function denarBrandText(key: string, value: string): string {
@@ -14,6 +18,7 @@ export function denarBrandText(key: string, value: string): string {
   if (key === 'title.work' && value === 'Work') return 'Agents'
   if (key === 'onboarding.welcome.other_provider' && value === 'Set up another provider')
     return 'Set up an API provider'
+  if (key.startsWith('deviceConnections.download.')) return value.replaceAll('Cherry Studio', APP_NAME)
   if (
     /import|migration|legacy|upgrade|mobile|deviceConnections|privacy|licen[cs]e|copyright|source|marketplace|extension|subscription|cherry_cloud|cherryin/i.test(
       key

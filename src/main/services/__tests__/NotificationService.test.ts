@@ -15,7 +15,10 @@ import { BaseService } from '@main/core/lifecycle'
 import { SchedulerService } from '@main/core/scheduler/SchedulerService'
 import { type WindowInfo, WindowType } from '@main/core/window/types'
 import { t } from '@main/i18n'
+import { allowsUpstreamDistribution } from '@main/utils/appEdition'
 import { NotificationRecordSchema, type TaskResultNotificationInput } from '@shared/data/types/notification'
+
+vi.mock('@main/utils/appEdition', () => ({ allowsUpstreamDistribution: vi.fn(() => true) }))
 
 const originalPlatform = process.platform
 setFlagsFromString('--expose_gc')
@@ -302,6 +305,7 @@ describe('NotificationService', () => {
     }
 
     beforeEach(async () => {
+      vi.mocked(allowsUpstreamDistribution).mockReturnValue(true)
       vi.useFakeTimers()
       vi.setSystemTime(new Date('2026-10-28T02:00:00Z'))
       vi.spyOn(Math, 'random').mockReturnValue(0.5)
@@ -338,6 +342,14 @@ describe('NotificationService', () => {
       await announcements._doStop()
       await scheduler._doStop()
       vi.clearAllTimers()
+    })
+
+    it('does not poll upstream announcements in Denar even if the old preference is enabled', async () => {
+      vi.mocked(allowsUpstreamDistribution).mockReturnValue(false)
+      enable(true)
+      await announcements._doAllReady()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mocks.fetch).not.toHaveBeenCalled()
     })
 
     it('refreshes after the foreground cooldown, coalesces internal handoffs and cancels focus subscriptions', async () => {

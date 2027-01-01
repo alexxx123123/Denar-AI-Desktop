@@ -639,9 +639,8 @@ const ASSISTANT_TOOLS: Record<AssistantToolName, (server: McpServer, defaultMode
     server.registerTool(
       'navigate',
       {
-        title: 'Navigate in Cherry Studio',
-        description:
-          'Create a clickable link to a Cherry Studio route from product_info. Prefer it over written UI steps.',
+        title: 'Navigate in Denar AI',
+        description: 'Create a clickable link to a Denar AI route from product_info. Prefer it over written UI steps.',
         inputSchema: NavigateInputSchema
       },
       async (args) => {
@@ -654,7 +653,7 @@ const ASSISTANT_TOOLS: Record<AssistantToolName, (server: McpServer, defaultMode
       {
         title: 'Run diagnostics',
         description:
-          'Read Cherry Studio runtime state for troubleshooting: app info, providers, connectivity, logs, MCP status.',
+          'Read Denar AI runtime state for troubleshooting: app info, providers, connectivity, logs, MCP status.',
         inputSchema: DiagnoseInputSchema
       },
       async (args, ctx) => {
@@ -666,7 +665,7 @@ const ASSISTANT_TOOLS: Record<AssistantToolName, (server: McpServer, defaultMode
       'product_info',
       {
         title: 'View product information',
-        description: 'Read Cherry Studio product facts from the installed manifest. Request only the section you need.',
+        description: 'Read Denar AI product facts from the installed manifest. Request only the section you need.',
         inputSchema: ProductInfoInputSchema
       },
       async (args) => {

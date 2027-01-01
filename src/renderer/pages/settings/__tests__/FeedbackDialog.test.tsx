@@ -70,30 +70,10 @@ describe('FeedbackDialog', () => {
     })
   })
 
-  it('closes the chooser and opens an email draft with version and platform details', async () => {
-    mocks.ipcRequest.mockImplementation(async (route: string) => {
-      if (route === 'app.get_info') return { version: '2.1.9' }
-      if (route === 'system.shell.open_external_website') {
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      }
-      return undefined
-    })
+  it('does not offer upstream support email', () => {
     render(<ControlledFeedbackDialog />)
-
-    await userEvent.setup().click(screen.getByRole('button', { name: /Contact/ }))
-
-    await waitFor(() =>
-      expect(mocks.ipcRequest).toHaveBeenCalledWith(
-        'system.shell.open_external_website',
-        expect.stringMatching(/^mailto:/)
-      )
-    )
-    const request = mocks.ipcRequest.mock.calls.find(([route]) => route === 'system.shell.open_external_website')
-    const url = new URL(request![1] as string)
-    expect(url.pathname).toBe('support@cherry-ai.com')
-    expect(url.searchParams.get('subject')).toBe('Cherry Studio Feedback')
-    expect(url.searchParams.get('body')).toContain('Version: 2.1.9')
-    expect(url.searchParams.get('body')).toContain('Platform: darwin')
+    expect(screen.queryByRole('button', { name: /Contact/ })).not.toBeInTheDocument()
+    expect(mocks.ipcRequest).not.toHaveBeenCalled()
   })
 
   it('closes feedback before opening the problem report panel', async () => {
@@ -130,6 +110,7 @@ describe('FeedbackDialog', () => {
   })
 
   it('opens the GitHub issue chooser', async () => {
+    expect(FEEDBACK_GITHUB_URL).toBe('https://github.com/alexxx123123/Denar-AI-Desktop/issues/new/choose')
     render(<FeedbackDialog open onOpenChange={vi.fn()} />)
 
     await userEvent.setup().click(screen.getByRole('button', { name: /GitHub Issue/ }))

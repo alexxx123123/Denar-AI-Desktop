@@ -10,7 +10,7 @@ import { webSearchErrorCodes } from '@shared/ipc/errors/webSearch'
 
 const logger = loggerService.withContext('useWebSearchProviderCheck')
 
-const WEB_SEARCH_CHECK_KEYWORD = 'Cherry Studio'
+const WEB_SEARCH_CHECK_KEYWORD = 'Denar AI'
 const WEB_SEARCH_CHECK_URL = 'https://example.com'
 const QUERIT_FETCH_CHECK_URL = 'https://www.querit.ai/en/docs/overview/about'
 

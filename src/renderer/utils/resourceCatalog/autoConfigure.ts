@@ -47,7 +47,7 @@ export type AutoConfigDraft = {
  * configuration. The reply is parsed by {@link parseAutoConfigDraft}.
  */
 export const RESOURCE_AUTO_CONFIG_SYSTEM_PROMPT = [
-  'You configure a new AI assistant or agent in Cherry Studio from the name the user gave and, when given, the purpose they describe.',
+  'You configure a new AI assistant or agent in Denar AI from the name the user gave and, when given, the purpose they describe.',
   'Reply with exactly one JSON object and nothing else — no Markdown, no code fences, no commentary.',
   '',
   'Fields:',

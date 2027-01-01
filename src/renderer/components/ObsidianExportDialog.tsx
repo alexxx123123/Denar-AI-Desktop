@@ -211,7 +211,7 @@ const PopupContainer: React.FC<PopupContainerProps> = ({
   const [properties, setProperties] = useState({
     tags: obsidianTags || '',
     createdAt: new Date().toISOString().split('T')[0],
-    source: 'Cherry Studio'
+    source: 'Denar AI'
   })
   const [newNote, setNewNote] = useState<NoteDraft>({ title, processingMethod })
   const [selection, setSelection] = useState<{ entry: FileInfo; note?: NoteDraft }>()

@@ -9,7 +9,6 @@ import { isWin } from '@main/core/platform'
 import { cacheCleanupService } from '@main/services/cacheCleanup'
 import { requestDataReset } from '@main/services/dataReset'
 import { desktopRegionService } from '@main/services/DesktopRegionService'
-import { regionService } from '@main/services/RegionService'
 import { inspectUserDataRelocationTarget, requestUserDataRelocation } from '@main/services/userDataRelocation'
 import { isSameOrInside } from '@main/utils/file'
 import { hasWritePermission, untildify } from '@main/utils/legacyFile'
@@ -73,7 +72,7 @@ export const appHandlers: IpcHandlersFor<typeof appRequestSchemas> = {
   'app.quit_confirmation.respond': async ({ requestId, decision }, { senderId }) =>
     application.get('RuntimeQuitConfirmationService').respondPrompt(requestId, decision, senderId),
   'app.edition.get': async () => desktopRegionService.getEdition(),
-  'app.mobile.get_android_download_url': async () => getAndroidDownloadUrl(await regionService.getCountry()),
+  'app.mobile.get_android_download_url': async () => getAndroidDownloadUrl(),
   'app.get_info': async () => ({
     version: app.getVersion(),
     isPackaged: app.isPackaged,

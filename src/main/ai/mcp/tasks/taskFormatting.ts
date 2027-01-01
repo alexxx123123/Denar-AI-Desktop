@@ -99,8 +99,8 @@ export function computeCanonicalQuestionDigest(
 export function buildDetachedTaskToolResult(summary: McpTaskSummary): CallToolResult {
   const instructions =
     summary.status === 'input_required'
-      ? 'This MCP task is paused waiting for user input confirmation. Cherry Studio has prompted the user and will wake this session once they respond and the task completes.'
-      : 'This MCP task detached to the background. Do not poll in a loop — Cherry Studio will wake this session automatically when it finishes or needs input. Use mcp_task_status or mcp_task_cancel only if needed.'
+      ? 'This MCP task is paused waiting for user input confirmation. Denar AI has prompted the user and will wake this session once they respond and the task completes.'
+      : 'This MCP task detached to the background. Do not poll in a loop — Denar AI will wake this session automatically when it finishes or needs input. Use mcp_task_status or mcp_task_cancel only if needed.'
 
   return {
     content: [
