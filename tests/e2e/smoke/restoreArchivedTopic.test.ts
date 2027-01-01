@@ -5,6 +5,7 @@ import { type ElectronApplication, type Page } from '@playwright/test'
 import type { CreateMessageDto } from '../../../src/shared/data/api/schemas/messages'
 import type { Message } from '../../../src/shared/data/types/message'
 import { LATEST_PRIVACY_POLICY_VERSION } from '../../../src/shared/utils/constants'
+import { showConversationSidebar } from '../regression/helpers/navigation'
 import { closeElectronApp, expect, launchSmokeElectron, test as base } from './fixtures/electron.fixture'
 import { openSettings } from './utils/navigation'
 
@@ -103,13 +104,19 @@ test('restores an archived conversation and its messages without reloading', asy
     window.api.preference.setMultiple({ 'topic.tab.display_mode': 'assistant', 'topic.tab.show': true })
   )
 
-  const assistant = page.getByRole('button', { name: ASSISTANT, exact: true }).first()
-  const row = page.getByTestId('topic-list-row').filter({ hasText: TOPIC }).first()
   const chat = page.locator('[data-ui~="chat.view"]:visible')
+  const assistant = chat.locator('[data-ui~="chat.group-header"]').filter({ hasText: ASSISTANT }).first()
+  const row = chat.getByTestId('topic-list-row').filter({ hasText: TOPIC }).first()
+  const showTopic = async () => {
+    await showConversationSidebar(chat)
+    await expect(assistant).toBeVisible()
+    await assistant.hover()
+    const expand = assistant.getByRole('button', { name: 'Expand', exact: true })
+    if (await expand.isVisible()) await expand.click()
+    await row.click()
+  }
   await page.getByRole('button', { name: 'Chats', exact: true }).first().click()
-  await assistant.click()
-  await page.keyboard.press('Escape')
-  await row.click()
+  await showTopic()
   await expect(row).toHaveAttribute('data-selected', 'true')
   for (const message of MESSAGES) await expect(chat.getByText(message, { exact: true })).toBeVisible()
 
@@ -133,9 +140,7 @@ test('restores an archived conversation and its messages without reloading', asy
   await page.getByRole('button', { name: 'Back', exact: true }).first().click()
   const chatButton = page.getByRole('button', { name: 'Chats', exact: true })
   await chatButton.first().click()
-  await assistant.click()
-  await page.keyboard.press('Escape')
-  await row.click()
+  await showTopic()
   await expect(row).toHaveAttribute('data-selected', 'true')
   for (const message of MESSAGES) await expect(chat.getByText(message, { exact: true })).toBeVisible()
 })

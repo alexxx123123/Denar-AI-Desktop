@@ -360,7 +360,7 @@ test(...caseDefinition('MP-116'), async ({ app, mainWindow: page }, testInfo) =>
     await (await confirmRestore('MP-116-newer.zip')).getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(
       page.getByText(
-        'This backup was created by a newer version of Cherry Studio and cannot be restored on this version. Please update Cherry Studio and try again.',
+        'This backup was created by a newer version of Denar AI and cannot be restored on this version. Please update Denar AI and try again.',
         { exact: true }
       )
     ).toBeVisible()

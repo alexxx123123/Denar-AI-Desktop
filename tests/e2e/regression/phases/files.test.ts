@@ -28,7 +28,7 @@ import { createRtfPreviewFixtures } from '../fixtures/rtfPreviewFixtures'
 import { openAttachmentPicker, submitChatMarker } from '../helpers/chat'
 import { selectSidebarApp, showConversationSidebar } from '../helpers/navigation'
 import { openSettingsSection } from '../helpers/settings'
-import { collectVirtualizedText } from '../helpers/virtualList'
+import { collectVirtualizedText, revealVirtualized } from '../helpers/virtualList'
 
 test(...caseDefinition('MP-150'), async ({ app, mainWindow }, testInfo) => {
   let page = mainWindow
@@ -74,10 +74,12 @@ test(...caseDefinition('MP-150'), async ({ app, mainWindow }, testInfo) => {
       id = matches[0].id
       previewEntryIds.set(name, id)
     }
-    await filesView()
-      .locator(`[data-ui~="files.row"][data-file-entry-id="${id}"]:visible`)
-      .getByText(name, { exact: true })
-      .click()
+    const row = filesView().locator(`[data-ui~="files.row"][data-file-entry-id="${id}"]:visible`)
+    const scroller = filesView().locator('[data-ui~="files.content"] [data-slot="scroll-area-viewport"]').first()
+    // Files are virtualized; the requested, database-verified entry may be outside the initial window.
+    await revealVirtualized(page, scroller, row)
+    await expect(row).toBeVisible()
+    await row.getByText(name, { exact: true }).click()
     await expect(filePreview(name)).toBeVisible()
   }
   const assertRichDocument = async (preview: Locator) => {

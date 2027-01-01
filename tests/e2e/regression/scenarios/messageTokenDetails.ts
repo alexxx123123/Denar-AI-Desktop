@@ -219,6 +219,12 @@ export async function messageTokenDetails(app: RegressionApp, page: Page, testIn
     await attachScreenshot('MP-39 completed reply token timing and estimated cost')
     await card.getByRole('button', { name: 'Less details', exact: true }).click()
     await expect(card.getByTestId('message-performance-breakdown')).toBeHidden()
+    // Denar pins its interactive usage popover. Dismiss it using the supported
+    // keyboard action before checking that editing the composer works again.
+    if (opensDialog) {
+      await page.keyboard.press('Escape')
+      await expect(card).toBeHidden()
+    }
     const composer = chat.locator('[data-ui~="chat.composer"] [contenteditable="true"]').first()
     await composer.click()
     await composer.fill('MP39 composer remains accessible')

@@ -32,6 +32,16 @@ test(...caseDefinition('MP-131'), async ({ app, mainWindow: page }, testInfo) =>
     await target.click({ button: 'right' })
     await page.getByRole('menuitem', { name: action, exact: true }).click()
   }
+  // Denar may preserve Launchpad when opening a sidebar app. Normalize it
+  // through the actual tab menu so the later count assertions test only the
+  // workspaces used in this scenario.
+  const closeLaunchpadIfPresent = async () => {
+    const launchpad = tab('Launchpad')
+    if (await launchpad.count()) {
+      await menu(launchpad, 'Close Tab')
+      await expect(launchpad).toHaveCount(0)
+    }
+  }
   const screenshot = async (window: Page, name: string) => {
     const path = testInfo.outputPath(`${name}.png`)
     await writeFile(path, await captureMaskedScreenshot(window, getSensitiveConfigValues()))
@@ -63,15 +73,18 @@ test(...caseDefinition('MP-131'), async ({ app, mainWindow: page }, testInfo) =>
 
     await selectSidebarApp(page, 'Chat')
     await expect(chat).toBeVisible()
-    const chatTab = tabs.last()
+    const chatTab = strip.locator('[data-tab-id][data-active="true"]')
+    await expect(chatTab).toHaveCount(1)
     const chatId = await chatTab.getAttribute('data-tab-id')
     expect(chatId).toBeTruthy()
     const pinned = strip.locator(`[data-tab-id="${chatId}"]`)
+    await closeLaunchpadIfPresent()
     await expect(tabs).toHaveCount(1)
     await openLaunchpad(page)
     await expect(tabs).toHaveCount(2)
     await openLaunchpadApp(page, 'Knowledge Base')
     await expect(knowledge).toBeVisible()
+    await closeLaunchpadIfPresent()
     await selectSidebarApp(page, 'Settings')
     await expect(page.locator('[data-ui~="settings.view"]:visible')).toBeVisible()
     await page.keyboard.press('Control+Shift+Tab')
@@ -153,10 +166,12 @@ test(...caseDefinition('MP-131'), async ({ app, mainWindow: page }, testInfo) =>
     await expect(chat).toBeVisible()
     await expect(page.locator('[data-ui~="chat.composer"]:visible [contenteditable="true"]').first()).toBeEditable()
     await expect(page.getByRole('heading', { name: 'Apps', exact: true })).toBeHidden()
+    await closeLaunchpadIfPresent()
     await expect(tabs).toHaveCount(1)
     await openLaunchpad(page)
     await openLaunchpadApp(page, 'Knowledge Base')
     await expect(knowledge).toBeVisible()
+    await closeLaunchpadIfPresent()
     await expect(tabs).toHaveCount(2)
     await screenshot(page, 'MP-131 sidebar opens working chat after Launchpad fallback')
   } finally {
@@ -252,9 +267,11 @@ test(...caseDefinition('MP-141'), async ({ app, mainWindow: page }, testInfo) =>
     await screenshot('MP-141 mobile download guide')
     await continueButton.click()
     await expect(downloadButton).toBeVisible()
-    await page.getByRole('combobox', { name: 'Connection method', exact: true }).click()
-    await page.getByRole('option', { name: 'Custom', exact: true }).click()
-    await page.getByRole('radio', { name: 'LAN / VPN connection', exact: true }).click()
+    const lanPath = settings()
+      .getByRole('radiogroup', { name: 'Connection path' })
+      .getByRole('radio', { name: 'LAN / VPN connection', exact: true })
+    await lanPath.click()
+    await expect(lanPath).toBeChecked()
     const qr = () =>
       settings()
         .locator('svg')

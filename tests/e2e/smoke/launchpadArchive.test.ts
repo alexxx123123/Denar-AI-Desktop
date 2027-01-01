@@ -76,10 +76,14 @@ test('Archive stays optional and retains its sidebar position across reload and 
   await reload(page)
   await expect(entry).toBeVisible()
   await openLaunchpad(page)
-  const usage = uiLocale['settings.usage.title']
-  await changePin(page, usage, true)
-  await expect(sidebar.getByLabel(usage, { exact: true })).toBeVisible()
-  await changePin(page, usage, false)
+  // Usage has no Launchpad tile in Denar. Exercise a different optional app.
+  const gateway = uiLocale['launchpad.api_gateway']
+  const gatewayEntry = sidebar.getByLabel(uiLocale['code.api_gateway.title'], { exact: true })
+  await expect(gatewayEntry).toHaveCount(0)
+  await changePin(page, gateway, true)
+  await expect(gatewayEntry).toBeVisible()
+  await changePin(page, gateway, false)
+  await expect(gatewayEntry).toHaveCount(0)
   await expect.poll(() => shortcuts(page)).toEqual(pinned)
   await entry.click()
   await expect(entry).toHaveAttribute('aria-current', 'page')

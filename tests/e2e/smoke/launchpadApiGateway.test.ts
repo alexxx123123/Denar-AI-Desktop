@@ -6,7 +6,8 @@ import type { Locator, Page } from '@playwright/test'
 import uiLocale from '../../../src/renderer/i18n/locales/en-us.json'
 import esLocale from '../../../src/renderer/i18n/locales/es-es.json'
 import { ThemeMode } from '../../../src/shared/data/preference/preferenceTypes'
-import { LATEST_PRIVACY_POLICY_VERSION } from '../../../src/shared/utils/constants'
+import { denarBrandText, LATEST_PRIVACY_POLICY_VERSION } from '../../../src/shared/utils/constants'
+import { resizeGlobalSidebar } from '../regression/helpers/navigation'
 import { expect, test } from './fixtures/electron.fixture'
 import { uiLocator } from './utils/uiLocator'
 
@@ -67,7 +68,10 @@ test('launchpad, sidebar and device connections reach the gateway', async ({ mai
       return [width, height]
     })
   // The custom gateway SVG must follow the platform's icon rail size and shrink with expanded rows.
-  const chatEntry = uiLocator(page, 'app.sidebar').getByLabel(uiLocale['title.chat'], { exact: true })
+  await resizeGlobalSidebar(page, 48)
+  const chatEntry = uiLocator(page, 'app.sidebar').getByLabel(denarBrandText('title.chat', uiLocale['title.chat']), {
+    exact: true
+  })
   const railSize = await sidebarIconSize(chatEntry)
   expect(railSize[0]).toBeGreaterThan(16)
   await expect.poll(() => sidebarIconSize(sidebarEntry)).toEqual(railSize)
@@ -110,13 +114,11 @@ test('launchpad, sidebar and device connections reach the gateway', async ({ mai
   await uiLocator(page, 'settings.content')
     .getByRole('button', { name: uiLocale['deviceConnections.guide.continue'] })
     .click()
-  await uiLocator(page, 'settings.content')
-    .getByRole('combobox', { name: uiLocale['deviceConnections.relay.method'], exact: true })
-    .click()
-  await page.getByRole('option', { name: uiLocale['deviceConnections.relay.customize'], exact: true }).click()
-  await uiLocator(page, 'settings.content')
+  const lanPath = uiLocator(page, 'settings.content')
+    .getByRole('radiogroup', { name: uiLocale['deviceConnections.setup.path'] })
     .getByRole('radio', { name: uiLocale['deviceConnections.lan.title'], exact: true })
-    .click()
+  await lanPath.click()
+  await expect(lanPath).toBeChecked()
   await uiLocator(page, 'settings.content')
     .getByRole('button', { name: uiLocale['deviceConnections.lan.enable'], exact: true })
     .click()
