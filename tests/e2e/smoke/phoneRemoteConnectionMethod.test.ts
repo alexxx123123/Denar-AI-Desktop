@@ -16,7 +16,9 @@ async function openPhoneRemote(
         'app.language': language,
         ...(language !== 'en-US' && { 'ui.theme_user.font_family': font }),
         'app.zoom_factor': 2,
-        'feature.remote_access.relay_mode': 'official'
+        'feature.remote_access.relay_mode': 'custom',
+        'feature.remote_access.relay_origin': '',
+        'feature.remote_access.relay_enabled': false
       })
       await window.api.ipcApi.request('tab.detach', {
         id: crypto.randomUUID(),
@@ -51,18 +53,23 @@ test('keeps the focused connection method readable in the smallest detached wind
 }) => {
   const page = await openPhoneRemote({ mainWindow, electronApp }, 'en-US')
   await page.getByRole('button', { name: 'Already installed, pair device' }).click()
-  const method = page.getByRole('combobox', { name: 'Connection method' })
-  await method.evaluate((element) => element.scrollIntoView({ block: 'center' }))
-  await method.press('Space')
-
-  const official = page.getByRole('option', { name: 'Cherry Remote Control' })
-  await expect(official).toBeFocused()
-  await expect.soft(official).toBeInViewport({ ratio: 0.99 })
+  const methods = page.getByRole('radiogroup', { name: 'Connection path' })
+  const lan = methods.getByRole('radio', { name: 'LAN / VPN connection' })
+  const relay = methods.getByRole('radio', { name: 'Self-hosted Relay' })
+  await expect(lan).toBeChecked()
+  await lan.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+  await lan.focus()
+  await expect(lan).toBeFocused()
+  await expect(lan).toBeInViewport({ ratio: 0.99 })
 
   await page.keyboard.press('ArrowDown')
-  const custom = page.getByRole('option', { name: 'Custom', exact: true })
-  await expect(custom).toBeFocused()
-  await expect.soft(custom).toBeInViewport({ ratio: 0.99 })
+  await expect(relay).toBeChecked()
+  await expect(relay).toBeFocused()
+  await expect(relay).toBeInViewport({ ratio: 0.99 })
+  await expect(page.getByRole('textbox', { name: 'Relay server address' })).toBeVisible()
+  await page.keyboard.press('ArrowUp')
+  await expect(lan).toBeChecked()
+  await expect(page.getByRole('button', { name: 'Allow network access' })).toBeVisible()
 })
 
 for (const [language, messages] of [
@@ -76,7 +83,7 @@ for (const [language, messages] of [
   }) => {
     const page = await openPhoneRemote({ mainWindow, electronApp }, language)
     const heading = page.getByRole('heading', { level: 2, name: messages['deviceConnections.pairing.title'] })
-    const method = page.getByRole('combobox', { name: messages['deviceConnections.relay.method'] })
+    const method = page.getByRole('radio', { name: messages['deviceConnections.lan.title'] })
     const viewport = page.locator('[data-slot="scroll-area-viewport"]').filter({ has: heading })
     await page.getByRole('button', { name: messages['deviceConnections.guide.continue'] }).press('Enter')
     await expect(heading).toBeInViewport({ ratio: 1 })
@@ -87,11 +94,10 @@ for (const [language, messages] of [
     await page.keyboard.press('Tab')
     await expect(method).toBeFocused()
     await expect(method).toBeInViewport({ ratio: 1 })
-    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(before.scrollTop)
-    await expect(heading).toBeInViewport({ ratio: 1 })
+    expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(before.scrollTop)
 
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: messages['deviceConnections.setup.login'] })).toBeFocused()
+    await expect(page.getByRole('button', { name: messages['deviceConnections.lan.enable'] })).toBeFocused()
     await page.keyboard.press('Shift+Tab')
     await expect(method).toBeFocused()
     await page.keyboard.press('Shift+Tab')

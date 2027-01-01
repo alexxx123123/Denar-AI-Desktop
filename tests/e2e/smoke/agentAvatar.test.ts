@@ -9,7 +9,7 @@ import { AgentSessionEntitySchema } from '../../../src/shared/data/api/schemas/a
 import { createUniqueModelId } from '../../../src/shared/data/types/model'
 import { LATEST_PRIVACY_POLICY_VERSION } from '../../../src/shared/utils/constants'
 import { type MockChatServer, startMockChatServer } from '../../helpers/http/mockChatServer'
-import { openConversationListOptions, selectSidebarApp } from '../regression/helpers/navigation'
+import { selectSidebarApp } from '../regression/helpers/navigation'
 import { expect, launchSmokeElectron, test as base } from './fixtures/electron.fixture'
 import { stickyWindow } from './utils/stickySmoke'
 
@@ -118,10 +118,8 @@ async function readAgent(page: Page, id: string) {
 }
 
 async function catalog(page: Page, name: string) {
-  const view = page.locator('[data-ui~="agent.view"]').filter({ visible: true }).first()
-  await openConversationListOptions(view)
-  await page.getByRole('menuitem', { name: 'Manage Agents', exact: true }).click()
-  const card = view.locator('[data-chat-app-shell-center]:visible').getByRole('button', { name, exact: true })
+  await page.evaluate(() => window.api.ipcApi.request('navigation.open_route_in_main', { path: '/app/marketplace/agents' }))
+  const card = page.getByRole('button', { name, exact: true }).filter({ visible: true })
   await expect(card).toBeVisible()
   return card
 }

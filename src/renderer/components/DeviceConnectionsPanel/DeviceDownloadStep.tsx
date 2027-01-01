@@ -12,6 +12,8 @@ import { toast } from '@renderer/services/toast'
 import { cn } from '@renderer/utils/style'
 
 const IOS_APP_STORE_URL = 'https://apps.apple.com/app/id6809783714'
+const DENAR_ANDROID_BUILDS =
+  'https://github.com/alexxx123123/Denar-AI-Mobile/actions/workflows/denar-android-preview.yml'
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.cherryai.cherrystudio_app'
 
 interface DeviceDownloadStepProps {
@@ -81,6 +83,15 @@ export function DeviceDownloadStep({ onContinue }: DeviceDownloadStepProps) {
             {t('deviceConnections.download.onboardingDescription')}
           </p>
 
+          <Button
+            variant="link"
+            className="mt-2 h-auto whitespace-normal px-0 text-start"
+            onClick={() => void ipcApi.request('system.shell.open_external_website', DENAR_ANDROID_BUILDS)}>
+            Denar Android preview builds (GitHub)
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Other download options below are the upstream Cherry Studio app.
+          </p>
           <Tabs value={platform} onValueChange={handlePlatformChange} className="mt-5 max-w-full">
             <TabsList className="h-10 max-w-full rounded-xl bg-foreground/[0.06] p-1 dark:bg-foreground/[0.08]">
               <TabsTrigger

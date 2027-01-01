@@ -43,6 +43,18 @@ export function MobileAppDownload() {
 
   return (
     <Tabs value={platform} onValueChange={setPlatform} className="w-full items-center gap-6">
+      <Button
+        variant="link"
+        className="h-auto whitespace-normal"
+        onClick={() =>
+          void ipcApi.request(
+            'system.shell.open_external_website',
+            'https://github.com/alexxx123123/Denar-AI-Mobile/actions/workflows/denar-android-preview.yml'
+          )
+        }>
+        Denar Android preview builds (GitHub)
+      </Button>
+      <p className="text-xs text-muted-foreground">Other download options below are the upstream Cherry Studio app.</p>
       <TabsList className="w-full max-w-64">
         {mobileDownloads.map(({ platform, name, logo }) => (
           <TabsTrigger key={platform} value={platform}>

@@ -138,7 +138,7 @@ test('Phone Remote fits the entire iOS download code in a short detached window'
   expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
   await next.click()
   await expect(panel.getByRole('heading', { name: 'Pair a phone' })).toBeInViewport()
-  await expect(panel.getByRole('combobox', { name: 'Connection method' })).toBeInViewport()
+  await expect(panel.getByRole('radiogroup', { name: 'Connection path' })).toBeInViewport()
   expect(await viewport.evaluate((el) => el.scrollTop)).toBe(0)
 
   await mainWindow.evaluate(() =>

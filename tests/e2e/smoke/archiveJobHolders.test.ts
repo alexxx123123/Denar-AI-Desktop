@@ -32,7 +32,7 @@ test('Archive names the image-generation job blocking permanent deletion', async
       await window.api.preference.set('app.privacy.policy_version', privacyVersion)
     }, LATEST_PRIVACY_POLICY_VERSION)
     await page.reload()
-    await expect(page.locator('[data-ui~="app.content"]')).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByRole('main').filter({ visible: true })).toBeVisible({ timeout: 60_000 })
 
     const result = await page.evaluate(
       async () => (await window.api.ipcApi.request('app.get_info')) as IpcResult<OutputFor<'app.get_info'>>

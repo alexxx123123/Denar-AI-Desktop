@@ -2,11 +2,13 @@ name: E2E Regression Test
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('E2E Regression · {0} · {1}{2}', inputs.ref, inputs.task, inputs.op_id != '' && format(' [op:{0}]', inputs.op_id) || '') || format('E2E Regression ({0}) {1}', github.event_name, github.sha) }}
 
 on:
-  # Validate changes to the regression workflow itself without running the full suite on every app push.
+  # Run on changes to the regression harness, or the workflow itself; ordinary app pushes still use Windows CI.
   push:
     branches: [denar-dev]
     paths:
       - .github/workflows/e2e-regression-test.yml
+      - tests/e2e/**
+      - scripts/e2e/regression/**
   schedule:
     - cron: "45 19 * * *" # 03:45 BJ Time — daily Windows regression
   workflow_dispatch:

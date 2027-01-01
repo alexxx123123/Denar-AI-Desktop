@@ -26,7 +26,10 @@ test(...caseDefinition('N-01'), async ({ app, mainWindow }) => {
 
   const notesView = page.locator('[data-ui~="notes.view"]').first()
   await expect(notesView).toBeVisible()
-  const existing = page.getByText('Cherry Regression Note 31415', { exact: true })
+  const existing = page
+    .locator('[data-ui~="notes.navigation"]:visible')
+    .getByRole('treeitem')
+    .filter({ hasText: 'Cherry Regression Note 31415' })
   if (!(await existing.isVisible().catch(() => false))) {
     await notesView.getByRole('button', { name: 'Create a new note', exact: true }).first().click()
     const createdNote = notesView.getByRole('treeitem', { selected: true })
@@ -46,7 +49,11 @@ test(...caseDefinition('N-01'), async ({ app, mainWindow }) => {
   await selectSidebarApp(page, 'Chat')
   await openLaunchpad(page)
   await page.locator('button').filter({ hasText: 'Notes' }).last().click()
-  await page.getByText('Cherry Regression Note 31415', { exact: true }).click()
+  await page
+    .locator('[data-ui~="notes.navigation"]:visible')
+    .getByRole('treeitem')
+    .filter({ hasText: 'Cherry Regression Note 31415' })
+    .click()
   await expect(page.locator('[data-ui~="notes.view"]')).toContainText('NOTE_AUTOSAVE_PASS_27182')
 
   page = await app.restart('authenticated')
@@ -54,7 +61,11 @@ test(...caseDefinition('N-01'), async ({ app, mainWindow }) => {
   const notesTab = page.getByRole('button', { name: 'Notes', exact: true })
   if (await notesTab.isVisible().catch(() => false)) await notesTab.click()
   else await openLaunchpadApp(page, 'Notes')
-  await page.getByText('Cherry Regression Note 31415', { exact: true }).click()
+  await page
+    .locator('[data-ui~="notes.navigation"]:visible')
+    .getByRole('treeitem')
+    .filter({ hasText: 'Cherry Regression Note 31415' })
+    .click()
   await expect(page.locator('[data-ui~="notes.view"]')).toContainText('NOTE_AUTOSAVE_PASS_27182')
 })
 

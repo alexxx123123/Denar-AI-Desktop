@@ -15,9 +15,11 @@ const MODEL = 'deepseek/deepseek-flash'
 test(...caseDefinition('M-01'), async ({ app, mainWindow: page }, testInfo) => {
   const account = process.env.CHERRY_TEST_CHERRYIN_ACCOUNT
   const password = process.env.CHERRY_TEST_CHERRYIN_PASSWORD
-  if (!account || !password) {
-    throw new Error('CherryIN requires CHERRY_TEST_CHERRYIN_ACCOUNT and CHERRY_TEST_CHERRYIN_PASSWORD')
-  }
+  test.skip(
+    !account || !password,
+    'Blocked: optional live CherryIN credentials are not configured; no live request was made'
+  )
+  if (!account || !password) return
   testInfo.annotations.push({ type: 'data-source', description: 'Live CherryIN OAuth, model catalog and chat' })
 
   await openSettingsSection(page, 'Model Provider')
